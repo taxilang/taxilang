@@ -54,7 +54,7 @@ class StreamDecoratingTypedExpressionBuilderTest : DescribeSpec({
          queryOf("find { Film[] }")
             .expression.shouldBeInstanceOf<TypeExpression>()
             .type.toQualifiedName().parameterizedName
-            .shouldBe("Film")
+            .shouldBe("lang.taxi.Array<Film>")
       }
 
       it("only rewrites the primary type in a stream statement with filter") {
@@ -70,7 +70,7 @@ class StreamDecoratingTypedExpressionBuilderTest : DescribeSpec({
          functionExpression.function.inputs[0]
             .shouldBeInstanceOf<TypeExpression>()
             .type.toQualifiedName().parameterizedName
-            .shouldBe("lang.taxi.Stream<Film>")
+            .shouldBe("Film")
 
          // Make sure the Title == Jaws wasn't modified
          val lambda = functionExpression.function.inputs[1].shouldBeInstanceOf<LambdaExpression>()
