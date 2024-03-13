@@ -565,7 +565,11 @@ class ExpressionCompiler(
       // We're parsing a type with constraints
       // eg: Movie( Title == "Jaws" ).
       // Convert the remaining arguments to constraints
-      val size = functionCall.argumentList().argument().size
+      val size = functionCall.argumentList()?.argument()?.size ?: 0
+      if (size == 0) {
+         return listOf(CompilationError(functionCall.toCompilationUnit(), "An expression is required here"))
+            .left()
+      }
       require(size == 1) { "Expected an argumentList with size of 1, but found $size: ${functionCall.source().content}" }
       val argument = functionCall.argumentList().argument().single()
       require(argument.scalarAccessorExpression() != null) { "Expected a scalar expression, but did not find one" }
