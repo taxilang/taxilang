@@ -712,7 +712,7 @@ queryBody:
 // - OR a mutation on its own
 // but it must contain one.
 queryOrMutation:
-   (queryDirective ( ('{' expressionGroup '}') | anonymousTypeDefinition  ) typeProjection? mutation?) |
+   (queryDirective ( ('{' expressionGroup '}') | anonymousTypeDefinition  ) typeProjection? mutation? serviceRestrictions?) |
    mutation;
 
 serviceOrMemberReference: typeReference || memberReference;
@@ -727,7 +727,12 @@ serviceOrMemberReferenceList: serviceOrMemberReference (',' serviceOrMemberRefer
 //   SomeService,
 //   AnotherService::SpecificOperation
 // }
-serviceInclusions: (K_Using | K_Excluding) '{' serviceOrMemberReferenceList '}';
+// Note that Using and Excluding are mutually
+// exclusive.
+// By definition, if things are defined with Using
+// then everything else is excluded.
+// Likewise, an Exclusion list includes everything else.
+serviceRestrictions: (K_Using | K_Excluding) '{' serviceOrMemberReferenceList '}';
 
 
 
