@@ -15,6 +15,7 @@ import lang.taxi.query.*
 import lang.taxi.services.Operation
 import lang.taxi.services.OperationScope
 import lang.taxi.services.Service
+import lang.taxi.services.ServiceMember
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
 import lang.taxi.utils.flattenErrors
@@ -68,7 +69,7 @@ internal class QueryCompiler(
                         typeDoc = docs,
                         annotations = annotations,
                         mutation = mutation,
-                        restrictions = serviceRestrictions,
+                        serviceRestrictions = serviceRestrictions,
                         compilationUnits = listOf(compilationUnit)
                      )
                   }
@@ -93,8 +94,9 @@ internal class QueryCompiler(
             fun compilationError(message: String): Either<List<CompilationError>, Nothing> {
                return listOf(CompilationError(memberReference.start, message)).left()
             }
+            if (operation !is Operation) return@flatMap compilationError("Mutations are only supported on operations")
 
-            if (operation!!.scope != OperationScope.MUTATION) return@flatMap compilationError("Call statements are only valid with write operations.  Operation ${memberReference.text} is not a write operation")
+            if (operation.scope != OperationScope.MUTATION) return@flatMap compilationError("Call statements are only valid with write operations.  Operation ${memberReference.text} is not a write operation")
             (service to operation).right()
          }
          .map { (service, operation) ->
@@ -116,26 +118,26 @@ internal class QueryCompiler(
       operationToken: TypeReferenceContext?,
       operationTokenRequired: Boolean,
       context: ParserRuleContext
-   ): Either<List<CompilationError>, Pair<Service, Operation?>> {
+   ): Either<List<CompilationError>, Pair<Service, ServiceMember?>> {
       return tokenProcessor.resolveImportableToken(
          serviceToken.qualifiedName(),
          context,
          SymbolKind.SERVICE
       )
-         .flatMap { token ->
+         .flatMap { service ->
             fun compilationError(message: String): Either<List<CompilationError>, Nothing> {
                return listOf(CompilationError(serviceToken.start, message)).left()
             }
 
-            if (token !is Service) return@flatMap compilationError("Expected a reference to a service.  ${token.qualifiedName} is not a service")
+            if (service !is Service) return@flatMap compilationError("Expected a reference to a service.  ${service.qualifiedName} is not a service")
             if (operationToken == null && operationTokenRequired) {
                return@flatMap compilationError("Mutations require a reference to services and operations in the form of ServiceName::operationName. No operation name was provided")
             }
             val operation = if (operationToken != null) {
-               if (!token.containsOperation(operationToken.text)) return@flatMap compilationError("Service ${token.qualifiedName} does not declare an operation ${operationToken.text}")
-               token.operation(operationToken.text)
+               if (!service.containsMember(operationToken.text)) return@flatMap compilationError("Service ${service.qualifiedName} does not declare an operation ${operationToken.text}")
+               service.member(operationToken.text)
             } else null
-            (token to operation).right()
+            (service to operation).right()
          }
    }
 
@@ -598,16 +600,25 @@ internal class QueryCompiler(
          }
          .invertEitherList()
          .flattenErrors()
-         .map { serviceReferences: List<ServiceReference> ->
+         .map { parsedRestrictions: List<ServiceRestriction> ->
+            // Collapse the individual restrictions, so they're grouped by
+            // the service they're restricting.
+
+            val grouped = parsedRestrictions.groupBy { it.service }
+               .map { (service, restrictions) ->
+                  val allOperations = restrictions.flatMap { it.members }
+                  ServiceRestriction(service, allOperations)
+               }
+
             if (serviceRestrictions.K_Using() != null) {
-               ServiceRestrictions(inclusions = serviceReferences, exclusions = emptyList())
+               ServiceRestrictions(inclusions = grouped, exclusions = emptyList())
             } else {
-               ServiceRestrictions(inclusions = emptyList(), exclusions = serviceReferences)
+               ServiceRestrictions(inclusions = emptyList(), exclusions = grouped)
             }
          }
    }
 
-   private fun parseServiceOrMemberReference(serviceOrOperationContext: ServiceOrMemberReferenceContext): Either<List<CompilationError>, ServiceReference> {
+   private fun parseServiceOrMemberReference(serviceOrOperationContext: ServiceOrMemberReferenceContext): Either<List<CompilationError>, ServiceRestriction> {
       return if (serviceOrOperationContext.memberReference() != null) {
          // This is a call in the form of Service::Operation
          resolveServiceAndOperation(
@@ -625,7 +636,7 @@ internal class QueryCompiler(
             context = serviceOrOperationContext
          )
       }.map { (service, operation) ->
-         ServiceReference(service, operation)
+         ServiceRestriction(service, listOfNotNull(operation))
       }
 
    }

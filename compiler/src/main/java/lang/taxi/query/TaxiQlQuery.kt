@@ -23,7 +23,7 @@ data class TaxiQlQuery(
    val projectedType: Type?,
    val projectionScopeVars: List<ProjectionFunctionScope>,
    val mutation: Mutation?,
-   val restrictions: ServiceRestrictions = ServiceRestrictions.EMPTY,
+   val serviceRestrictions: ServiceRestrictions = ServiceRestrictions.EMPTY,
    override val typeDoc: String?,
    override val annotations: List<Annotation>,
    override val compilationUnits: List<CompilationUnit>
