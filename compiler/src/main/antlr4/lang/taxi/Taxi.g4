@@ -715,6 +715,21 @@ queryOrMutation:
    (queryDirective ( ('{' expressionGroup '}') | anonymousTypeDefinition  ) typeProjection? mutation?) |
    mutation;
 
+serviceOrMemberReference: typeReference || memberReference;
+serviceOrMemberReferenceList: serviceOrMemberReference (',' serviceOrMemberReference)*;
+
+// Allows controlling which services are included / excluded from
+// a query
+// eg:
+// find { Foo[] } as {
+//   .. snip ..
+// } using {
+//   SomeService,
+//   AnotherService::SpecificOperation
+// }
+serviceInclusions: (K_Using | K_Excluding) '{' serviceOrMemberReferenceList '}';
+
+
 
 typeProjection: 'as' (typeReference | expressionInputs? anonymousTypeDefinition);
 //as {
@@ -797,6 +812,9 @@ K_Else: 'else';
 
 K_Query: 'query';
 K_Extension: 'extension';
+
+K_Using: 'using';
+K_Excluding: 'excluding';
 
 IdentifierToken
     :   Letter LetterOrDigit*
