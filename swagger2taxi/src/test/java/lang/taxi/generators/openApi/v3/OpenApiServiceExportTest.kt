@@ -155,7 +155,7 @@ class OpenApiServiceExportTest {
                    in: path
                    required: true
                    schema:
-                     type: string
+                     type: integer
                responses:
                  '200':
                    description: pet response
