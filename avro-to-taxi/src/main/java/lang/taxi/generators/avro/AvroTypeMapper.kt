@@ -5,6 +5,8 @@ import lang.taxi.generators.Logger
 import lang.taxi.generators.NameFromTaxiMetadata
 import lang.taxi.generators.NamespacedType
 import lang.taxi.generators.TypeNameHelper
+import lang.taxi.sources.SourceCode
+import lang.taxi.sources.SourceCodeLanguages
 import lang.taxi.types.ArrayType
 import lang.taxi.types.CompilationUnit
 import lang.taxi.types.EnumDefinition
@@ -150,7 +152,7 @@ class AvroTypeMapper(private val avroSchema: Schema, private val logger: Logger)
                fields = fields.toSet(),
                modifiers = listOf(Modifier.CLOSED),
                typeDoc = schema.doc,
-               compilationUnit = CompilationUnit.unspecified(),
+               compilationUnit = avroCompilationUnit(schema, typeName, null),
                annotations = setOf(AvroMessageAnnotation.annotation())
             )
          )
@@ -181,3 +183,14 @@ class AvroTypeMapper(private val avroSchema: Schema, private val logger: Logger)
 }
 
 private typealias IsNullable = Boolean
+
+private fun avroCompilationUnit(schema: Schema, typeName: QualifiedName, fileName: String?):CompilationUnit {
+   val sourceName = fileName ?: "Generated for ${typeName.parameterizedName}"
+   return CompilationUnit(
+      SourceCode(
+         sourceName,
+         schema.toString(true),
+         language = SourceCodeLanguages.AVRO
+      )
+   )
+}

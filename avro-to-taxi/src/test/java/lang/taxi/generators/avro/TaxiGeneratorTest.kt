@@ -1,7 +1,10 @@
 package lang.taxi.generators.avro
 
 import com.google.common.io.Resources
+import com.winterbe.expekt.should
+import lang.taxi.sources.SourceCodeLanguages
 import lang.taxi.testing.shouldCompileTheSameAs
+import org.apache.avro.Schema
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import kotlin.io.path.toPath
@@ -12,9 +15,10 @@ class TaxiGeneratorTest {
    fun `generates taxi schema`() {
       val avroFile = Resources.getResource("addressBook.avsc")
          .toURI().toPath()
-      val generated = TaxiGenerator()
+      val (_, generated) = TaxiGenerator()
          .generate(avroFile)
-      generated.concatenatedSource.shouldCompileTheSameAs("""
+      generated.concatenatedSource.shouldCompileTheSameAs(
+         """
 namespace simple {
    [[ A full addressbook of people ]]
    @lang.taxi.formats.AvroMessage
@@ -52,14 +56,32 @@ namespace simple.addressbook.people.phones {
       HOME(1),
       WORK(2)
    }
-}""".trimIndent())
+}""".trimIndent()
+      )
+   }
+
+
+   @Test
+   fun `original schema is present in the generated taxi doc`() {
+      val avroFile = Resources.getResource("addressBookWithTaxiAnnotations.avsc")
+         .toURI().toPath()
+      val (taxiDoc, generated) = TaxiGenerator()
+         .generate(avroFile)
+
+      val type = taxiDoc.type("foo.AddressBook")
+      val avro = type.compilationUnits(SourceCodeLanguages.AVRO)
+      avro.should.have.size(1)
+
+      val originalSchema = Schema.Parser().parse(avroFile.toFile())
+      val embeddedSchema = Schema.Parser().parse(avro.single().source.content)
+      originalSchema.should.equal(embeddedSchema)
    }
 
    @Test
    fun `generates taxi schema using taxi type names`() {
       val avroFile = Resources.getResource("addressBookWithTaxiAnnotations.avsc")
          .toURI().toPath()
-      val generated = TaxiGenerator()
+      val (_, generated) = TaxiGenerator()
          .generate(avroFile)
 
       val concatenatedSource = generated.concatenatedSource
