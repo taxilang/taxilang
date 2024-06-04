@@ -15,7 +15,7 @@ class TaxiGeneratorTest {
    fun `generates taxi schema`() {
       val avroFile = Resources.getResource("addressBook.avsc")
          .toURI().toPath()
-      val (_, generated) = TaxiGenerator()
+      val generated = TaxiGenerator()
          .generate(avroFile)
       generated.concatenatedSource.shouldCompileTheSameAs(
          """
@@ -62,26 +62,21 @@ namespace simple.addressbook.people.phones {
 
 
    @Test
-   fun `original schema is present in the generated taxi doc`() {
+   fun `source map contains a reference to the generated source`() {
       val avroFile = Resources.getResource("addressBookWithTaxiAnnotations.avsc")
          .toURI().toPath()
-      val (taxiDoc, generated) = TaxiGenerator()
+      val generated = TaxiGenerator()
          .generate(avroFile)
 
-      val type = taxiDoc.type("foo.AddressBook")
-      val avro = type.compilationUnits(SourceCodeLanguages.AVRO)
-      avro.should.have.size(1)
-
-      val originalSchema = Schema.Parser().parse(avroFile.toFile())
-      val embeddedSchema = Schema.Parser().parse(avro.single().source.content)
-      originalSchema.should.equal(embeddedSchema)
+      generated.sourceMap.containsType("foo.AddressBook")
+         .should.be.`true`
    }
 
    @Test
    fun `generates taxi schema using taxi type names`() {
       val avroFile = Resources.getResource("addressBookWithTaxiAnnotations.avsc")
          .toURI().toPath()
-      val (_, generated) = TaxiGenerator()
+      val generated = TaxiGenerator()
          .generate(avroFile)
 
       val concatenatedSource = generated.concatenatedSource

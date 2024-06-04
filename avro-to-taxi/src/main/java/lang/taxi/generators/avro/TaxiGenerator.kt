@@ -4,7 +4,9 @@ import lang.taxi.TaxiDocument
 import lang.taxi.generators.GeneratedTaxiCode
 import lang.taxi.generators.Logger
 import lang.taxi.generators.SchemaWriter
+import lang.taxi.generators.SourceMap
 import org.apache.avro.Schema
+import java.net.URI
 import java.nio.file.Path
 
 class TaxiGenerator(
@@ -12,13 +14,14 @@ class TaxiGenerator(
    private val logger: Logger = Logger()
 ) {
 
-   fun generate(schemaFile: Path):Pair<TaxiDocument,GeneratedTaxiCode>  {
+   fun generate(schemaFile: Path): GeneratedTaxiCode {
       val avroSchema = Schema.Parser().parse(schemaFile.toFile())
-      return generate(avroSchema)
+      return generate(avroSchema, schemaFile.toAbsolutePath().toString())
    }
-   fun generate(avroSchema:String):Pair<TaxiDocument,GeneratedTaxiCode>  {
+
+   fun generate(avroSchema: String, path: String): GeneratedTaxiCode {
       val schema = Schema.Parser().parse(avroSchema)
-      return generate(schema)
+      return generate(schema, path)
    }
 
    /**
@@ -26,10 +29,11 @@ class TaxiGenerator(
     * Note that the original avro schema is embedded in the compilation units of the
     * generated types. This is needed for serialization / deserialization
     */
-   fun generate(avroSchema: Schema): Pair<TaxiDocument,GeneratedTaxiCode> {
-      val generatedTypes = AvroTypeMapper(avroSchema, logger).generateTypes()
+   fun generate(avroSchema: Schema, uri: String): GeneratedTaxiCode {
+      val generatedTypes = AvroTypeMapper(avroSchema, logger, uri).generateTypes()
       val taxiDoc = TaxiDocument(generatedTypes, emptySet())
       val taxi = schemaWriter.generateSchemas(listOf(taxiDoc))
-      return taxiDoc to GeneratedTaxiCode(taxi, logger.messages)
+      val sourceMap = SourceMap.forMembers(uri, generatedTypes)
+      return GeneratedTaxiCode(taxi, logger.messages, sourceMap = sourceMap)
    }
 }
