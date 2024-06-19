@@ -160,7 +160,23 @@ class TaxiQlExpressionsSpec : DescribeSpec({
 
             stream { StockTrade.filterEach( (Ticker) -> Ticker == "AAPL" ) }
          """.trimIndent())
+      }
 
+      it("returns compiler error when user tries to use function as discovery type") {
+         val compilationException = """
+            namespace com.foo
+
+            declare function doThing(String):String
+         """.compiledWithQueryProducingCompilationException("""
+            import com.foo.doThing
+
+            // note that this is a function, but not a function call
+            // ie., doThing() here is ok, but
+            // doThing is not
+            find { doThing }
+         """.trimIndent())
+         compilationException.errors.shouldContainMessage("")
+         TODO()
       }
    }
 })
