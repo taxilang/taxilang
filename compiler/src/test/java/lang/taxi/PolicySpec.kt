@@ -77,6 +77,7 @@ class PolicySpec : DescribeSpec({
          }
          """.compiled()
             .policy("FilmsPolicy")
+         policy.inputs.shouldHaveSize(1)
          policy.shouldNotBeNull()
          val projection = policy.rules.single()
             .expression

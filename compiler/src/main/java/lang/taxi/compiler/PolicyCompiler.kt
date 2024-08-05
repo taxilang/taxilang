@@ -38,7 +38,7 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
                Policy(
                   name,
                   targetType,
-                  inputs + thisToken,
+                  (inputs + thisToken).distinct(),
                   rules,
                   annotations,
                   token.toCompilationUnits()
