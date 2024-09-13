@@ -215,7 +215,6 @@ model Person {
 using the spread operator as follows would return all fields from the Person model along with the reviewRating
 
 ```taxi
-```taxi
 find { Person[] } as {
    reviewRating: ReviewRating
    ...
@@ -226,6 +225,10 @@ find { Person[] } as {
 ### Excluding from a spread operator
 
 The spread operator can also be used to exclude certain fields from a projection:
+<Hint>
+   Note that exclusion works using field names, not types.
+</Hint>
+
 ```taxi
 given { Person = {
     firstName : "Jimmy",
@@ -233,7 +236,7 @@ given { Person = {
     age : 55
 }}
 find { Person } as {
-    ... except { age }
+    ... except { age, lastName }
 }
 ```
 
