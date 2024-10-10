@@ -6,14 +6,14 @@
    <parent>
       <groupId>org.taxilang</groupId>
       <artifactId>parent</artifactId>
-      <version>1.55.3</version>
+      <version>1.55.4</version>
    </parent>
 
    <artifactId>avro-to-taxi</artifactId>
    <properties>
       <!--If bumping this version, revisit dependencyManagement
       for commons-compress below -->
-      <avro.version>1.11.3</avro.version>
+      <avro.version>1.11.4</avro.version>
    </properties>
 
    <dependencies>

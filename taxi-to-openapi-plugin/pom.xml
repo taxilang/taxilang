@@ -6,7 +6,7 @@
    <parent>
       <groupId>org.taxilang</groupId>
       <artifactId>parent</artifactId>
-      <version>1.55.3</version>
+      <version>1.55.4</version>
    </parent>
 
    <artifactId>taxi-to-openapi-plugin</artifactId>
