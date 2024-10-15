@@ -53,8 +53,15 @@ fun TypeChecker.assertIsAssignable(valueType: Type, receiverType: Type, token: P
 
    return when {
       valueType.isAssignableTo(receiverType) -> null
+      // I *want* to use this check - which is the right check
+      // however, we have a nasty condition where, when compiling an expression type
+      // we have to use an interim type definition whilst we compile the expression itself.
+      // In that scenario, this check fails.
+      // There's definitely a solution to this, but not one I've found.
+      // Tests fail when this is uncommented.
 //      valueType.isScalar != receiverType.isScalar -> error()
-//      Arrays.isArray(valueType) != Arrays.isArray(receiverType) -> error()
+      Arrays.isArray(valueType) != Arrays.isArray(receiverType) -> error()
+      Arrays.isArray(receiverType) != Arrays.isArray(valueType) -> error()
       // ValueType being an Any could happen in the else branch of a when clause, if using
       // an accessor (such as column/jsonPath/xpath) , where we can't infer the value type returned.
       valueType.basePrimitive == PrimitiveType.ANY -> null
