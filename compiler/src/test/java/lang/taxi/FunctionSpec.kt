@@ -551,6 +551,22 @@ namespace pkgB {
                .objectType("reduce")
             TODO()
          }
+         // orb-715
+         it("reports error if a lambda argument is supplied with an arg of the wrong type") {
+val f = """
+   function compoundFilter(
+           firstSet: String[]
+         ):String[] -> filter( firstSet,  1 == 1 )
+""".validated()
+   .shouldContainMessage("Expected a lambda expression here")
+         }
+         it("does not report error if a lambda argument is supplied with an arg of the correct type" ) {
+            val f = """
+   function compoundFilter(
+           firstSet: String[]
+         ):String[] -> filter( firstSet,  (String) -> 1 == 1 )
+""".validated()
+         }
          it("when calling a function with generic params then the generics are resolved") {
             val lambda = """
                model Entry {
