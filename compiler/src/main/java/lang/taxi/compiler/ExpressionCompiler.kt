@@ -318,6 +318,9 @@ class ExpressionCompiler(
          expressionAtom.valueArray() != null -> parseValueArray(expressionAtom.valueArray(), assignmentType)
          expressionAtom.fieldReferenceSelector() != null -> parseAttributeSelector(expressionAtom.fieldReferenceSelector())
          expressionAtom.memberReference() != null -> parseTypeMemberReference(expressionAtom.memberReference())
+         expressionAtom.typeProjection() != null -> {
+            TODO()
+         }
          expressionAtom.objectValue() != null -> ValueExpressionCompiler(this).objectValueAsExpression(
             expressionAtom.objectValue(),
             assignmentType
