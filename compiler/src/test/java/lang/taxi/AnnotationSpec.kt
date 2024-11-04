@@ -6,6 +6,7 @@ import io.kotest.matchers.shouldBe
 import lang.taxi.linter.LinterRules
 import lang.taxi.messages.Severity
 import lang.taxi.types.EnumMember
+import lang.taxi.types.annotation
 import org.junit.jupiter.api.Test
 
 class AnnotationSpec : DescribeSpec({
@@ -490,4 +491,70 @@ class AnnotationTypeTest {
       errors.first().detailMessage.should.equal("Type mismatch. Type of Foo is not assignable to type Baz")
       errors.first().severity.should.equal(Severity.ERROR)
    }
+
+   // Should replace ${"STOCK_PRICE_TOPIC"}
+   @Test
+   fun `env variables defined in annotations are replaced when using double-quoted string template`() {
+      val annotation = """
+         annotation KafkaOperation {
+            topic : String
+         }
+
+         model StockPrice {
+            ticker: Ticker inherits String
+         }
+         service QuotesService {
+            @KafkaOperation(topic = '${"$"}{"STOCK_PRICE_TOPIC"}')
+            stream quotes : Stream<StockPrice>
+         }
+      """.compiled(envVariables = mapOf("STOCK_PRICE_TOPIC" to "prod.stockQuotes"))
+         .service("QuotesService")
+         .streams.single()
+         .annotation("KafkaOperation")!!
+
+      annotation.parameters["topic"]!!.shouldBe("prod.stockQuotes")
+   }
+
+   // Should replace ${'STOCK_PRICE_TOPIC'}
+   @Test
+   fun `env variables defined in annotations are replaced when using single-quoted string template`() {
+      val annotation = """
+         annotation KafkaOperation {
+            topic : String
+         }
+
+         model StockPrice {
+            ticker: Ticker inherits String
+         }
+         service QuotesService {
+            @KafkaOperation(topic = "${"$"}{'STOCK_PRICE_TOPIC'}")
+            stream quotes : Stream<StockPrice>
+         }
+      """.compiled(envVariables = mapOf("STOCK_PRICE_TOPIC" to "prod.stockQuotes"))
+         .service("QuotesService")
+         .streams.single()
+         .annotation("KafkaOperation")!!
+
+      annotation.parameters["topic"]!!.shouldBe("prod.stockQuotes")
+   }
+
+   @Test
+   fun `env variables defined in annotations raise error if env variable is not defined`() {
+      val annotation = """
+         annotation KafkaOperation {
+            topic : String
+         }
+
+         model StockPrice {
+            ticker: Ticker inherits String
+         }
+         service QuotesService {
+            @KafkaOperation(topic = "${"$"}{'STOCK_PRICE_TOPIC'}")
+            stream quotes : Stream<StockPrice>
+         }
+      """.validated()
+         .shouldContainMessage("Variable 'STOCK_PRICE_TOPIC' is not defined")
+   }
+
+
 }

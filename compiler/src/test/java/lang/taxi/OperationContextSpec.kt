@@ -192,33 +192,37 @@ class OperationContextSpec : DescribeSpec({
 
 fun String.validated(
    config: CompilerConfig = TestCompilerOptions.config,
-   linterRules: List<LinterRuleConfiguration> = emptyList()
+   linterRules: List<LinterRuleConfiguration> = emptyList(),
+   envVariables: Map<String,String> = emptyMap()
 ): List<CompilationMessage> {
 
-   return Compiler(this, config = config.copy(linterRuleConfiguration = linterRules)).validate()
+   return Compiler(this, config = config.copy(linterRuleConfiguration = linterRules, envVariables = envVariables)).validate()
 }
 
 fun List<String>.compiled(
    config: CompilerConfig = TestCompilerOptions.config,
-   linterRules: List<LinterRuleConfiguration> = emptyList()
+   linterRules: List<LinterRuleConfiguration> = emptyList(),
+   envVariables: Map<String,String> = emptyMap()
 ): TaxiDocument {
    return Compiler(
       this.map { CharStreams.fromString(it) },
-      config = config.copy(linterRuleConfiguration = linterRules)
+      config = config.copy(linterRuleConfiguration = linterRules, envVariables = envVariables)
    ).compile()
 }
 fun String.compiled(
    config: CompilerConfig = TestCompilerOptions.config,
-   linterRules: List<LinterRuleConfiguration> = emptyList()
+   linterRules: List<LinterRuleConfiguration> = emptyList(),
+   envVariables: Map<String,String> = emptyMap()
 ): TaxiDocument {
-   return Compiler(this, config = config.copy(linterRuleConfiguration = linterRules)).compile()
+   return Compiler(this, config = config.copy(linterRuleConfiguration = linterRules, envVariables = envVariables)).compile()
 }
 
 fun String.compiledQueries(
    config: CompilerConfig = TestCompilerOptions.config,
-   linterRules: List<LinterRuleConfiguration> = emptyList()
+   linterRules: List<LinterRuleConfiguration> = emptyList(),
+   envVariables: Map<String,String> = emptyMap()
 ): List<TaxiQlQuery> {
-   return Compiler(this, config = config.copy(linterRuleConfiguration = linterRules)).queries()
+   return Compiler(this, config = config.copy(linterRuleConfiguration = linterRules, envVariables = envVariables)).queries()
 }
 
 object TestCompilerOptions {

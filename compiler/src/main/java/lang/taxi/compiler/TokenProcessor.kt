@@ -47,7 +47,8 @@ class TokenProcessor(
    importSources: List<TaxiDocument> = emptyList(),
    collectImports: Boolean = true,
    val typeChecker: TypeChecker,
-   private val linter: Linter
+   private val linter: Linter,
+   private val envVariables: Map<String,String>
 ) {
 
    companion object {
@@ -61,13 +62,15 @@ class TokenProcessor(
       tokens: Tokens,
       collectImports: Boolean,
       typeChecker: TypeChecker,
-      linter: Linter = Linter.empty()
+      linter: Linter = Linter.empty(),
+      envVariables: Map<String, String> = emptyMap()
    ) : this(
       tokens,
       emptyList(),
       collectImports,
       typeChecker,
-      linter
+      linter,
+      envVariables = envVariables
    )
 
    private var createEmptyTypesPerformed: Boolean = false
@@ -1304,6 +1307,17 @@ class TokenProcessor(
          }
 
          else -> error("Unhandled element value: ${elementValue.text}")
+      }.flatMap { value ->
+         val variableName = StringVariables.getVariableName(value)
+         if (variableName != null) {
+            if (envVariables.containsKey(variableName)) {
+               envVariables.get(variableName)!!.right()
+            } else {
+               elementValue.createCompilationError("Variable '$variableName' is not defined")
+            }
+         } else {
+            value.right()
+         }
       }
    }
 

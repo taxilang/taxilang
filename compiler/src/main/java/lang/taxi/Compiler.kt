@@ -253,7 +253,8 @@ data class TokenStreamParseResult(
 
 data class CompilerConfig(
    val typeCheckerEnabled: FeatureToggle = FeatureToggle.ENABLED,
-   val linterRuleConfiguration: List<LinterRuleConfiguration> = emptyList()
+   val linterRuleConfiguration: List<LinterRuleConfiguration> = emptyList(),
+   val envVariables: Map<String,String> = System.getenv()
 ) {
    val linter: Linter by lazy { Linter(linterRuleConfiguration) }
 
@@ -343,10 +344,10 @@ class Compiler(
       parseResult.errors
    }
    private val tokenProcessorWithImports: TokenProcessor by lazy {
-      TokenProcessor(tokens, importSources, typeChecker = typeChecker, linter = config.linter)
+      TokenProcessor(tokens, importSources, typeChecker = typeChecker, linter = config.linter, envVariables = config.envVariables)
    }
    private val tokenProcessorWithoutImports: TokenProcessor by lazy {
-      TokenProcessor(tokens, collectImports = false, typeChecker = typeChecker, linter = config.linter)
+      TokenProcessor(tokens, collectImports = false, typeChecker = typeChecker, linter = config.linter, envVariables = config.envVariables)
    }
 
    val typeSystem:TypeSystem
