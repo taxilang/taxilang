@@ -17,7 +17,8 @@ object Collections {
       Last,
       GetAtIndex,
       Intersection,
-      ListOf
+      ListOf,
+      IndexBy
    )
 }
 
@@ -63,6 +64,16 @@ object SingleBy : FunctionApi {
          ]]
          declare extension function <T,A> singleBy(collection:T[], groupingFunction: (T) -> A, searchValue: A):T""".trimIndent()
    override val name: QualifiedName = stdLibName("singleBy")
+}
+
+object IndexBy : FunctionApi {
+   override val taxi: String =
+      """
+         [[ Converts an array into a map, keyed off of the value returned by the grouping function.
+
+         ]]
+         declare extension function <T,A> indexBy(collection:T[], groupingFunction: (T) -> A):Map<A,T[]>""".trimIndent()
+   override val name: QualifiedName = stdLibName("indexBy")
 }
 
 object First : FunctionApi {
