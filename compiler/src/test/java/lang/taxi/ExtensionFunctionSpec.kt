@@ -186,6 +186,23 @@ class ExtensionFunctionSpec : DescribeSpec({
             }
          """.trimIndent())
       }
+      it("is valid to use an extension function as the last operation in a Taxiql query") {
+         val (schema, query) ="""
+model Film {
+  title : Title inherits String
+  rating : Rating? inherits String
+}
+
+service FilmApi {
+  operation getFilms():Film[]
+}
+         """.compiledWithQuery("""find { Film[] } as {
+    name : Title
+    theRating : Rating?
+}[].filter( (rating:Rating?) -> rating != null )
+         """.trimIndent())
+      }
+
 
 
    }

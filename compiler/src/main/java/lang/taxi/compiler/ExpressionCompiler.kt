@@ -322,6 +322,10 @@ class ExpressionCompiler(
             expressionAtom.objectValue(),
             assignmentType
          )
+         expressionAtom.typeProjection() != null -> {
+            TODO()
+         }
+
 
          else -> error("Unhandled atom in expression: ${expressionAtom.text}")
       }
