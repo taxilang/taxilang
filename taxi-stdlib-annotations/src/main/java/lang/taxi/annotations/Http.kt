@@ -184,12 +184,20 @@ data class HttpQueryVariable(val value: String) : AnnotationProvider {
    override fun toAnnotation() = Annotation(NAME, mapOf("value" to value))
 }
 
-data class HttpResponseHeader(val value: String) : AnnotationProvider {
+data class HttpResponseHeader(val name: String, val value: String? = null) : AnnotationProvider {
    companion object {
       const val NAME = "taxi.http.ResponseHeader"
+      fun fromAnnotation(annotation: Annotation): HttpResponseHeader {
+         val parameters = annotation.parameters
+         require(parameters.containsKey("name")) { "@HttpResponseHeader requires a name parameter" }
+         return HttpResponseHeader(parameters["name"]!!.toString(), parameters["value"]?.toString())
+      }
    }
 
-   override fun toAnnotation() = Annotation(NAME, mapOf("value" to value))
+   override fun toAnnotation(): Annotation {
+      val valueMap = value?.let { mapOf("value" to value) } ?: mapOf()
+      return Annotation(HttpHeader.NAME, mapOf("name" to name) + valueMap )
+   }
 }
 
 
