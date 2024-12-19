@@ -189,8 +189,12 @@ data class HttpResponseHeader(val name: String, val value: String? = null) : Ann
       const val NAME = "taxi.http.ResponseHeader"
       fun fromAnnotation(annotation: Annotation): HttpResponseHeader {
          val parameters = annotation.parameters
-         require(parameters.containsKey("name")) { "@HttpResponseHeader requires a name parameter" }
-         return HttpResponseHeader(parameters["name"]!!.toString(), parameters["value"]?.toString())
+
+         return when {
+            parameters.containsKey("name") -> HttpResponseHeader(parameters["name"]!!.toString(), parameters["value"]?.toString())
+            !parameters.containsKey("name") && parameters.containsKey("value") -> HttpResponseHeader(parameters["value"]!!.toString(), null)
+            else -> error("@ResponseHeader requires name or value annotation!")
+         }
       }
    }
 
