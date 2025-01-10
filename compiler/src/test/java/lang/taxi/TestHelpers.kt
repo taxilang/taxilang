@@ -12,9 +12,17 @@ fun String.compiledWithQuery(
    config: CompilerConfig = CompilerConfig()
 ): Pair<TaxiDocument, TaxiQlQuery> {
    val schema = this.compiled()
-   val queries = Compiler(source = query, importSources = listOf(schema), config = config)
+   val taxiQlQuery = schema.compileQuery(query, config)
+   return schema to taxiQlQuery
+}
+
+fun TaxiDocument.compileQuery(
+   querySource: String,
+   config: CompilerConfig = CompilerConfig()
+): TaxiQlQuery {
+   val queries = Compiler(source = querySource, importSources = listOf(this), config = config)
       .queries()
-   return schema to queries.single()
+   return queries.single()
 }
 
 fun String.compiledWithQueryProducingCompilationException(
@@ -38,9 +46,9 @@ fun List<CompilationError>.shouldContainMessage(message: String) {
 
 
 // Helpers for backwards compatibility
-val DiscoveryType.constraints:List<Constraint>
+val DiscoveryType.constraints: List<Constraint>
    get() {
       val expression = this.expression
-      require(expression is TypeExpression) { "Cannot return constraints - Expected a TypeExpression, but got ${this::class.simpleName}"}
+      require(expression is TypeExpression) { "Cannot return constraints - Expected a TypeExpression, but got ${this::class.simpleName}" }
       return expression.constraints
    }

@@ -987,6 +987,29 @@ class TaxiQlSpec : DescribeSpec({
          type.field("nickName").type.qualifiedName.should.equal("PersonName")
       }
 
+      // Verifying backwards-compatible behaviour
+      it("sets the mode as stream for a stream-then-mutatie query") {
+         val (schema,query) = """
+            model Person { name: String }
+            service PersonApi {
+               write operation savePerson(Person):Person
+            }
+         """.compiledWithQuery("""
+            stream { Person }
+            call PersonApi::savePerson
+         """.trimIndent())
+
+         // This is the legacy behaviour
+         query.queryMode.shouldBe(QueryMode.STREAM)
+
+         schema.compileQuery("""
+            given { Person = { name: 'Jimmy' } }
+            call PersonApi::savePerson
+         """.trimIndent())
+            // This is the legacy behaviour
+            .queryMode.shouldBe(QueryMode.MUTATE)
+      }
+
       it("is possible to project the result of an expression to an existing type") {
          val (schema, query) = """
                      model Actor {

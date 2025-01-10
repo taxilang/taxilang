@@ -665,10 +665,15 @@ queryParamList: queryParam (',' queryParam)*;
 queryParam: annotation* identifier ':' nullableTypeReference;
 
 queryDirective: K_Stream | K_Find | K_Map;
-findDirective: K_Find;
 
+// Variable declarations are experimental.
+// These entirely overlap with GivenBlocks, but are a more
+// natural way for developers to think about, and can help disambiguate
+// between given { } and find-with-constraints
+// If this is successful, we may eventually depreacate givenBlock
+variableDeclaration: K_Val fact;
 
-givenBlock : 'given' '{' factList '}';
+givenBlock : K_Given '{' factList '}';
 
 factList : fact (',' fact)*;
 
@@ -692,16 +697,15 @@ variableName: identifier;
 
 queryBody:
    typeDoc? annotation*
-   givenBlock?
-	queryOrMutation;
+   statement+;
 
-// A query body can contain EITHER:
-// - a query followed by an optional mutation
-// - OR a mutation on its own
-// but it must contain one.
-queryOrMutation:
-   (queryDirective ( ('{' expressionGroup '}') | anonymousTypeDefinition  ) typeProjection? mutation? serviceRestrictions?) |
-   mutation;
+statement:
+   variableDeclaration | givenBlock | queryStatement | mutation;
+
+
+queryStatement:
+   queryDirective ( ('{' expressionGroup '}') | anonymousTypeDefinition  ) typeProjection? serviceRestrictions?;
+
 
 serviceOrMemberReference: typeReference || memberReference;
 serviceOrMemberReferenceList: serviceOrMemberReference (',' serviceOrMemberReference)*;
@@ -759,6 +763,8 @@ identifier:
    K_Table | K_Stream | K_Find | K_Map | K_Except | K_Call | K_Filter | K_Query | K_Extension  | K_Read | K_Write | K_Declare | K_Type | K_Model | IdentifierToken;
 
 K_Find: 'find';
+K_Given: 'given';
+K_Val: 'val';
 
 // map is the same as find, but it expects an array as an input,
 // and then iterates on each member of the array performing a find.

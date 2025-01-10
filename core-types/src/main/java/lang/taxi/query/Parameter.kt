@@ -7,6 +7,8 @@ import lang.taxi.types.FieldReferenceSelector
 import lang.taxi.types.Type
 import lang.taxi.types.TypedValue
 
+// MP: 9-Jan-25 ... should we have named "Parameters" as "Variables"?
+typealias Variable = Parameter
 data class Parameter(
    override val name: String,
    val value: FactValue,

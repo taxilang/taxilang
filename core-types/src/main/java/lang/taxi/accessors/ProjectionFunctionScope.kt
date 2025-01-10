@@ -45,7 +45,15 @@ data class ProjectionFunctionScope(override val name: String, override val type:
  * Arguments generally come from projection scopes, or
  * Variables passed into queries.
  *
- * TODO : Not sure about the name.
+ * TODO : Not sure about the name...
+ * TODO : We got the name wrong... these are actually Parameters.
+ * An Parameter is the declaration in a function
+ * definition eg: ( doFoo( foo : Foo ) <--- this is a parameter )
+ * but an Argument is the Parameter when it's assigned a value at runtime.
+ *
+ * (eg: doFoo( foo = 123 ) <--- This is an argument.
+ *
+ * We got these around the wrong way.
  */
 interface Argument {
    val name: String

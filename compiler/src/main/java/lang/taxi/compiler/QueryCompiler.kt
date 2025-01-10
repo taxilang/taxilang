@@ -17,10 +17,10 @@ import lang.taxi.services.Service
 import lang.taxi.services.ServiceMember
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
+import lang.taxi.utils.createCompilationError
+import lang.taxi.utils.createInternalError
 import lang.taxi.utils.flattenErrors
 import lang.taxi.utils.invertEitherList
-import lang.taxi.utils.wrapErrorsInList
-import lang.taxi.values.PrimitiveValues
 import org.antlr.v4.runtime.ParserRuleContext
 
 internal class QueryCompiler(
@@ -35,52 +35,146 @@ internal class QueryCompiler(
       ctx: TaxiParser.QueryBodyContext,
       compilationUnit: CompilationUnit
    ): Either<List<CompilationError>, TaxiQlQuery> {
-      val queryDirective = when {
-         ctx.queryOrMutation().queryDirective() == null && ctx.queryOrMutation().mutation() != null -> QueryMode.MUTATE
 
-//         ctx.queryDirective().FindAll() != null -> QueryMode.FIND_ALL
-//         ctx.queryDirective().FindOne() != null -> QueryMode.FIND_ONE
-         //Deprecating FindAll/FindOne in favour of Find which behaves the same as FindAll
-         ctx.queryOrMutation().queryDirective()?.K_Find() != null -> QueryMode.FIND_ALL
-         ctx.queryOrMutation().queryDirective()?.K_Stream() != null -> QueryMode.STREAM
-         ctx.queryOrMutation().queryDirective()?.K_Map() != null -> QueryMode.MAP
-         else -> error("Unhandled Query Directive")
+      return compileStatements(ctx.statement(), parameters).map { statements ->
+         TaxiQlQuery(
+            name,
+            statements,
+            parameters,
+            docs,
+            annotations,
+            listOf(compilationUnit)
+         )
       }
-      val factsOrErrors = ctx.givenBlock()?.let { parseFacts(it, parameters) } ?: emptyList<Parameter>().right()
-      val queryOrErrors = factsOrErrors.flatMap { facts ->
-
-         parseQueryBody(ctx, facts + parameters, queryDirective).flatMap { typesToDiscover ->
-            parseTypeToProject(
-               ctx.queryOrMutation()?.typeProjection(),
-               typesToDiscover,
-               facts + parameters
-            ).flatMap { typeToProject ->
-               parseMutation(ctx.queryOrMutation().mutation()).flatMap { mutation ->
-                  parseServiceRestrictions(ctx.queryOrMutation().serviceRestrictions()).map { serviceRestrictions ->
-                     TaxiQlQuery(
-                        name = name,
-                        facts = facts,
-                        queryMode = queryDirective,
-                        parameters = parameters,
-                        discoveryType = typesToDiscover,
-                        projectedType = typeToProject?.first,
-                        projectionScopeVars = typeToProject?.second ?: emptyList(),
-                        typeDoc = docs,
-                        annotations = annotations,
-                        mutation = mutation,
-                        serviceRestrictions = serviceRestrictions,
-                        compilationUnits = listOf(compilationUnit)
-                     )
-                  }
-               }
-            }
-         }
-      }
-      return queryOrErrors
+//
+//      val queryDirective = when {
+//         ctx.queryOrMutation().queryDirective() == null && ctx.queryOrMutation().mutation() != null -> QueryMode.MUTATE
+//
+////         ctx.queryDirective().FindAll() != null -> QueryMode.FIND_ALL
+////         ctx.queryDirective().FindOne() != null -> QueryMode.FIND_ONE
+//         //Deprecating FindAll/FindOne in favour of Find which behaves the same as FindAll
+//         ctx.queryOrMutation().queryDirective()?.K_Find() != null -> QueryMode.FIND_ALL
+//         ctx.queryOrMutation().queryDirective()?.K_Stream() != null -> QueryMode.STREAM
+//         ctx.queryOrMutation().queryDirective()?.K_Map() != null -> QueryMode.MAP
+//         else -> error("Unhandled Query Directive")
+//      }
+//      val factsOrErrors = ctx.givenBlock()?.let { parseFacts(it, parameters) } ?: emptyList<Parameter>().right()
+//      val queryOrErrors = factsOrErrors.flatMap { facts ->
+//
+//         parseQueryBody(ctx, facts + parameters, queryDirective).flatMap { typesToDiscover ->
+//            parseTypeToProject(
+//               ctx.queryOrMutation()?.typeProjection(),
+//               typesToDiscover,
+//               facts + parameters
+//            ).flatMap { typeToProject ->
+//               parseMutation(ctx.queryOrMutation().mutation()).flatMap { mutation ->
+//                  parseServiceRestrictions(ctx.queryOrMutation().serviceRestrictions()).map { serviceRestrictions ->
+//                     TaxiQlQuery(
+//                        name = name,
+//                        facts = facts,
+//                        queryMode = queryDirective,
+//                        parameters = parameters,
+//                        discoveryType = typesToDiscover,
+//                        projectedType = typeToProject?.first,
+//                        projectionScopeVars = typeToProject?.second ?: emptyList(),
+//                        typeDoc = docs,
+//                        annotations = annotations,
+//                        mutation = mutation,
+//                        serviceRestrictions = serviceRestrictions,
+//                        compilationUnits = listOf(compilationUnit)
+//                     )
+//                  }
+//               }
+//            }
+//         }
+//      }
+//      return queryOrErrors
    }
 
-   private fun parseMutation(mutationCtx: TaxiParser.MutationContext?): Either<List<CompilationError>, Mutation?> {
-      if (mutationCtx == null) return Either.Right(null)
+   private fun compileStatements(statementContexts: List<TaxiParser.StatementContext>, parameters: List<Parameter>): Either<List<CompilationError>, List<Statement>> {
+      val parametersAsStatements = parameters.map { parameter -> ValStatement(parameter, listOf(CompilationUnit.unspecified())) }
+      val statements = mutableListOf<Statement>(*parametersAsStatements.toTypedArray())
+
+
+      // compiles each of the statements, stopping as soon as we encounter one
+      // that returns a compilation error.
+      // The statements are collated as we go, so we can feed them into the next statement compilation
+      // for things like variables.
+      return statementContexts
+         .asSequence()
+         .map { ctx ->
+            compileStatement(ctx, statements).map { compiledStatement ->
+               statements.add(compiledStatement)
+               statements.toList()
+            }
+         }
+         .firstOrNull { it.isLeft() } ?: statements.toList().right()
+   }
+
+   private fun compileStatement(
+      statementCtx: TaxiParser.StatementContext,
+      statements: MutableList<Statement>,
+   ): Either<List<CompilationError>, Statement> {
+      return when {
+         statementCtx.queryStatement() != null -> compileQueryStatement(statementCtx.queryStatement(), statements)
+         statementCtx.mutation() != null -> parseMutation(statementCtx.mutation())
+         statementCtx.variableDeclaration() != null -> statementCtx.createCompilationError("Val statements are not yet supported")
+         statementCtx.givenBlock() != null -> compileGivenStatement(statementCtx.givenBlock(), statements)
+         else -> statementCtx.createInternalError("An unhandled statement type was encountered: ${statementCtx.text}")
+      }
+   }
+
+   private fun compileGivenStatement(
+      givenBlock: TaxiParser.GivenBlockContext,
+      statements: List<Statement>,
+   ): Either<List<CompilationError>, Statement> {
+      val parameters = statements.variablesInScope()
+      return parseFacts(givenBlock, parameters)
+         .map { declaredParameters ->
+            // Exclude anything that was already passed in via an earlier statement, as
+            // that's already in scope
+            val parametersNotPreviouslyDefined = declaredParameters.filterNot { parameters.contains(it) }
+            GivenStatement(parametersNotPreviouslyDefined, givenBlock.toCompilationUnits())
+         }
+   }
+
+   private fun compileQueryStatement(
+      ctx: TaxiParser.QueryStatementContext,
+      statements: MutableList<Statement>
+   ): Either<List<CompilationError>, Statement> {
+      val queryDirective: QueryMode = when {
+         ctx.queryDirective()?.K_Find() != null -> QueryMode.FIND_ALL
+         ctx.queryDirective()?.K_Stream() != null -> QueryMode.STREAM
+         ctx.queryDirective()?.K_Map() != null -> QueryMode.MAP
+         else -> return ctx.createInternalError("An unexpected query directive was encountered: ${ctx.queryDirective().text}")
+      }
+
+      return parseQueryBody(
+         ctx, statements.variablesInScope()
+      ).flatMap { discoveryType ->
+         parseTypeToProject(
+            ctx.typeProjection(),
+            discoveryType,
+            statements.variablesInScope()
+         ).flatMap { typeToProject ->
+            parseServiceRestrictions(ctx.serviceRestrictions()).map { serviceRestrictions ->
+               QueryStatement(
+                  queryDirective,
+                  discoveryType,
+                  typeToProject?.first,
+                  typeToProject?.second ?: emptyList(),
+                  serviceRestrictions,
+                  ctx.toCompilationUnits()
+               )
+            }
+         }
+
+      }
+   }
+
+
+
+   private fun parseMutation(mutationCtx: TaxiParser.MutationContext): Either<List<CompilationError>, Mutation> {
       val memberReference = mutationCtx.memberReference()
 
       return resolveServiceAndOperation(
@@ -141,11 +235,10 @@ internal class QueryCompiler(
    }
 
    private fun parseQueryBody(
-      queryBodyContext: TaxiParser.QueryBodyContext,
+      queryStatementContext: TaxiParser.QueryStatementContext,
       parameters: List<Parameter>,
-      queryDirective: QueryMode
-   ): Either<List<CompilationError>, DiscoveryType?> {
-      val namespace = queryBodyContext.findNamespace()
+   ): Either<List<CompilationError>, DiscoveryType> {
+      val namespace = queryStatementContext.findNamespace()
       val constraintBuilder =
          ConstraintBuilder(expressionCompiler.withParameters(parameters))
 
@@ -161,60 +254,24 @@ internal class QueryCompiler(
        * }
        */
       val typeExpression: Either<List<CompilationError>, Expression> = when {
-         queryBodyContext.queryOrMutation().expressionGroup() != null -> {
+         queryStatementContext.expressionGroup() != null -> {
             expressionCompiler
                // wrap stream { Foo } so that Foo becomes Stream<Foo>
                .withTypedExpressionBuilder(StreamDecoratingTypedExpressionBuilder)
                .withParameters(parameters)
-               .compile(queryBodyContext.queryOrMutation().expressionGroup(), targetType = PrimitiveType.ANY)
+               .compile(queryStatementContext.expressionGroup(), targetType = PrimitiveType.ANY)
          }
 
-         queryBodyContext.queryOrMutation()?.anonymousTypeDefinition() != null -> parseAnonymousTypesIfPresent(
+         queryStatementContext.anonymousTypeDefinition() != null -> parseAnonymousTypesIfPresent(
             namespace,
-            queryBodyContext.queryOrMutation().anonymousTypeDefinition(),
+            queryStatementContext.anonymousTypeDefinition(),
             constraintBuilder,
             parameters
          )
 
-         queryBodyContext.queryOrMutation().mutation() != null -> {
-            // at this stage, it's just a mutation, with no discovery types, so return null
-            return (null).right()
-         }
-
-
-         else -> error("Unhandled code branch - expected to create a type expression by parsing query block")
+         else -> return queryStatementContext.createInternalError("Unhandled code branch - expected to create a type expression by parsing query block")
       }
       return typeExpression
-//         .map { expression ->
-//            if (queryDirective == QueryMode.STREAM) {
-//               // Wrap stream queries as Stream<T>
-//               when (expression) {
-//                  is TypeExpression -> expression.copy(type = StreamType.of(expression.type))
-//                  is ExtensionFunctionExpression -> {
-//                     if (expression.receiverValue is TypeExpression) {
-//                        val receiverTypeExpression = expression.receiverValue as TypeExpression
-//                        expression.copy(
-//                           receiverValue = receiverTypeExpression.copy(
-//                              type = StreamType.of(
-//                                 receiverTypeExpression.type
-//                              )
-//                           )
-//                        )
-//                     } else {
-//                        return listOf(
-//                           CompilationError(
-//                              expression.compilationUnits.first(),
-//                              "This expression cannot be streamed."
-//                           )
-//                        )
-//                           .left()
-//                     }
-//                  }
-//
-//                  else -> error("Unhandled branch in wrapping stream queries")
-//               }
-//            } else expression
-//         }
          .map { expression ->
             DiscoveryType(
                expression, parameters

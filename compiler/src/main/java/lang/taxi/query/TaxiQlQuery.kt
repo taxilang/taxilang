@@ -2,6 +2,7 @@ package lang.taxi.query
 
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.mutations.Mutation
+import lang.taxi.services.OperationScope
 import lang.taxi.types.Annotatable
 import lang.taxi.types.Annotation
 import lang.taxi.types.ArrayType
@@ -11,64 +12,138 @@ import lang.taxi.types.Compiled
 import lang.taxi.types.Documented
 import lang.taxi.types.ImportableToken
 import lang.taxi.types.ObjectType
+import lang.taxi.types.PrimitiveType
 import lang.taxi.types.QualifiedName
 import lang.taxi.types.Type
 
 
 data class TaxiQlQuery(
    val name: QualifiedName,
-   val facts: List<Parameter>,
-   val queryMode: QueryMode,
+   val statements: List<Statement>,
    val parameters: List<Parameter>,
-   val discoveryType: DiscoveryType?,
-   val projectedType: Type?,
-   val projectionScopeVars: List<ProjectionFunctionScope>,
-   val mutation: Mutation?,
-   val serviceRestrictions: ServiceRestrictions = ServiceRestrictions.EMPTY,
    override val typeDoc: String?,
    override val annotations: List<Annotation>,
    override val compilationUnits: List<CompilationUnit>
-) : Documented, Annotatable, Compiled, ImportableToken {
+) : Documented, Annotatable, Compiled, ImportableToken, HasReturnType {
 
    override val qualifiedName: String = name.parameterizedName
+
+//   val typesToFind: List<DiscoveryType> = listOfNotNull(discoveryType)
+
+   val source: TaxiQLQueryString = compilationUnits.joinToString("\n") { it.source.content }
+   override val returnType: Type = statements.lastOrNull()?.returnType ?: PrimitiveType.VOID
+
+   private val finalQueryStatement: QueryStatement? = statements
+      .filterIsInstance<QueryStatement>()
+      .lastOrNull()
+
+   /**
+    * Returns the final projected object type, if present.
+    * Uses the last query statement.
+    *
+    * Convenience accessor for backwards compatibility,
+    *
+    * Consider accessing statements directly.
+    */
+   @Deprecated("Use statements")
+   val projectedObjectType: ObjectType?
+      get() {
+         return finalQueryStatement?.projectedObjectType
+      }
+
+   /**
+    * Convenience accessor provided for backwards
+    * compatability.
+    *
+    * Honours previous behaviour, which is not neccessarily expected behaviour
+    * in a multi-statement query.
+    *
+    * If the query contains a queryStatement, then returns the query mode of that query.
+    * Otherwise, if there's a mutation, we use that.
+    */
+   @Deprecated("Use statements")
+   val queryMode: QueryMode
+      get() {
+         val finalQueryDirective = finalQueryStatement?.directive
+         if (finalQueryDirective != null) {
+            return finalQueryDirective
+         }
+         val finalStatement = statements.lastOrNull()
+            ?: return QueryMode.FIND_ALL// Default, as per legacy impl.
+         return when (finalStatement) {
+            is QueryStatement -> finalStatement.directive
+            is Mutation -> QueryMode.MUTATE
+            else -> QueryMode.FIND_ALL // Legacy impl.
+         }
+      }
+
    @Deprecated(
       "Only single discovery types are supported. Use discoveryType instead.",
       replaceWith = ReplaceWith("discoveryType")
    )
-   val typesToFind: List<DiscoveryType> = listOfNotNull(discoveryType)
-
-   val source: TaxiQLQueryString = compilationUnits.joinToString("\n") { it.source.content }
+      /**
+       * Convenience for backwards compatibility
+       */
+   val typesToFind: List<DiscoveryType>
+      get() {
+         return finalQueryStatement
+            ?.discoveryType?.let { listOf(it) }
+            ?: emptyList()
+      }
 
    /**
-    * If the return type is a collection, returns
-    * the member type.  Otherwise the actual return type is returned.
+    * Convenience for backwards compatibility.
+    * Uses the final query statement.
+    * Callers should migrate to using statements
     */
-   val unwrappedReturnType: Type
-      get() {
-         return Arrays.unwrapPossibleArrayType(returnType)
-      }
-   val returnType: Type
-      get() {
-         return when {
-            mutation != null -> mutation.operation.returnType
-            projectedObjectType != null -> projectedObjectType!!
-            discoveryType != null -> discoveryType.expression.returnType
-            else -> error("Could not infer return type of query.")
-         }
-      }
+   @Deprecated("Use statements")
+   val discoveryType: DiscoveryType?
+      get() = finalQueryStatement?.discoveryType
+
+   val facts: List<Variable>
+      get() = statements.variablesInScope()
 
 
-   val projectedObjectType: ObjectType?
+   /**
+    * Convenience for backwards compatibility.
+    * Returns the scoped variables from the final query statement.
+    * Callers should migrate to using statements.
+    */
+   @Deprecated("Use statements")
+   val projectionScopeVars: List<ProjectionFunctionScope>
       get() {
-         return when (projectedType) {
-            null -> null
-            is ArrayType -> projectedType.type as ObjectType
-            is ObjectType -> projectedType
-            else -> {
-               error("Cannot cast ${projectedType::class.simpleName} to ObjectType")
-            }
-         }
+         return finalQueryStatement?.projectionScopeVars
+            ?: emptyList()
       }
 
+   /**
+    * Convenience for backwards compatibility.
+    * Returns the service restrictions from the final query statement.
+    * Callers should migrate to using statements.
+    */
+   @Deprecated("Use statements")
+   val serviceRestrictions: ServiceRestrictions
+      get() {
+         return finalQueryStatement?.serviceRestrictions ?: ServiceRestrictions.EMPTY
+      }
+
+   /**
+    * Convenience for backwards compatibility.
+    * Returns the final mutation
+    * Callers should migrate to using statements.
+    */
+   @Deprecated("Use statements")
+   val mutation:Mutation?
+      get() = statements
+         .filterIsInstance<Mutation>().lastOrNull()
+
+   /**
+    * Convenience for backwards compatibility.
+    * Returns the projected type from the final query statement
+    * Callers should migrate to using statements.
+    */
+   @Deprecated("Use statements")
+   val projectedType:Type?
+      get() = finalQueryStatement?.projectedType
 
 }

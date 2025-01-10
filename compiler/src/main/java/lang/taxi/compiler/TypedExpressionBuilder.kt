@@ -2,6 +2,7 @@ package lang.taxi.compiler
 
 import lang.taxi.TaxiParser.K_Stream
 import lang.taxi.TaxiParser.QueryBodyContext
+import lang.taxi.TaxiParser.QueryStatementContext
 import lang.taxi.TaxiParser.ScalarAccessorExpressionContext
 import lang.taxi.TaxiParser.TypeExpressionContext
 import lang.taxi.expressions.TypeExpression
@@ -40,10 +41,10 @@ object StreamDecoratingTypedExpressionBuilder : TypedExpressionBuilder {
       constraints: List<Constraint>,
       parserContext: ParserRuleContext
    ): TypeExpression {
-      val queryBodyContext = parserContext.searchUpForRule<QueryBodyContext>()
+      val queryBodyContext = parserContext.searchUpForRule<QueryStatementContext>()
          ?: return super.typedExpression(type, constraints, parserContext)
 
-      if (queryBodyContext.queryOrMutation().queryDirective().K_Stream() == null) {
+      if (queryBodyContext.queryDirective().K_Stream() == null) {
          return super.typedExpression(type, constraints, parserContext)
       }
 
