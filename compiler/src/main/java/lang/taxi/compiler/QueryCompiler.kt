@@ -19,8 +19,7 @@ import lang.taxi.types.*
 import lang.taxi.types.Annotation
 import lang.taxi.utils.flattenErrors
 import lang.taxi.utils.invertEitherList
-import lang.taxi.utils.wrapErrorsInList
-import lang.taxi.values.PrimitiveValues
+import lang.taxi.utils.processAllOrFirstError
 import org.antlr.v4.runtime.ParserRuleContext
 
 internal class QueryCompiler(
@@ -55,7 +54,7 @@ internal class QueryCompiler(
                typesToDiscover,
                facts + parameters
             ).flatMap { typeToProject ->
-               parseMutation(ctx.queryOrMutation().mutation()).flatMap { mutation ->
+               parseMutations(ctx.queryOrMutation().mutation()).flatMap { mutations ->
                   parseServiceRestrictions(ctx.queryOrMutation().serviceRestrictions()).map { serviceRestrictions ->
                      TaxiQlQuery(
                         name = name,
@@ -67,7 +66,7 @@ internal class QueryCompiler(
                         projectionScopeVars = typeToProject?.second ?: emptyList(),
                         typeDoc = docs,
                         annotations = annotations,
-                        mutation = mutation,
+                        mutations = mutations,
                         serviceRestrictions = serviceRestrictions,
                         compilationUnits = listOf(compilationUnit)
                      )
@@ -79,8 +78,12 @@ internal class QueryCompiler(
       return queryOrErrors
    }
 
-   private fun parseMutation(mutationCtx: TaxiParser.MutationContext?): Either<List<CompilationError>, Mutation?> {
-      if (mutationCtx == null) return Either.Right(null)
+   private fun parseMutations(mutations: List<TaxiParser.MutationContext>):Either<List<CompilationError>, List<Mutation>> {
+      return mutations.processAllOrFirstError { mutationCtx ->
+         parseMutation(mutationCtx)
+      }
+   }
+   private fun parseMutation(mutationCtx: TaxiParser.MutationContext): Either<List<CompilationError>, Mutation> {
       val memberReference = mutationCtx.memberReference()
 
       return resolveServiceAndOperation(

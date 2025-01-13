@@ -700,8 +700,8 @@ queryBody:
 // - OR a mutation on its own
 // but it must contain one.
 queryOrMutation:
-   (queryDirective ( ('{' expressionGroup '}') | anonymousTypeDefinition  ) typeProjection? mutation? serviceRestrictions?) |
-   mutation;
+   (queryDirective ( ('{' expressionGroup '}') | anonymousTypeDefinition  ) typeProjection? mutation* serviceRestrictions?) |
+   mutation+;
 
 serviceOrMemberReference: typeReference || memberReference;
 serviceOrMemberReferenceList: serviceOrMemberReference (',' serviceOrMemberReference)*;

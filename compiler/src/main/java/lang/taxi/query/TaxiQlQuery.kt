@@ -23,7 +23,7 @@ data class TaxiQlQuery(
    val discoveryType: DiscoveryType?,
    val projectedType: Type?,
    val projectionScopeVars: List<ProjectionFunctionScope>,
-   val mutation: Mutation?,
+   val mutations: List<Mutation>,
    val serviceRestrictions: ServiceRestrictions = ServiceRestrictions.EMPTY,
    override val typeDoc: String?,
    override val annotations: List<Annotation>,
@@ -31,6 +31,7 @@ data class TaxiQlQuery(
 ) : Documented, Annotatable, Compiled, ImportableToken {
 
    override val qualifiedName: String = name.parameterizedName
+
    @Deprecated(
       "Only single discovery types are supported. Use discoveryType instead.",
       replaceWith = ReplaceWith("discoveryType")
@@ -50,7 +51,7 @@ data class TaxiQlQuery(
    val returnType: Type
       get() {
          return when {
-            mutation != null -> mutation.operation.returnType
+            mutations.isNotEmpty() -> mutations.last().operation.returnType
             projectedObjectType != null -> projectedObjectType!!
             discoveryType != null -> discoveryType.expression.returnType
             else -> error("Could not infer return type of query.")
@@ -69,6 +70,11 @@ data class TaxiQlQuery(
             }
          }
       }
+
+   /**
+    * Convenience for backwards compatibility, when we only supported a single mutation.
+    */
+   val lastMutation: Mutation? = mutations.lastOrNull()
 
 
 }

@@ -34,8 +34,8 @@ class TaxiQlMutationsSpec : DescribeSpec ({
          """.compiled()
             .query("UpdatePeople")
 
-         query.mutation!!.service.qualifiedName.shouldBe("PersonService")
-         query.mutation!!.operation.qualifiedName.shouldBe("updatePerson")
+         query.lastMutation!!.service.qualifiedName.shouldBe("PersonService")
+         query.lastMutation!!.operation.qualifiedName.shouldBe("updatePerson")
       }
 
       it("a query may declare a mutation on its own") {
@@ -50,8 +50,8 @@ class TaxiQlMutationsSpec : DescribeSpec ({
          """.compiled()
             .query("UpdatePeople")
 
-         query.mutation!!.service.qualifiedName.shouldBe("PersonService")
-         query.mutation!!.operation.qualifiedName.shouldBe("updatePerson")
+         query.lastMutation!!.service.qualifiedName.shouldBe("PersonService")
+         query.lastMutation!!.operation.qualifiedName.shouldBe("updatePerson")
       }
       it("a query may declare a mutation following a given statement") {
          val query = """
@@ -65,8 +65,8 @@ class TaxiQlMutationsSpec : DescribeSpec ({
             .query("UpdatePeople")
 
          query.facts.shouldHaveSize(1)
-         query.mutation!!.service.qualifiedName.shouldBe("PersonService")
-         query.mutation!!.operation.qualifiedName.shouldBe("updatePerson")
+         query.lastMutation!!.service.qualifiedName.shouldBe("PersonService")
+         query.lastMutation!!.operation.qualifiedName.shouldBe("updatePerson")
       }
 
       it("is invalid to reference an operation that isn't explicitly write in a call statement") {
@@ -94,8 +94,8 @@ class TaxiQlMutationsSpec : DescribeSpec ({
                call com.foo.test.PersonService::updatePerson""",
             importSources = listOf(taxi)
          ).queries().first()
-         query.mutation.shouldNotBeNull()
-         query.mutation!!.service.qualifiedName.shouldBe("com.foo.test.PersonService")
+         query.mutations.shouldNotBeNull()
+         query.lastMutation!!.service.qualifiedName.shouldBe("com.foo.test.PersonService")
       }
 
       it("can parse a query from a precompiled schema using an imported service name reference") {
@@ -113,8 +113,8 @@ class TaxiQlMutationsSpec : DescribeSpec ({
                call PersonService::updatePerson""",
             importSources = listOf(taxi)
          ).queries().first()
-         query.mutation.shouldNotBeNull()
-         query.mutation!!.service.qualifiedName.shouldBe("com.foo.test.PersonService")
+         query.mutations.shouldNotBeNull()
+         query.lastMutation!!.service.qualifiedName.shouldBe("com.foo.test.PersonService")
       }
 
       it("can parse a query from a precompiled schema") {
@@ -125,7 +125,7 @@ class TaxiQlMutationsSpec : DescribeSpec ({
                call PersonService::updatePerson""",
             importSources = listOf(taxi)
          ).queries().first()
-         query.mutation.shouldNotBeNull()
+         query.mutations.shouldNotBeNull()
       }
    }
 })
