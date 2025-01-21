@@ -7,6 +7,8 @@ import org.taxilang.packagemanager.PackageManager
 import java.io.FileNotFoundException
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.isDirectory
+import kotlin.io.path.isRegularFile
 import kotlin.io.path.readText
 
 class TaxiSourcesLoader(private val sourceRoot: Path) {
@@ -26,7 +28,11 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
       }
 
       fun loadPackageAndDependencies(packageRootPath: Path, importer: PackageManager): TaxiPackageSources {
-         val taxiConfFile = packageRootPath.resolve("taxi.conf")
+         val taxiConfFile = if (packageRootPath.isDirectory()) {
+            packageRootPath.resolve("taxi.conf")
+         } else {
+            packageRootPath
+         }
          val taxiPackage = TaxiPackageLoader(taxiConfFile).load()
          return loadPackageAndDependencies(packageRootPath, taxiPackage, importer)
       }
@@ -34,10 +40,14 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
       fun loadPackageAndDependencies(
          packageRootPath: Path,
       ): TaxiPackageSources {
-         val taxiConfFile = packageRootPath.resolve("taxi.conf")
+         val (taxiConfFile, rootPath) = if (packageRootPath.isDirectory()) {
+            packageRootPath.resolve("taxi.conf") to packageRootPath
+         } else {
+            packageRootPath to packageRootPath.parent
+         }
          val taxiPackage = TaxiPackageLoader(taxiConfFile).load()
          return loadPackageAndDependencies(
-            packageRootPath,
+            rootPath,
             taxiPackage,
             PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(taxiPackage))
          )
