@@ -15,6 +15,7 @@
 
    <properties>
       <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+      <picocli.version>4.7.6</picocli.version>
    </properties>
 
    <dependencies>
@@ -23,5 +24,83 @@
          <artifactId>compiler</artifactId>
          <version>${project.version}</version>
       </dependency>
+      <dependency>
+         <groupId>info.picocli</groupId>
+         <artifactId>picocli</artifactId>
+         <version>${picocli.version}</version>
+      </dependency>
+      <dependency>
+         <groupId>io.kotest</groupId>
+         <artifactId>kotest-runner-junit5-jvm</artifactId>
+         <scope>test</scope>
+      </dependency>
+      <dependency>
+         <groupId>io.kotest</groupId>
+         <artifactId>kotest-assertions-core-jvm</artifactId>
+         <scope>test</scope>
+      </dependency>
    </dependencies>
+
+   <build>
+      <plugins>
+         <plugin>
+            <artifactId>kotlin-maven-plugin</artifactId>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <version>${kotlin.version}</version>
+            <executions>
+               <execution>
+                  <id>kapt</id>
+                  <goals>
+                     <goal>kapt</goal>
+                  </goals>
+                  <configuration>
+                     <sourceDirs>
+                        <sourceDir>src/main/kotlin</sourceDir>
+                        <sourceDir>src/main/java</sourceDir>
+                     </sourceDirs>
+                     <annotationProcessorPaths>
+                        <annotationProcessorPath>
+                           <groupId>info.picocli</groupId>
+                           <artifactId>picocli-codegen</artifactId>
+                           <version>${picocli.version}</version>
+                        </annotationProcessorPath>
+                     </annotationProcessorPaths>
+                  </configuration>
+               </execution>
+            </executions>
+         </plugin>
+      </plugins>
+   </build>
+   <profiles>
+      <profile>
+         <id>native</id>
+         <build>
+            <plugins>
+               <plugin>
+                  <groupId>org.graalvm.buildtools</groupId>
+                  <artifactId>native-maven-plugin</artifactId>
+                  <configuration>
+                     <mainClass>lang.taxi.codegen.cli.TaxiCodegenCliAppKt</mainClass>
+                     <buildArgs>
+                        <buildArg>-H:ConfigurationFileDirectories=${project.basedir}/target/graalvm-reachability-metadata/kotlin-reflect</buildArg>
+                        <buildArg>-H:ReflectionConfigurationFiles=${project.basedir}/src/main/resources/META-INF/native-image/reflect-config.json</buildArg>
+                        <buildArg>-H:ResourceConfigurationFiles=${project.basedir}/src/main/resources/META-INF/native-image/resource-config.json</buildArg>
+                        <buildArg>-H:+ReportExceptionStackTraces</buildArg>
+
+                     </buildArgs>
+                  </configuration>
+                  <executions>
+                     <execution>
+                        <id>build-native</id>
+                        <goals>
+                           <goal>build</goal>
+                        </goals>
+                        <phase>package</phase>
+                     </execution>
+                  </executions>
+               </plugin>
+            </plugins>
+         </build>
+      </profile>
+   </profiles>
 </project>
