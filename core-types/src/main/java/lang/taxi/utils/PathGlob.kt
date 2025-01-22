@@ -6,22 +6,32 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 data class PathGlob(val basePath: Path, val glob: String) {
-   private fun normalizeGlobPattern(glob: String): String {
-      // For a pattern like ts/**/*.taxi, we want to match both:
-      // - ts/*.taxi (direct files)
-      // - ts/**/*.taxi (nested files)
-      // This is the "normal" glob behaviour, but the JVM's PathMAtcher doesn't seem to
-      // work this way - ts/**/*.taxi wouldn't match ts/foo.taxi
-      return if (glob.contains("**")) {
-         val beforeDoubleStar = glob.substringBefore("**")
-         val afterDoubleStar = glob.substringAfter("**")
-         val pathSeperator = FileSystems.getDefault().separator
+   companion object {
+      fun normalizeGlobPattern(glob: String): String {
+         // For a pattern like ts/**/*.taxi, we want to match both:
+         // - ts/*.taxi (direct files)
+         // - ts/**/*.taxi (nested files)
+         // This is the "normal" glob behaviour, but the JVM's PathMAtcher doesn't seem to
+         // work this way - ts/**/*.taxi wouldn't match ts/foo.taxi
+         return if (glob.contains("**")) {
+            val pathSeperator = FileSystems.getDefault().separator
+            val beforeDoubleStar = glob.substringBefore("**").removeSuffix(pathSeperator)
+            val afterDoubleStar = glob.substringAfter("**").removePrefix(pathSeperator)
 
-         "{$glob,${beforeDoubleStar}${afterDoubleStar}}".replace("$pathSeperator$pathSeperator", pathSeperator)
-      } else {
-         glob
+            // Create a version of the glob that removes the **, so that we search in the target
+            // directory as well
+            // eg ts/**/*.taxi becomes ts/*.taxi
+            val normalized = listOf(beforeDoubleStar,afterDoubleStar)
+               .filter { it.isNotEmpty() }
+               .joinToString(pathSeperator)
+
+            "{$glob,$normalized}"
+         } else {
+            glob
+         }
       }
    }
+
 
    fun <T> mapEachDirectoryEntry(action: (Path) -> T): Map<Path, T> {
       val result = mutableMapOf<Path, T>()

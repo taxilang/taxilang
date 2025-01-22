@@ -32,7 +32,7 @@ query FindFilmsWithReview {
       title : Title
       reviewScore : ReviewScore
       review : ReviewText
-   }
+   }[]
 }""".trimIndent()
             )
          )
