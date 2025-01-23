@@ -106,6 +106,9 @@ build-ts-codegen-tools-linux:
 # Because some enforcer rules might check dependency convergence and class duplications
 # we use `test-compile` here instead of `validate`, so the correct classpath is picked up.
 build-ts-codegen-tools-windows:
+   variables:
+      MAVEN_VERSION: 3.9.9
+      GRAALVM_HOME: "C:/graalvm"
    stage: build
    tags:
       - saas-windows-medium-amd64
@@ -122,15 +125,15 @@ build-ts-codegen-tools-windows:
 
       # Install GraalVM
       - echo "Installing GraalVM"
-      - Invoke-WebRequest -Uri "https://github.com/graalvm/graalvm-ce-builds/releases/download/vm-${env:GRAALVM_VERSION}/graalvm-ce-${env:JAVA_VERSION}-windows-amd64-${env:GRAALVM_VERSION}.zip" -OutFile "graalvm.zip"
+#      https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-23.0.2/graalvm-community-jdk-23.0.2_windows-x64_bin.zip
+      - Invoke-WebRequest -Uri "https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-23.0.2/graalvm-community-jdk-23.0.2_windows-x64_bin.zip" -OutFile "graalvm.zip"
       - Expand-Archive -Path "graalvm.zip" -DestinationPath "C:/"
-      - Rename-Item "C:/graalvm-ce-${env:JAVA_VERSION}-${env:GRAALVM_VERSION}" $env:GRAALVM_HOME
+      - Rename-Item "C:/graalvm-community-openjdk-23.0.2+7.1" $env:GRAALVM_HOME
       - $env:Path += ";$env:GRAALVM_HOME/bin"
 
       # Install Native Image Tool
       - echo "Installing Native Image Tool"
       - '"& $env:GRAALVM_HOME\bin\gu.cmd install native-image"'
-
 
 
       # Don't run tests when building native tools
