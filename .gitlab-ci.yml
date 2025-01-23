@@ -129,7 +129,7 @@ build-ts-codegen-tools-windows:
 
       # Install Native Image Tool
       - echo "Installing Native Image Tool"
-      - & $env:GRAALVM_HOME\bin\gu.cmd install native-image
+      - '"& $env:GRAALVM_HOME\bin\gu.cmd install native-image"'
 
 
 
