@@ -25,9 +25,16 @@ abstract class BaseCodeGenerator {
       glob: PathGlob,
       schema: TaxiDocument,
       commandLine: CommandLine,
+      inlineSources: List<String> = emptyList(),
    ): Either<List<CompilationError>, List<GeneratedCode>> {
-      val querySources = glob.mapEachDirectoryEntry { entry -> CharStreams.fromPath(entry) }
-      val (messages, src) = Compiler(inputs = querySources.values.toList(), importSources = listOf(schema))
+      val querySourceFiles = glob.mapEachDirectoryEntry { entry -> CharStreams.fromPath(entry) }
+         .values.toList()
+
+      val inlineSourceFiles = inlineSources.map {  inlineSource ->
+         val filename = InlineFiles.getFilenameFromComment(inlineSource)
+         CharStreams.fromString(inlineSource, filename)
+      }
+      val (messages, src) = Compiler(inputs = querySourceFiles + inlineSourceFiles, importSources = listOf(schema))
          .compileWithMessages()
       val result = if (messages.errors().isNotEmpty()) {
          messages.errors().left()
@@ -41,9 +48,10 @@ abstract class BaseCodeGenerator {
       sourceGlob: PathGlob,
       taxiSchema: TaxiDocument,
       commandLine: CommandLine,
-      outputPath: Path
+      outputPath: Path,
+      inlineSources: List<String>
    ): Either<List<CompilationError>, List<Path>> {
-      val codeGenResult = generate(sourceGlob, taxiSchema, commandLine)
+      val codeGenResult = generate(sourceGlob, taxiSchema, commandLine, inlineSources)
       return codeGenResult
          .map { generatedCodeFiles ->
             generatedCodeFiles.map { generatedCode ->

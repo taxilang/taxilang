@@ -38,7 +38,7 @@ class CodegenCommand : Callable<Int> {
    private var configLocation: String? = "taxi.conf"
 
    @Option(
-      names = ["-s", "--source"],
+      names = ["-p", "--path"],
       description = ["Glob pattern for .taxi source files"],
       defaultValue = "**/*.taxi"
    )
@@ -51,14 +51,11 @@ class CodegenCommand : Callable<Int> {
    )
    private var outputDir: File = File("src/generated")
 
-
-   // TODO:
-//   @Option(
-//      names = ["-w", "--watch"],
-//      description = ["Watch mode - regenerate on file changes"],
-//      defaultValue = "false"
-//   )
-//   private var watchMode: Boolean = false
+   @Option(
+      names = ["-s", "--source"],
+      description = ["A string of taxi source"],
+   )
+   private var sources: Array<String> = arrayOf()
 
    private val workingDirectory: File = File(System.getProperty("user.dir"))
 
@@ -78,7 +75,13 @@ class CodegenCommand : Callable<Int> {
          }
 
          val codeGenerator = getCodeGenerator()
-         val errorsOrUpdates = codeGenerator.generateAndWrite(sourceGlob, taxiSchema, spec.commandLine(), outputDir.absoluteFile.toPath())
+         val errorsOrUpdates = codeGenerator.generateAndWrite(
+            sourceGlob,
+            taxiSchema,
+            spec.commandLine(),
+            outputDir.absoluteFile.toPath(),
+            sources.toList()
+         )
          when (errorsOrUpdates) {
             is Either.Right -> {
                val updatedPaths = errorsOrUpdates.value
@@ -88,11 +91,13 @@ class CodegenCommand : Callable<Int> {
                   printOut("Wrote ${updatedPaths.size} files")
                }
             }
+
             is Either.Left -> {
                val errors = errorsOrUpdates.value
                errors.forEach { error ->
-                  val errorPath = error.sourceName?.let { workingDirectory.toPath().relativize(Paths.get(it)).toString() }
-                     ?: "Unknown source"
+                  val errorPath =
+                     error.sourceName?.let { workingDirectory.toPath().relativize(Paths.get(it)).toString() }
+                        ?: "Unknown source"
                   printErr("[$errorPath] - ${error.detailMessage}")
                }
                throw CliException("There are compilation errors", ExitCode.USAGE)

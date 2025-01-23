@@ -12,13 +12,14 @@ taxiql-typescript-codegen -h
 Example:
 
 ```bash
-taxiql-typescript-codegen --config "taxi/taxi.conf" --source "ts/**/*.taxi" --output "generated/"
+taxiql-typescript-codegen --config "taxi/taxi.conf" --path "ts/**/*.taxi" --output "generated/" --source "query FindAllFilms { find { Film[] } }" --source "query FindFilm { find { Film } }"
 ```
 
 where:
  * `config`: Either a path to a taxi.conf file, or a url to load a schema from
- * `source`: A glob of taxi files to read. Code will be emitted for every query found under this path
+ * `path`: A glob of taxi files to read. Code will be emitted for every query found under this path
  * `output` A directory to write code to
+ * `source` (optional, repeatable): Taxi source 
 
 ## Building a native image
 

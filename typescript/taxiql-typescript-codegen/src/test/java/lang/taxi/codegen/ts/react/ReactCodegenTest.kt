@@ -5,7 +5,6 @@ import lang.taxi.codegen.testProjectWith
 import lang.taxi.codegen.testFileOf
 import lang.taxi.utils.glob
 import org.mockito.kotlin.mock
-import picocli.CommandLine
 
 class ReactCodegenTest : DescribeSpec({
 

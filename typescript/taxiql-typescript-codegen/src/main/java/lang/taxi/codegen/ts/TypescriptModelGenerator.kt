@@ -65,6 +65,7 @@ class TypescriptModelGenerator(
          is ArrayType -> generateArray(type, generateAnonymousTypesInline)
          is ObjectType -> generateObjectType(type, generateAnonymousTypesInline)
          is EnumType -> generateEnumType(type)
+         is PrimitiveType -> generateScalarType(type)
          else -> error("Unsupported type ${type::class.simpleName}")
       }
    }
@@ -107,7 +108,7 @@ ${properties.joinToString("\n") { (fieldName, generatedType) -> "  $fieldName: $
       }
    }
 
-   private fun generateScalarType(type: ObjectType): GeneratedTypescriptType {
+   private fun generateScalarType(type: Type): GeneratedTypescriptType {
       return buildIfAbsent(type) { tsName ->
          require(type.basePrimitive != null) { "Type ${type.toQualifiedName().parameterizedName} is scalar but does not have a primitive type" }
          val typescriptPrimitive = TypescriptPrimitive.from(type.basePrimitive!!)

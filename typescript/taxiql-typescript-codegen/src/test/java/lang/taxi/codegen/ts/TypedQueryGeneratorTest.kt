@@ -5,8 +5,9 @@ import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
 import lang.taxi.codegen.GeneratedCode
 import lang.taxi.compiled
-import org.junit.jupiter.api.Assertions.*
- class TypedQueryGeneratorSpec : DescribeSpec({
+import java.nio.file.Paths
+
+class TypedQueryGeneratorSpec : DescribeSpec({
     describe("TypedQueryGenerator") {
        val schema = """
           model Film {
@@ -21,7 +22,8 @@ query FindFilms {
           """.trimIndent()
          generatedQuery(schema, query, "FindFilmResult")
             .shouldGenerate("""
-import TypedQuery from '@orbitalhq/taxiql-client';
+import { TypedQuery } from '@orbitalhq/taxiql-client';
+import { FindFilmResult } from './types';
 
 export const FindFilms = {
    taxiQl: `$query`
@@ -36,7 +38,8 @@ query FindFilms {
           """.trimIndent()
           generatedQuery(schema, query, "FindFilmResult")
              .shouldGenerate("""
-import TypedQuery from '@orbitalhq/taxiql-client';
+import { TypedQuery } from '@orbitalhq/taxiql-client';
+import { FindFilmResult } from './types';
 
 export const FindFilms = {
    taxiQl: `$query`
@@ -51,11 +54,46 @@ query FindFilms {
           """.trimIndent()
           generatedQuery(schema, query, "FindFilmResult")
              .shouldGenerate("""
-import TypedStream from '@orbitalhq/taxiql-client';
+import { TypedStream } from '@orbitalhq/taxiql-client';
+import { FindFilmResult } from './types';
 
 export const FindFilms = {
    taxiQl: `$query`
 } as TypedStream<FindFilmResult>;""".trimIndent())
+       }
+
+
+       it("generates queries file") {
+          val querySrc = """
+             query FindFilms {
+                find { Film }
+             }
+          """.trimIndent()
+          val taxiQL = Compiler(querySrc, importSources = listOf(schema)).compile()
+             .queries.single()
+          TypedQueryGenerator().generate(mapOf(taxiQL to "FindFilmsResult"))
+             .shouldGenerate("""import { TypedQuery } from '@orbitalhq/taxiql-client';
+import { FindFilmsResult } from './types';
+
+
+export const FindFilms = {
+   taxiQl: `query FindFilms {
+   find { Film }
+}`
+} as TypedQuery<FindFilmsResult>;
+
+
+export const queries = {
+"query FindFilms {\n   find { Film }\n}" : FindFilms
+}
+
+
+export function taxiQl(query: "query FindFilms {\n   find { Film }\n}"): TypedQuery<FindFilmsResult>
+
+
+export function taxiQl(query: string) {
+   return (queries as any)[query];
+}""")
        }
     }
  })
@@ -63,6 +101,8 @@ export const FindFilms = {
 fun generatedQuery(schema: TaxiDocument, querySrc: String, resultTypeName: String): GeneratedCode {
    val querySchema = Compiler(querySrc, importSources = listOf(schema)).compile()
    val query = querySchema.queries.single()
-   return TypedQueryGenerator().generate(query, resultTypeName)
+   val snippet =  TypedQueryGenerator().generateQuerySnippet(query, resultTypeName)
+
+   return GeneratedCode(Paths.get("."), snippet.toString())
 }
 
