@@ -1,5 +1,7 @@
 package lang.taxi.codegen.cli
 
+import arrow.core.Either
+import arrow.core.continuations.either
 import lang.taxi.CompilationError
 import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
@@ -76,25 +78,30 @@ class CodegenCommand : Callable<Int> {
          }
 
          val codeGenerator = getCodeGenerator()
-         val (errors, updatedPaths) = codeGenerator.generateAndWrite(sourceGlob, taxiSchema, spec.commandLine(), outputDir.absoluteFile.toPath())
-         if (updatedPaths.isEmpty()) {
-            printOut("Warning: No code was generated working with glob pattern of $sourcePattern against directory ${workingDirectory.absolutePath}")
-         } else {
-            printOut("Wrote ${updatedPaths.size} files")
-         }
-
-         if (errors.isNotEmpty()) {
-            errors.forEach { error ->
-               printErr(error.detailMessage)
+         val errorsOrUpdates = codeGenerator.generateAndWrite(sourceGlob, taxiSchema, spec.commandLine(), outputDir.absoluteFile.toPath())
+         when (errorsOrUpdates) {
+            is Either.Right -> {
+               val updatedPaths = errorsOrUpdates.value
+               if (updatedPaths.isEmpty()) {
+                  printOut("Warning: No code was generated working with glob pattern of $sourcePattern against directory ${workingDirectory.absolutePath}")
+               } else {
+                  printOut("Wrote ${updatedPaths.size} files")
+               }
             }
-            throw CliException("There are compilation errors", ExitCode.USAGE)
+            is Either.Left -> {
+               val errors = errorsOrUpdates.value
+               errors.forEach { error ->
+                  val errorPath = error.sourceName?.let { workingDirectory.toPath().relativize(Paths.get(it)).toString() }
+                     ?: "Unknown source"
+                  printErr("[$errorPath] - ${error.detailMessage}")
+               }
+               throw CliException("There are compilation errors", ExitCode.USAGE)
+            }
          }
       } catch (e: CliException) {
          printErr(e.message!!)
          return e.exitCode.code
       }
-
-
 
       return 0
    }

@@ -1,5 +1,5 @@
-query FindFilmsWithReview {
-   find { Film[] } as {
+query StreamFilmsWithReview {
+   stream { Film } as {
       title : Title
       reviewScore : ReviewScore
       review : ReviewText

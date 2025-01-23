@@ -72,7 +72,7 @@ class TypescriptModelGenerator(
    private fun generateEnumType(type: EnumType): GeneratedTypescriptType {
       return buildIfAbsent(type) { tsName ->
          val enumValues = type.values.joinToString(" | ", postfix = ";") { it.name.quoted("'") }
-         GeneratedTypescriptType("type $tsName = $enumValues", tsName)
+         GeneratedTypescriptType("export type $tsName = $enumValues", tsName)
       }
    }
 
@@ -95,7 +95,7 @@ ${properties.joinToString("\n") { (fieldName, generatedType) -> "  $fieldName: $
             val code = if (type.anonymous && generateAnonymousTypesInline) {
                codeBody
             } else {
-               """interface $tsName $codeBody"""
+               """export interface $tsName $codeBody"""
             }
             GeneratedTypescriptType(
                code,
@@ -111,7 +111,7 @@ ${properties.joinToString("\n") { (fieldName, generatedType) -> "  $fieldName: $
       return buildIfAbsent(type) { tsName ->
          require(type.basePrimitive != null) { "Type ${type.toQualifiedName().parameterizedName} is scalar but does not have a primitive type" }
          val typescriptPrimitive = TypescriptPrimitive.from(type.basePrimitive!!)
-         val code = """type $tsName = ${typescriptPrimitive.symbol};"""
+         val code = """export type $tsName = ${typescriptPrimitive.symbol};"""
          GeneratedTypescriptType(code, tsName)
       }
    }

@@ -12,5 +12,6 @@
 
    <modules>
       <module>taxi2typescript</module>
+       <module>taxiql-typescript-codegen</module>
    </modules>
 </project>

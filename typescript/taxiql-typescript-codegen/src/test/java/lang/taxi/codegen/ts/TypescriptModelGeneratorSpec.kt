@@ -32,12 +32,12 @@ class TypescriptModelGeneratorSpec : DescribeSpec({
             }
          """)
             .shouldGenerate("""
-interface Film {
+export interface Film {
   id: FilmId
   name: FilmTitle
 }
-type FilmId = number;
-type FilmTitle = string;
+export type FilmId = number;
+export type FilmTitle = string;
 """.trimIndent())
       }
       it("should generate a simple model where the provided type name is an array") {
@@ -48,12 +48,12 @@ type FilmTitle = string;
             }
          """)
             .shouldGenerate("""
-interface Film {
+export interface Film {
   id: FilmId
   name: FilmTitle
 }
-type FilmId = number;
-type FilmTitle = string;
+export type FilmId = number;
+export type FilmTitle = string;
 """.trimIndent())
       }
 
@@ -66,13 +66,13 @@ model Film {
 }
          """.trimIndent())
             .shouldGenerate("""
-interface Film {
+export interface Film {
   id: FilmId
   name: FilmTitle
   sequels: Film[]
 }
-type FilmId = number;
-type FilmTitle = string;
+export type FilmId = number;
+export type FilmTitle = string;
             """.trimIndent())
       }
       it("should generate a model with enums") {
@@ -88,14 +88,14 @@ model Film {
 }
          """.trimIndent())
             .shouldGenerate("""
-interface Film {
+export interface Film {
   id: FilmId
   name: FilmTitle
   rating: Rating
 }
-type FilmId = number;
-type FilmTitle = string;
-type Rating = 'G' | 'PG';
+export type FilmId = number;
+export type FilmTitle = string;
+export type Rating = 'G' | 'PG';
             """.trimIndent())
       }
 
@@ -109,14 +109,14 @@ model Film {
 }
          """.trimIndent())
             .shouldGenerate("""
-type PersonName = string;
-interface Film {
+export type PersonName = string;
+export interface Film {
   id: FilmId
   director: {
      name: PersonName
    }
 }
-type FilmId = number;
+export type FilmId = number;
             """.trimIndent())
       }
       it("should generate arrays of inner types") {
@@ -129,14 +129,14 @@ model Film {
 }
          """.trimIndent())
             .shouldGenerate("""
-type PersonName = string;
-interface Film {
+export type PersonName = string;
+export interface Film {
   id: FilmId
   director: {
      name: PersonName
    }[]
 }
-type FilmId = number;
+export type FilmId = number;
             """.trimIndent())
       }
    }
@@ -161,10 +161,10 @@ type FilmId = number;
          .build()
          .second
          .shouldGenerate("""
-interface FindFilmsResult {
+export interface FindFilmsResult {
   name: Title
 }
-type Title = string;""".trimIndent())
+export type Title = string;""".trimIndent())
    }
 })
 
@@ -184,7 +184,7 @@ private fun uniqueNames(names: List<String>): Set<String> {
       .values.toSet()
 }
 
-private fun GeneratedCode.shouldGenerate(expected: String) {
+fun GeneratedCode.shouldGenerate(expected: String) {
    val expectedLines = expected.lines()
    val actualContent = this.content
    val actualLines = this.content.lines()
