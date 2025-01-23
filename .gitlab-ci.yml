@@ -92,7 +92,7 @@ validate:
 # Because some enforcer rules might check dependency convergence and class duplications
 # we use `test-compile` here instead of `validate`, so the correct classpath is picked up.
 build-ts-codegen-tools-linux:
-   stage: build-tools
+   stage: build
    image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/vegardit/graalvm-maven:latest-java23
    script:
       # Don't run tests when building native tools
@@ -137,7 +137,7 @@ build-ts-codegen-tools-windows:
 
 
       # Don't run tests when building native tools
-      - 'mvn $MAVEN_CLI_OPTS package -pl typescript/taxiql-typescript-codegen -am -Pnative -DskipTests'
+      - 'mvn package -pl typescript/taxiql-typescript-codegen -am -Pnative -DskipTests'
    artifacts:
       paths:
          - 'typescript/taxiql-typescript-codegen/target/taxiql-typescript-codegen'
