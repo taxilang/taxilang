@@ -1,7 +1,6 @@
 package lang.taxi.codegen.cli
 
 import arrow.core.Either
-import arrow.core.continuations.either
 import lang.taxi.CompilationError
 import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
@@ -14,6 +13,7 @@ import lang.taxi.warnings
 import picocli.CommandLine
 import picocli.CommandLine.*
 import java.io.File
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.concurrent.Callable
@@ -67,11 +67,13 @@ class CodegenCommand : Callable<Int> {
             loadTaxiProject(configLocation!!)
          }
 
-         val sourcePatternPath = Paths.get(sourcePattern)
-         val sourceGlob = if (sourcePatternPath.isAbsolute) {
-            TODO("Absolute paths not supported yet")
+         val sourceGlob = if (sourcePattern.startsWith("/") || sourcePattern.contains(":")) {
+            throw UnsupportedOperationException("Absolute paths or patterns are not supported yet")
          } else {
-            workingDirectory.glob(sourcePattern)
+            // Normalize the pattern and resolve matching files
+            val separator = FileSystems.getDefault().separator
+            val normalizedPattern = sourcePattern.replace("\\", separator).replace("/", separator)
+            workingDirectory.glob(normalizedPattern)
          }
 
          val codeGenerator = getCodeGenerator()
