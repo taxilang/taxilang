@@ -13,8 +13,8 @@ import lang.taxi.warnings
 import picocli.CommandLine
 import picocli.CommandLine.*
 import java.io.File
-import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.Paths
 import java.util.concurrent.Callable
 import kotlin.io.path.absolutePathString
@@ -67,13 +67,19 @@ class CodegenCommand : Callable<Int> {
             loadTaxiProject(configLocation!!)
          }
 
-         val sourceGlob = if (sourcePattern.startsWith("/") || sourcePattern.contains(":")) {
-            throw UnsupportedOperationException("Absolute paths or patterns are not supported yet")
-         } else {
-            // Normalize the pattern and resolve matching files
-            val separator = FileSystems.getDefault().separator
-            val normalizedPattern = sourcePattern.replace("\\", separator).replace("/", separator)
-            workingDirectory.glob(normalizedPattern)
+         val sourceGlob = try {
+            // Attempt to treat sourcePattern as a file path
+            val sourcePatternPath = Paths.get(sourcePattern)
+
+            if (sourcePatternPath.isAbsolute) {
+               throw UnsupportedOperationException("Absolute paths are not supported yet")
+            } else {
+               // If it's a relative file path, resolve it against the working directory
+               workingDirectory.glob(sourcePatternPath.toString())
+            }
+         } catch (e: InvalidPathException) {
+            // If sourcePattern is not a valid file path (likely a glob pattern), handle it here
+            workingDirectory.glob(sourcePattern)
          }
 
          val codeGenerator = getCodeGenerator()
