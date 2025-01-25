@@ -96,10 +96,10 @@ build-ts-codegen-tools-linux:
    image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/vegardit/graalvm-maven:latest-java23
    script:
       # Don't run tests when building native tools
-      - 'mvn $MAVEN_CLI_OPTS package -pl typescript/taxiql-typescript-codegen -am -Pnative -DskipTests'
+      - 'mvn package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests'
    artifacts:
       paths:
-         - 'typescript/taxiql-typescript-codegen/target/taxiql-typescript-codegen'
+         - 'taxiql-codegen\taxiql-codegen-cli\target\taxiql-codegen-cli.exe'
 
 
 # This will only validate and compile stuff and run e.g. maven-enforcer-plugin.
@@ -137,10 +137,10 @@ build-ts-codegen-tools-windows:
 
 
       # Don't run tests when building native tools
-      - 'mvn package -pl typescript/taxiql-typescript-codegen -am -Pnative -DskipTests'
+      - 'mvn package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests'
    artifacts:
       paths:
-         - 'typescript\taxiql-typescript-codegen\target\taxiql-typescript-codegen.exe'
+         - 'taxiql-codegen\taxiql-codegen-cli\target\taxiql-codegen-cli.exe'
 
 ## Manual jobs to trigger a release and increment the version (major,minor,patch)
 release-major:

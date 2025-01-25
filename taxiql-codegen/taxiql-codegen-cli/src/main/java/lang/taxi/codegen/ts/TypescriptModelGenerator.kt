@@ -242,19 +242,19 @@ enum class TypescriptPrimitive(val symbol: kotlin.String) {
 
    companion object {
       private val taxiToTypeScriptPrimitiveMap = mapOf(
-         PrimitiveType.NOTHING to TypescriptPrimitive.String,
-         PrimitiveType.ANY to TypescriptPrimitive.Any,
-         PrimitiveType.BOOLEAN to TypescriptPrimitive.Boolean,
-         PrimitiveType.STRING to TypescriptPrimitive.String,
-         PrimitiveType.INTEGER to TypescriptPrimitive.Number,
-         PrimitiveType.LONG to TypescriptPrimitive.Number, // TypeScript doesn't distinguish long vs int
-         PrimitiveType.DECIMAL to TypescriptPrimitive.Number,
-         PrimitiveType.DOUBLE to TypescriptPrimitive.Number,
-         PrimitiveType.LOCAL_DATE to TypescriptPrimitive.String, // Could also map to Date
-         PrimitiveType.TIME to TypescriptPrimitive.String,
-         PrimitiveType.DATE_TIME to TypescriptPrimitive.String, // Could also map to Date
-         PrimitiveType.INSTANT to TypescriptPrimitive.String, // Could also map to Date
-         PrimitiveType.VOID to TypescriptPrimitive.Void
+         PrimitiveType.NOTHING to String,
+         PrimitiveType.ANY to Any,
+         PrimitiveType.BOOLEAN to Boolean,
+         PrimitiveType.STRING to String,
+         PrimitiveType.INTEGER to Number,
+         PrimitiveType.LONG to Number, // TypeScript doesn't distinguish long vs int
+         PrimitiveType.DECIMAL to Number,
+         PrimitiveType.DOUBLE to Number,
+         PrimitiveType.LOCAL_DATE to String, // Could also map to Date
+         PrimitiveType.TIME to String,
+         PrimitiveType.DATE_TIME to String, // Could also map to Date
+         PrimitiveType.INSTANT to String, // Could also map to Date
+         PrimitiveType.VOID to Void
       )
 
       fun from(primitive: PrimitiveType): TypescriptPrimitive {

@@ -1,7 +1,6 @@
 package lang.taxi.codegen
 
 import lang.taxi.utils.trimEmptyLines
-import java.io.File
 
 object InlineFiles {
    const val PREFIX = "//@file:"

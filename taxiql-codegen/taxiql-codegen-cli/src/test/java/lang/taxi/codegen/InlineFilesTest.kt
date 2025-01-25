@@ -2,8 +2,8 @@ package lang.taxi.codegen
 
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
-import org.junit.jupiter.api.Assertions.*
- class InlineFilesTest : DescribeSpec({
+
+class InlineFilesTest : DescribeSpec({
     describe("Extracting filenames from comments") {
        it("gets the filename when present") {
           val src = """//@file:someTsFile.ts line23

@@ -3,6 +3,7 @@ package lang.taxi.codegen.ts.react
 import io.kotest.core.spec.style.DescribeSpec
 import lang.taxi.codegen.testProjectWith
 import lang.taxi.codegen.testFileOf
+import lang.taxi.codegen.ts.react.ReactCodegen
 import lang.taxi.utils.glob
 import org.mockito.kotlin.mock
 

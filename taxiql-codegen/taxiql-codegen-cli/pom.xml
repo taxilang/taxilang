@@ -5,55 +5,29 @@
    <modelVersion>4.0.0</modelVersion>
    <parent>
       <groupId>org.taxilang</groupId>
-      <artifactId>typescript</artifactId>
+      <artifactId>taxiql-codegen</artifactId>
       <version>1.61.0-SNAPSHOT</version>
    </parent>
 
-   <artifactId>taxiql-typescript-codegen</artifactId>
+   <artifactId>taxiql-codegen-cli</artifactId>
 
    <properties>
-      <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
       <picocli.version>4.7.6</picocli.version>
+      <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
    </properties>
 
    <dependencies>
       <dependency>
          <groupId>org.taxilang</groupId>
-         <artifactId>compiler</artifactId>
+         <artifactId>taxiql-codegen-core</artifactId>
          <version>${project.version}</version>
-      </dependency>
-      <dependency>
-         <groupId>org.taxilang</groupId>
-         <artifactId>compiler</artifactId>
-         <version>${project.version}</version>
-         <scope>test</scope>
-         <type>test-jar</type>
-      </dependency>
-      <dependency>
-         <groupId>com.fasterxml.jackson.core</groupId>
-         <artifactId>jackson-core</artifactId>
-      </dependency>
-      <dependency>
-         <groupId>com.fasterxml.jackson.module</groupId>
-         <artifactId>jackson-module-kotlin</artifactId>
       </dependency>
       <dependency>
          <groupId>info.picocli</groupId>
          <artifactId>picocli</artifactId>
          <version>${picocli.version}</version>
       </dependency>
-      <dependency>
-         <groupId>io.kotest</groupId>
-         <artifactId>kotest-runner-junit5-jvm</artifactId>
-         <scope>test</scope>
-      </dependency>
-      <dependency>
-         <groupId>io.kotest</groupId>
-         <artifactId>kotest-assertions-core-jvm</artifactId>
-         <scope>test</scope>
-      </dependency>
    </dependencies>
-
    <build>
       <plugins>
          <plugin>
@@ -95,9 +69,15 @@
                   <configuration>
                      <mainClass>lang.taxi.codegen.cli.TaxiCodegenCliAppKt</mainClass>
                      <buildArgs>
-                        <buildArg>-H:ConfigurationFileDirectories=${project.basedir}/target/graalvm-reachability-metadata/kotlin-reflect</buildArg>
-                        <buildArg>-H:ReflectionConfigurationFiles=${project.basedir}/src/main/resources/META-INF/native-image/reflect-config.json</buildArg>
-                        <buildArg>-H:ResourceConfigurationFiles=${project.basedir}/src/main/resources/META-INF/native-image/resource-config.json</buildArg>
+                        <buildArg>
+                           -H:ConfigurationFileDirectories=${project.basedir}/target/graalvm-reachability-metadata/kotlin-reflect
+                        </buildArg>
+                        <buildArg>
+                           -H:ReflectionConfigurationFiles=${project.basedir}/src/main/resources/META-INF/native-image/reflect-config.json
+                        </buildArg>
+                        <buildArg>
+                           -H:ResourceConfigurationFiles=${project.basedir}/src/main/resources/META-INF/native-image/resource-config.json
+                        </buildArg>
                         <buildArg>-H:+ReportExceptionStackTraces</buildArg>
 
                      </buildArgs>
@@ -117,3 +97,4 @@
       </profile>
    </profiles>
 </project>
+

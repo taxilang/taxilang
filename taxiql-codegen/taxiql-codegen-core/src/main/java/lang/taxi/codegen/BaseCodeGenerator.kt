@@ -7,14 +7,50 @@ import lang.taxi.CompilationError
 import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
 import lang.taxi.errors
+import lang.taxi.packages.TaxiSourcesLoader
 import lang.taxi.query.TaxiQlQuery
 import lang.taxi.utils.PathGlob
+import lang.taxi.utils.log
+import lang.taxi.warnings
 import org.antlr.v4.runtime.CharStreams
-import picocli.CommandLine
+import java.io.FileNotFoundException
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.io.path.absolutePathString
 import kotlin.io.path.writeText
+import kotlin.time.measureTimedValue
 
 abstract class BaseCodeGenerator {
+
+   fun loadTaxi(configLocation: String): Pair<List<CompilationError>,TaxiDocument>{
+      return if (configLocation.startsWith("http")) {
+         loadRemoteTaxi(configLocation)
+      } else {
+         loadTaxiProject(configLocation)
+      }
+   }
+
+   private fun loadTaxiProject(configLocation: String): Pair<List<CompilationError>,TaxiDocument> {
+      val timed = measureTimedValue {
+         val configPath = Paths.get(configLocation)
+         if (!Files.exists(configPath)) {
+            throw FileNotFoundException("Taxi project not found at $configLocation")
+         }
+         log().info("Loading taxi project from ${configPath.absolutePathString()}")
+         val project = TaxiSourcesLoader.loadPackageAndDependencies(configPath.toAbsolutePath())
+         Compiler(project).compileWithMessages()
+      }
+      val (messages, doc) = timed.value
+      log().info("Taxi compilation completed in ${timed.duration} with ${messages.errors().size} errors and ${messages.warnings().size} warnings")
+      return messages to doc
+   }
+
+
+   private fun loadRemoteTaxi(configLocation: String): Pair<List<CompilationError>,TaxiDocument> {
+      TODO("Not yet implemented")
+   }
+
 
    protected abstract fun generateCodeForQueries(
       queries: Set<TaxiQlQuery>,
@@ -22,12 +58,11 @@ abstract class BaseCodeGenerator {
    ): List<GeneratedCode>
 
    fun generate(
-      glob: PathGlob,
+      querySourcesGlob: PathGlob,
       schema: TaxiDocument,
-      commandLine: CommandLine,
       inlineSources: List<String> = emptyList(),
    ): Either<List<CompilationError>, List<GeneratedCode>> {
-      val querySourceFiles = glob.mapEachDirectoryEntry { entry -> CharStreams.fromPath(entry) }
+      val querySourceFiles = querySourcesGlob.mapEachDirectoryEntry { entry -> CharStreams.fromPath(entry) }
          .values.toList()
 
       val inlineSourceFiles = inlineSources.map {  inlineSource ->
@@ -47,18 +82,17 @@ abstract class BaseCodeGenerator {
    fun generateAndWrite(
       sourceGlob: PathGlob,
       taxiSchema: TaxiDocument,
-      commandLine: CommandLine,
       outputPath: Path,
       inlineSources: List<String>
    ): Either<List<CompilationError>, List<Path>> {
-      val codeGenResult = generate(sourceGlob, taxiSchema, commandLine, inlineSources)
+      val codeGenResult = generate(sourceGlob, taxiSchema, inlineSources)
       return codeGenResult
          .map { generatedCodeFiles ->
             generatedCodeFiles.map { generatedCode ->
                val path = outputPath.resolve(generatedCode.path)
                path.parent.toFile().mkdirs()
                path.writeText(generatedCode.content)
-               commandLine.out.println("Generated code written to $path")
+               log().info("Generated code written to $path")
                path
             }
          }

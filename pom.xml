@@ -74,6 +74,7 @@
        <module>soap-to-taxi</module>
       <module>package-manager</module>
        <module>avro-to-taxi</module>
+      <module>taxiql-codegen</module>
    </modules>
 
    <properties>

@@ -2,23 +2,20 @@ package lang.taxi.codegen.cli
 
 import arrow.core.Either
 import lang.taxi.CompilationError
-import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
 import lang.taxi.codegen.BaseCodeGenerator
 import lang.taxi.codegen.ts.react.ReactCodegen
 import lang.taxi.errors
-import lang.taxi.packages.TaxiSourcesLoader
 import lang.taxi.utils.glob
-import lang.taxi.warnings
 import picocli.CommandLine
-import picocli.CommandLine.*
+import picocli.CommandLine.Command
+import picocli.CommandLine.Model
+import picocli.CommandLine.Option
+import picocli.CommandLine.Spec
 import java.io.File
-import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Paths
 import java.util.concurrent.Callable
-import kotlin.io.path.absolutePathString
-import kotlin.time.measureTimedValue
 
 @Command(
    name = "taxi-codegen",
@@ -35,7 +32,7 @@ class CodegenCommand : Callable<Int> {
       names = ["-c", "--config"],
       description = ["Path to taxi.conf file, or URL to fetch Taxi schema"]
    )
-   private var configLocation: String? = "taxi.conf"
+   private var configLocation: String = "taxi.conf"
 
    @Option(
       names = ["-p", "--path"],
@@ -61,11 +58,10 @@ class CodegenCommand : Callable<Int> {
 
    override fun call(): Int {
       try {
-         val taxiSchema = if (configLocation!!.startsWith("http")) {
-            loadRemoteTaxi(configLocation!!)
-         } else {
-            loadTaxiProject(configLocation!!)
-         }
+
+         val codeGenerator = getCodeGenerator()
+         val (errors, taxiSchema) = codeGenerator.loadTaxi(configLocation)
+         exitOnErrors(errors, taxiSchema)
 
          val sourceGlob = try {
             // Attempt to treat sourcePattern as a file path
@@ -82,11 +78,10 @@ class CodegenCommand : Callable<Int> {
             workingDirectory.glob(sourcePattern)
          }
 
-         val codeGenerator = getCodeGenerator()
+
          val errorsOrUpdates = codeGenerator.generateAndWrite(
             sourceGlob,
             taxiSchema,
-            spec.commandLine(),
             outputDir.absoluteFile.toPath(),
             sources.toList()
          )
@@ -124,20 +119,7 @@ class CodegenCommand : Callable<Int> {
       return ReactCodegen()
    }
 
-   private fun loadTaxiProject(configLocation: String): TaxiDocument {
-      val timed = measureTimedValue {
-         val configPath = Paths.get(configLocation)
-         if (!Files.exists(configPath)) {
-            throw CliException("Taxi project not found at $configLocation", ExitCode.USAGE)
-         }
-         printOut("Loading taxi project from ${configPath.absolutePathString()}")
-         val project = TaxiSourcesLoader.loadPackageAndDependencies(configPath.toAbsolutePath())
-         Compiler(project).compileWithMessages()
-      }
-      val (messages, doc) = timed.value
-      println("Taxi compilation completed in ${timed.duration} with ${messages.errors().size} errors and ${messages.warnings().size} warnings")
-      return exitOnErrors(messages, doc)
-   }
+
 
    private fun exitOnErrors(messages: List<CompilationError>, doc: TaxiDocument): TaxiDocument {
       if (messages.errors().isNotEmpty()) {
@@ -147,11 +129,6 @@ class CodegenCommand : Callable<Int> {
          return doc
       }
    }
-
-   private fun loadRemoteTaxi(configLocation: String): TaxiDocument {
-      TODO("Not yet implemented")
-   }
-
 
    private fun printOut(message: String) = spec.commandLine().out.println(message)
    private fun printErr(message: String) = spec.commandLine().err.println(message)
