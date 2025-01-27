@@ -15,6 +15,7 @@
    <modules>
       <module>taxiql-codegen-core</module>
       <module>taxiql-codegen-cli</module>
+      <module>taxiql-codegen-maven-plugin</module>
    </modules>
    <properties>
       <maven.compiler.source>21</maven.compiler.source>
