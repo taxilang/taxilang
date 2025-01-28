@@ -99,7 +99,7 @@ build-ts-codegen-tools-linux:
       - 'mvn package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests'
    artifacts:
       paths:
-         - 'taxiql-codegen\taxiql-codegen-cli\target\taxiql-codegen-cli.exe'
+         - 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli'
 
 
 # This will only validate and compile stuff and run e.g. maven-enforcer-plugin.
