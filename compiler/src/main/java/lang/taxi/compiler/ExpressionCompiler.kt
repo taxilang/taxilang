@@ -338,8 +338,7 @@ class ExpressionCompiler(
             expressionAtom.objectValue(),
             assignmentType
          )
-
-         else -> error("Unhandled atom in expression: ${expressionAtom.text}")
+         else -> expressionAtom.createInternalError("Unhandled expression type: ${expressionAtom.text}")
       }
    }
 
