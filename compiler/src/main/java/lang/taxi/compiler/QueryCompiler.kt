@@ -79,7 +79,7 @@ internal class QueryCompiler(
       return queryOrErrors
    }
 
-   private fun parseMutation(mutationCtx: TaxiParser.MutationContext?): Either<List<CompilationError>, Mutation?> {
+   fun parseMutation(mutationCtx: TaxiParser.MutationContext?): Either<List<CompilationError>, Mutation?> {
       if (mutationCtx == null) return Either.Right(null)
       val memberReference = mutationCtx.memberReference()
 

@@ -20,6 +20,7 @@ import lang.taxi.expressions.LiteralExpression
 import lang.taxi.expressions.ObjectLiteralExpression
 import lang.taxi.functions.Function
 import lang.taxi.linter.Linter
+import lang.taxi.mutations.Mutation
 import lang.taxi.policies.*
 import lang.taxi.query.FactValue
 import lang.taxi.query.Parameter
@@ -290,10 +291,19 @@ class TokenProcessor(
       }
    }
 
+   private fun queryCompiler(expressionCompiler: ExpressionCompiler = expressionCompiler()):QueryCompiler {
+      return QueryCompiler(this,expressionCompiler)
+   }
+
+   fun compileMutation(mutation:MutationContext, expressionCompiler: ExpressionCompiler = expressionCompiler()): Either<List<CompilationError>, Mutation> {
+      return queryCompiler(expressionCompiler)
+         .parseMutation(mutation) as Either<List<CompilationError>, Mutation>
+   }
+
    private fun compileQueries() {
       this.tokens.anonymousQueries.forEach { (namespace, anonymousQueryContex) ->
          val queryName = QualifiedName(namespace, NameGenerator.generate("AnonymousQuery"))
-         QueryCompiler(this, expressionCompiler())
+         queryCompiler()
             .parseQueryBody(
                name = queryName,
                parameters = emptyList(),

@@ -9,6 +9,7 @@ import lang.taxi.accessors.Accessor
 import lang.taxi.accessors.Argument
 import lang.taxi.accessors.LiteralAccessor
 import lang.taxi.functions.FunctionAccessor
+import lang.taxi.mutations.Mutation
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.*
 
@@ -179,6 +180,11 @@ data class FunctionExpression(val function: FunctionAccessor, override val compi
    override val returnType: Type = function.returnType
 
    val inputs = function.inputs
+}
+
+data class MutationExpression(val mutation: Mutation, override val compilationUnits: List<CompilationUnit>) : Expression() {
+   override val returnType: Type = mutation.operation.returnType
+
 }
 
 data class ExtensionFunctionExpression(val functionExpression: FunctionExpression, val receiverValue: Expression, override val compilationUnits: List<CompilationUnit>) : Expression() {

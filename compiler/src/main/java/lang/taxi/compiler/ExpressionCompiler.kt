@@ -14,6 +14,7 @@ import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.expressions.*
 import lang.taxi.functions.Function
+import lang.taxi.mutations.Mutation
 import lang.taxi.query.ConstraintBuilder
 import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.types.*
@@ -301,9 +302,21 @@ class ExpressionCompiler(
             val whenCompiler = WhenBlockCompiler(this)
             whenCompiler.compileWhenCondition(expression.whenBlock(), assignmentType)
          }
+         expression.mutation() != null -> {
+            compileMutationExpression(expression.mutation(), assignmentType)
+         }
 
          else -> TODO("Unhandled single expression: ${expression.text}")
       }
+   }
+
+   private fun compileMutationExpression(
+      mutationContext: TaxiParser.MutationContext,
+      assignmentType: Type?
+   ): Either<List<CompilationError>, Expression> {
+      return tokenProcessor.compileMutation(mutationContext)
+         .map { mutation ->  MutationExpression(mutation, mutationContext.toCompilationUnits())}
+
    }
 
    private fun compileExpressionAtom(
