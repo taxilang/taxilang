@@ -1,6 +1,6 @@
 # ADR: Partial Models in Taxi
 
-- Status: Proposed
+- Status: Partially Implemented
 - Date: 2024-02-12
 
 ## Context and Problem Statement
@@ -11,6 +11,15 @@ We need a way to represent models where all fields are optional/nullable, partic
 3. Optional field updates
 
 Currently, developers must manually create new models with nullable fields, leading to type proliferation.
+
+## Implementation status
+This feature is partially implemented:
+ * `partial model` is defined, copying fields (making them nullable)
+ * all referenced types also get a partial implementation
+
+### Not yet implemented:
+ * inline partial types on operation signtaures (Deferred, but will likely implement)
+ * `find as partial` - not implemented until it's clear what use-case this would solve
 
 ## Decision Drivers
 
@@ -384,7 +393,7 @@ partial model PartialComplex from Complex
 // Should handle nested objects and enums correctly
 ```
 
-## Service and Operation Tests
+## Service and Operation Tests (Not implemented)
 
 6. Operation parameter tests:
 ```taxi
@@ -413,7 +422,7 @@ service MultipleUsage {
 }
 ```
 
-## TaxiQL Tests
+## TaxiQL Tests (Not implemented)
 
 8. Query behavior:
 ```taxi
