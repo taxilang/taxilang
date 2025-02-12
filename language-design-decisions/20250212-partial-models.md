@@ -60,12 +60,38 @@ operation update(person: partial Person)
 ### Rules
 1. Partial models cannot have bodies
 2. `partial` keyword only applies to models, not types
-3. When used with arrays, `partial` applies to the element type:
+3. Type transformation rules:
+   - All fields become nullable (append `?`)
+   - Model references are transformed to their partial versions
+   - Arrays of models become nullable arrays of partial models
+   - Nested objects have all their fields made nullable
+
+Example transformations:
 ```taxi
-// These are equivalent:
-people: partial Person[]
-people: Array<partial Person>
+model Person {
+    name: Name
+    friends: Person[]
+    address: {
+        street: Street
+        city: City
+    }
+}
+
+// Expands to:
+model PartialPerson {
+    name: Name?
+    friends: PartialPerson[]?  // Note transformation of element type
+    address: {
+        street: Street?
+        city: City?
+    }?
+}
 ```
+
+The compiler will automatically create partial versions of referenced models as needed. This includes handling:
+- Cyclic references
+- Deep nesting
+- Self-referential structures
 
 ### Positive Consequences
 
@@ -89,8 +115,10 @@ people: Array<partial Person>
 - Add `partial` as type modifier
 
 2. Compiler behavior:
-- Transform array notation correctly: `partial Person[]` → `Array<partial Person>`
+- Recursively transform model references to their partial versions
+- Track model transformations to prevent infinite recursion with cyclic references
 - Generate unique types for inline usage
+- Create dependent partial models automatically as needed
 - Ensure TaxiQL engine understands that `T` can populate `partial T`
 
 3. Error messages:
@@ -112,7 +140,164 @@ We considered but rejected:
 
 # Test Cases for Partial Models
 
-## Basic Declaration Tests
+## Type Transformation Tests
+
+1. Basic field transformations:
+```taxi
+model Person {
+    id: PersonId
+    name: Name
+    age: Age
+}
+
+partial model PartialPerson from Person
+// Should expand to:
+// model PartialPerson {
+//     id: PersonId?
+//     name: Name?
+//     age: Age?
+// }
+```
+
+2. Model reference transformations:
+```taxi
+model Employee {
+    id: EmployeeId
+    supervisor: Employee
+    team: Employee[]
+}
+
+partial model PartialEmployee from Employee
+// Should expand to:
+// model PartialEmployee {
+//     id: EmployeeId?
+//     supervisor: PartialEmployee?
+//     team: PartialEmployee[]?
+// }
+```
+
+3. Nested objects:
+```taxi
+model Address {
+    street: Street
+    city: City
+}
+
+model Contact {
+    name: Name
+    address: Address
+    alternateAddresses: Address[]
+}
+
+partial model PartialContact from Contact
+// Should expand to:
+// model PartialContact {
+//     name: Name?
+//     address: PartialAddress?
+//     alternateAddresses: PartialAddress[]?
+// }
+```
+
+4. Deep nesting:
+```taxi
+model Company {
+    name: CompanyName
+    ceo: Employee
+    departments: Department[]
+}
+
+model Department {
+    name: DepartmentName
+    head: Employee
+    staff: Employee[]
+}
+
+partial model PartialCompany from Company
+// Should expand to:
+// model PartialCompany {
+//     name: CompanyName?
+//     ceo: PartialEmployee?
+//     departments: PartialDepartment[]?
+// }
+```
+
+5. Self-referential structures:
+```taxi
+model Node {
+    id: NodeId
+    parent: Node
+    children: Node[]
+}
+
+partial model PartialNode from Node
+// Should expand to:
+// model PartialNode {
+//     id: NodeId?
+//     parent: PartialNode?
+//     children: PartialNode[]?
+// }
+```
+
+6. Cyclic references:
+```taxi
+model Author {
+    name: Name
+    books: Book[]
+}
+
+model Book {
+    title: Title
+    author: Author
+}
+
+partial model PartialAuthor from Author
+// Should expand to:
+// model PartialAuthor {
+//     name: Name?
+//     books: PartialBook[]?
+// }
+
+// Compiler should automatically create:
+// model PartialBook {
+//     title: Title?
+//     author: PartialAuthor?
+// }
+```
+
+7. Complex nested structures:
+```taxi
+model Organization {
+    details: {
+        name: Name
+        address: {
+            street: Street
+            city: City
+        }
+    }
+    branches: {
+        location: Address
+        manager: Employee
+    }[]
+}
+
+partial model PartialOrganization from Organization
+// Should expand to:
+// model PartialOrganization {
+//     details: {
+//         name: Name?
+//         address: {
+//             street: Street?
+//             city: City?
+//         }?
+//     }?
+//     branches: {
+//         location: PartialAddress?
+//         manager: PartialEmployee?
+//     }[]?
+// }
+```
+
+## Additional Declaration Tests
 
 1. Simple partial model declaration:
 ```taxi
@@ -284,11 +469,21 @@ model Container<T> {
     value: T
 }
 
-// Should work with concrete type
-partial model PartialStringContainer from Container<String>
+// Should handle generics correctly
+model ApiResponse<T> {
+    data: T
+    metadata: ResponseMetadata
+}
 
-// Should fail
-partial model BadPartialContainer from Container<T>
+partial model PartialStringResponse from ApiResponse<String>
+// Should expand to:
+// model PartialStringResponse {
+//     data: String?
+//     metadata: PartialResponseMetadata?
+// }
+
+// Should fail - cannot use with open generics
+partial model BadPartialResponse from ApiResponse<T>
 ```
 
 13. Circular references:
