@@ -154,6 +154,14 @@ build-ts-codegen-tools-windows:
       paths:
          - 'taxiql-codegen\taxiql-codegen-cli\target\taxiql-codegen-cli.exe'
 
+publish-codegen-node-modules:
+   stage: deploy
+   script:
+      - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli.exe' taxiql-codegen/packages/win32
+      - copy'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' taxiql-codegen/packages/linux
+   # TODO : Doubt that the linux tool will work on mac, but will give it a go
+      - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' taxiql-codegen/packages/darwin
+
 ## Manual jobs to trigger a release and increment the version (major,minor,patch)
 release-major:
    variables:
