@@ -98,10 +98,10 @@ build-ts-codegen-tools-linux:
       paths:
          - 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli'
    ## Run automatically on develop, master or tags, otherwise require a manual trigger
-   rules:
-      - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master" || $CI_COMMIT_TAG'
-        when: on_success
-      - when: manual
+#   rules:
+#      - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master" || $CI_COMMIT_TAG'
+#        when: on_success
+#      - when: manual
 
 build-ts-codegen-tools-windows:
    variables:
@@ -109,10 +109,10 @@ build-ts-codegen-tools-windows:
       GRAALVM_HOME: "C:/graalvm"
    stage: build
    ## Run automatically on develop, master or tags, otherwise require a manual trigger
-   rules:
-      - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master" || $CI_COMMIT_TAG'
-        when: on_success
-      - when: manual
+#   rules:
+#      - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master" || $CI_COMMIT_TAG'
+#        when: on_success
+#      - when: manual
    tags:
       - windows
    script:
@@ -188,13 +188,26 @@ build-ts-codegen-tools-windows:
 #      - when: manual
 #
 
+.npm-install-sync-pom: &npm-install-sync-pom
+   - cd sync-pom-version
+   - npm i
+   - npm i -g .
+
 publish-codegen-node-modules:
    stage: deploy
+   image: node
    script:
-      - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli.exe' taxiql-codegen/packages/win32
-      - copy'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' taxiql-codegen/packages/linux
+      - *npm-install-sync-pom
+      - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli.exe' typescript/taxiql-codegen/packages/win32/bin
+      - cd typescript/taxiql-codegen/packages/win32
+      - sync-pom-version -b $CI_PIPELINE_IID
+      - npm publish
+      - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/linux/bin
+      - cd typescript/taxiql-codegen/packages/linux
+      - sync-pom-version -b $CI_PIPELINE_IID
+      - npm publish
    # TODO : Doubt that the linux tool will work on mac, but will give it a go
-      - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' taxiql-codegen/packages/darwin
+      #- copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/darwin
 
 ## Manual jobs to trigger a release and increment the version (major,minor,patch)
 release-major:
