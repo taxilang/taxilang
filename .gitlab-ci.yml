@@ -193,15 +193,25 @@ build-ts-codegen-tools-windows:
    - npm i
    - npm i -g .
 
-publish-codegen-node-modules:
+publish-codegen-node-windows:
    stage: deploy
    image: node
+   dependencies:
+      - build-ts-codegen-tools-windows
    script:
       - *npm-install-sync-pom
       - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli.exe' typescript/taxiql-codegen/packages/win32/bin
       - cd typescript/taxiql-codegen/packages/win32
       - sync-pom-version -b $CI_PIPELINE_IID
       - npm publish
+
+publish-codegen-node-linux:
+   stage: deploy
+   image: node
+   dependencies:
+      - build-ts-codegen-tools-linux
+   script:
+      - *npm-install-sync-pom
       - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/linux/bin
       - cd typescript/taxiql-codegen/packages/linux
       - sync-pom-version -b $CI_PIPELINE_IID
