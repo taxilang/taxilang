@@ -24,7 +24,7 @@ cache:
 
 default:
    tags:
-      - docker
+      - private-docker
    image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/maven:3.9.9-eclipse-temurin-21
 
 .setup-nvm: &setup-nvm
@@ -66,7 +66,7 @@ validate:
    script:
       # Don't run tests while experimenting with native builds.
       # If this got merged to develop, that was a mistake!
-      - 'mvn $MAVEN_CLI_OPTS clean verify -DskipTests'
+      - 'mvn $MAVEN_CLI_OPTS clean verify'
    services:
       -  name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:20.10.23-dind
          alias: docker
@@ -114,7 +114,7 @@ build-ts-codegen-tools-windows:
 #        when: on_success
 #      - when: manual
    tags:
-      - windows
+      - private-windows
    script:
      ## Setup has been performed directly on the tagged windows box, to keep this build step faster.
      ## It's not portable though!
