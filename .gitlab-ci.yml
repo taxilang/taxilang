@@ -195,6 +195,11 @@ build-ts-codegen-tools-linux:
    ## Go back from whence we came
    - cd ..
 
+.npm-set-version-and-publish: &npm-set-version-and-publish
+   - sync-pom-version -b $CI_PIPELINE_IID
+   - echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
+   - npm publish
+
 #publish-codegen-node-windows:
 #   stage: deploy
 #   image: node
@@ -217,8 +222,7 @@ publish-codegen-node-linux:
       - cp 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/linux/bin/
       - *npm-install-sync-pom
       - cd typescript/taxiql-codegen/packages/linux
-      - sync-pom-version -b $CI_PIPELINE_IID
-      - npm publish
+      - *npm-set-version-and-publish
    # TODO : Doubt that the linux tool will work on mac, but will give it a go
       #- copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/darwin
 
