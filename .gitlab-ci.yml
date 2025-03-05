@@ -192,6 +192,8 @@ build-ts-codegen-tools-linux:
    - cd sync-pom-version
    - npm i
    - npm i -g .
+   ## Go back from whence we came
+   - cd ..
 
 #publish-codegen-node-windows:
 #   stage: deploy
