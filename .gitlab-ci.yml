@@ -109,10 +109,10 @@ build-ts-codegen-tools-windows:
       GRAALVM_HOME: "C:/graalvm"
    stage: build
    ## Run automatically on develop, master or tags, otherwise require a manual trigger
-#   rules:
-#      - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master" || $CI_COMMIT_TAG'
-#        when: on_success
-#      - when: manual
+   rules:
+      - if: '$CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "master" || $CI_COMMIT_TAG'
+        when: on_success
+      - when: manual
    tags:
       - private-windows
    script:
@@ -200,7 +200,7 @@ publish-codegen-node-windows:
       - build-ts-codegen-tools-windows
    script:
       - *npm-install-sync-pom
-      - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli.exe' typescript/taxiql-codegen/packages/win32/bin
+      - cp 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli.exe' typescript/taxiql-codegen/packages/win32/bin
       - cd typescript/taxiql-codegen/packages/win32
       - sync-pom-version -b $CI_PIPELINE_IID
       - npm publish
@@ -212,7 +212,7 @@ publish-codegen-node-linux:
       - build-ts-codegen-tools-linux
    script:
       - *npm-install-sync-pom
-      - copy 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/linux/bin
+      - cp 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/linux/bin
       - cd typescript/taxiql-codegen/packages/linux
       - sync-pom-version -b $CI_PIPELINE_IID
       - npm publish
