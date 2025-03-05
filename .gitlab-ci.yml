@@ -211,7 +211,8 @@ publish-codegen-node-linux:
    dependencies:
       - build-ts-codegen-tools-linux
    script:
-      - cp 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/linux/bin
+      - mkdir -p typescript/taxiql-codegen/packages/linux/bin
+      - cp 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/linux/bin/
       - *npm-install-sync-pom
       - cd typescript/taxiql-codegen/packages/linux
       - sync-pom-version -b $CI_PIPELINE_IID
