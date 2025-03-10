@@ -671,7 +671,7 @@ queryDirective: K_Stream | K_Find | K_Map;
 findDirective: K_Find;
 
 
-givenBlock : 'given' '{' factList '}';
+givenBlock : K_Given '{' factList '}';
 
 factList : fact (',' fact)*;
 
@@ -759,9 +759,10 @@ BooleanLiteral
 // names, operations and so on with words that are reserved in some context.
 
 identifier:
-   K_Table | K_Stream | K_Find | K_Map | K_Except | K_Call | K_Filter | K_Query | K_Extension  | K_Read | K_Write | K_Declare | K_Type | K_Model | IdentifierToken;
+   K_Given | K_Table | K_Stream | K_Find | K_Map | K_Except | K_Call | K_Filter | K_Query | K_Extension  | K_Read | K_Write | K_Declare | K_Type | K_Model | IdentifierToken;
 
 K_Find: 'find';
+K_Given: 'given';
 
 // map is the same as find, but it expects an array as an input,
 // and then iterates on each member of the array performing a find.
