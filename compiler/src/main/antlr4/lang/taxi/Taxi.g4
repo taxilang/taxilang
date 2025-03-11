@@ -761,6 +761,8 @@ BooleanLiteral
 
 // Identifiers define tokens that name things. Listing `K_xxx` keywords here ensures that users can  define field
 // names, operations and so on with words that are reserved in some context.
+// Unfortunately, we can't include K_Call here, as it
+// breaks the grammar detecting mutations
 
 identifier:
    K_Table | K_Stream | K_Find | K_Map | K_Except |  K_Filter | K_Query | K_Extension  | K_Read | K_Write | K_Declare | K_Type | K_Model | IdentifierToken;
