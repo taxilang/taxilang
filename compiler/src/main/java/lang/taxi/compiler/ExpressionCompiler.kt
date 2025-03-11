@@ -325,8 +325,9 @@ class ExpressionCompiler(
             expressionAtom.objectValue(),
             assignmentType
          )
+         expressionAtom.typeProjection() != null -> parseTypeProjectionExpression(expressionAtom.typeProjection(), assignmentType)
 
-         else -> error("Unhandled atom in expression: ${expressionAtom.text}")
+         else -> expressionAtom.createInternalError("Unhandled atom in expression: ${expressionAtom.text}")
       }
    }
 
@@ -896,6 +897,9 @@ class ExpressionCompiler(
    }
 
 
+   private fun parseTypeProjectionExpression(typeProjection: TypeProjectionContext, assignmentType: Type?): Either<List<CompilationError>, Expression> {
+      TODO()
+   }
    private fun parseTypeExpression(typeExpression: TaxiParser.TypeExpressionContext): Either<List<CompilationError>, Expression> {
       val typeReference = typeExpression.nullableTypeReference().typeReference()
       if (typeReference != null && canResolveAsScopePath(typeReference.qualifiedName())) {

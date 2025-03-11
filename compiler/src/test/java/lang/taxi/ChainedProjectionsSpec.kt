@@ -126,7 +126,21 @@ find { Film } as Actor[]
       }
 
       it("can use a projection after multiple chained projection") {
-         
+         """
+model FilmListWrapper {
+   filmBundle: FilmBundle[]
+}
+model FilmBundle {
+   film: Film
+}
+model Film {
+   title : Title inherits String
+}
+         """.compiledWithQuery("""
+            find { FilmListWrapper } as (bundle:FilmBundle[]) -> Film[] as {
+               name : Title
+            }[]
+         """.trimIndent())
       }
    }
 })

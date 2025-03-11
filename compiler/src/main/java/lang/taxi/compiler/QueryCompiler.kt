@@ -48,6 +48,11 @@ internal class QueryCompiler(
       val queryOrErrors = factsOrErrors.flatMap { facts ->
 
          parseQueryBody(ctx, facts + parameters, queryDirective).flatMap { typesToDiscover ->
+            parseProjectionExpression(
+               ctx.queryOrMutation()?.expressionGroup(),
+               typesToDiscover,
+               facts + parameters
+            )
             parseTypeToProject(
                ctx.queryOrMutation()?.typeProjection(),
                typesToDiscover,
@@ -170,12 +175,12 @@ internal class QueryCompiler(
        * }
        */
       val typeExpression: Either<List<CompilationError>, Expression> = when {
-         queryBodyContext.queryOrMutation().expressionGroup() != null -> {
+         queryBodyContext.queryOrMutation().queryInputExpressionGroup()?.expressionGroup() != null -> {
             expressionCompiler
                // wrap stream { Foo } so that Foo becomes Stream<Foo>
                .withTypedExpressionBuilder(StreamDecoratingTypedExpressionBuilder)
                .withParameters(parameters)
-               .compile(queryBodyContext.queryOrMutation().expressionGroup(), targetType = PrimitiveType.ANY)
+               .compile(queryBodyContext.queryOrMutation().queryInputExpressionGroup().expressionGroup(), targetType = PrimitiveType.ANY)
          }
 
          queryBodyContext.queryOrMutation()?.anonymousTypeDefinition() != null -> parseAnonymousTypesIfPresent(
@@ -184,6 +189,9 @@ internal class QueryCompiler(
             constraintBuilder,
             parameters
          )
+         queryBodyContext.queryOrMutation()?.expressionGroup() != null -> {
+            TODO()
+         }
 
          queryBodyContext.queryOrMutation().mutation() != null -> {
             // at this stage, it's just a mutation, with no discovery types, so return null
@@ -360,6 +368,15 @@ internal class QueryCompiler(
       }
    }
 
+   private fun parseProjectionExpression(
+      expressionGroup: TaxiParser.ExpressionGroupContext?,
+      typesToDiscover: DiscoveryType?,
+      parameters: List<Argument>
+   ) {
+      val expression =      expressionCompiler.withParameters(parameters)
+         .compile(expressionGroup!!, null)
+      TODO()
+   }
    private fun parseTypeToProject(
       queryProjection: TaxiParser.TypeProjectionContext?,
       typesToDiscover: DiscoveryType?,
