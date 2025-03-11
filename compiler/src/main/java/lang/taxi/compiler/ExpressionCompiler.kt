@@ -39,6 +39,9 @@ class ExpressionCompiler(
    // This isn't right long-term, but exploring
    private val discoveryType: DiscoveryType? = null
 ) : FunctionParameterReferenceResolver {
+   init {
+       println()
+   }
    private val functionCompiler = FunctionAccessorCompiler(
       tokenProcessor,
       typeChecker,
@@ -255,7 +258,8 @@ class ExpressionCompiler(
                      // code down this path.
                      activeScopes = projectionScope,
                      //activeScopes = listOf(ProjectionFunctionScope.implicitThis(projectionSourceType.type)),
-                     parameters = this.scopes
+                     parameters = this.scopes,
+                     typesToDiscover = listOfNotNull(discoveryType)
                   )
                )
 

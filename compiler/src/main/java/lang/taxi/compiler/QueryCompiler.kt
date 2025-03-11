@@ -17,6 +17,7 @@ import lang.taxi.services.Service
 import lang.taxi.services.ServiceMember
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
+import lang.taxi.utils.createInternalError
 import lang.taxi.utils.flattenErrors
 import lang.taxi.utils.invertEitherList
 import org.antlr.v4.runtime.ParserRuleContext
@@ -61,7 +62,7 @@ internal class QueryCompiler(
                         queryMode = queryDirective,
                         parameters = parameters,
                         discoveryType = typesToDiscover,
-                        projectingExpression = projectionExpression,
+                        projection = projectionExpression,
                         typeDoc = docs,
                         annotations = annotations,
                         mutation = mutation,
@@ -396,11 +397,11 @@ internal class QueryCompiler(
          return null.right()
       }
       if (typesToDiscover == null) {
-         TODO("Expected a discovery type")
+         return expressionGroup.createInternalError("Expected a discoveryType, but none was found")
       }
       val expression = expressionCompiler.withParameters(parameters)
          .forDiscoveryType(typesToDiscover)
-         .compile(expressionGroup!!, null)
+         .compile(expressionGroup, null)
       return expression
    }
    private fun parseTypeToProject(

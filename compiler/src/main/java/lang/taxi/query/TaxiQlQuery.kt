@@ -26,7 +26,7 @@ data class TaxiQlQuery(
    val discoveryType: DiscoveryType?,
 //   val projectedType: Type?,
 //   val projectionScopeVars: List<ProjectionFunctionScope>,
-   val projectingExpression: Expression?,
+   val projection: Expression?,
    val mutation: Mutation?,
    val serviceRestrictions: ServiceRestrictions = ServiceRestrictions.EMPTY,
    override val typeDoc: String?,
@@ -35,6 +35,7 @@ data class TaxiQlQuery(
 ) : Documented, Annotatable, Compiled, ImportableToken {
 
    override val qualifiedName: String = name.parameterizedName
+
    @Deprecated(
       "Only single discovery types are supported. Use discoveryType instead.",
       replaceWith = ReplaceWith("discoveryType")
@@ -43,13 +44,21 @@ data class TaxiQlQuery(
 
    val source: TaxiQLQueryString = compilationUnits.joinToString("\n") { it.source.content }
 
+   // For backwards compatability
    val projectedType: Type? = projectingExpression?.returnType
+   // For backwards compatability
+   val projectionScopeVars: List<ProjectionFunctionScope> = projectingExpression?.projection?.projectionFunctionScope
+      ?: emptyList()
 
-   val projectionScopeVars: List<ProjectionFunctionScope> = projectingExpression?.let { expression ->
-      if (expression is ProjectingExpression) {
-         expression.projection.projectionFunctionScope
-      } else emptyList()
-   } ?: emptyList()
+   // In most cases, a projection should be a ProjectingExpression, rather than
+   // some other expression type.
+   // Can't think of a use-case that differs here
+   val projectingExpression: ProjectingExpression?
+      get() {
+         return if (projection is ProjectingExpression) {
+            projection
+         } else null
+      }
 
    /**
     * If the return type is a collection, returns
