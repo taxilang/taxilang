@@ -124,5 +124,9 @@ find { Film } as Actor[]
          )
          val field = query
       }
+
+      it("can use a projection after multiple chained projection") {
+         
+      }
    }
 })
