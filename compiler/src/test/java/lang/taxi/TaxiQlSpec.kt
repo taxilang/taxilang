@@ -2,6 +2,7 @@ package lang.taxi
 
 import com.winterbe.expekt.should
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldHaveSize
@@ -1004,7 +1005,7 @@ class TaxiQlSpec : DescribeSpec({
          val field = query.projectedType!!.asA<ObjectType>()
             .field("other")
          field.type.qualifiedName.should.not.equal("Person")
-         field.type.qualifiedName.should.startWith("Anonymous")
+         field.type.anonymous.shouldBeTrue()
          val type = field.type.asA<ObjectType>()
          type.field("nickName").type.qualifiedName.should.equal("PersonName")
       }

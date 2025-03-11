@@ -1,6 +1,8 @@
 package lang.taxi.query
 
 import lang.taxi.accessors.ProjectionFunctionScope
+import lang.taxi.expressions.Expression
+import lang.taxi.expressions.ProjectingExpression
 import lang.taxi.mutations.Mutation
 import lang.taxi.types.Annotatable
 import lang.taxi.types.Annotation
@@ -13,6 +15,7 @@ import lang.taxi.types.ImportableToken
 import lang.taxi.types.ObjectType
 import lang.taxi.types.QualifiedName
 import lang.taxi.types.Type
+import kotlin.reflect.jvm.internal.impl.metadata.ProtoBuf.Type.Argument.Projection
 
 
 data class TaxiQlQuery(
@@ -21,8 +24,9 @@ data class TaxiQlQuery(
    val queryMode: QueryMode,
    val parameters: List<Parameter>,
    val discoveryType: DiscoveryType?,
-   val projectedType: Type?,
-   val projectionScopeVars: List<ProjectionFunctionScope>,
+//   val projectedType: Type?,
+//   val projectionScopeVars: List<ProjectionFunctionScope>,
+   val projectingExpression: Expression?,
    val mutation: Mutation?,
    val serviceRestrictions: ServiceRestrictions = ServiceRestrictions.EMPTY,
    override val typeDoc: String?,
@@ -38,6 +42,14 @@ data class TaxiQlQuery(
    val typesToFind: List<DiscoveryType> = listOfNotNull(discoveryType)
 
    val source: TaxiQLQueryString = compilationUnits.joinToString("\n") { it.source.content }
+
+   val projectedType: Type? = projectingExpression?.returnType
+
+   val projectionScopeVars: List<ProjectionFunctionScope> = projectingExpression?.let { expression ->
+      if (expression is ProjectingExpression) {
+         expression.projection.projectionFunctionScope
+      } else emptyList()
+   } ?: emptyList()
 
    /**
     * If the return type is a collection, returns

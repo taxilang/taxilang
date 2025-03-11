@@ -52,12 +52,7 @@ internal class QueryCompiler(
                ctx.queryOrMutation()?.expressionGroup(),
                typesToDiscover,
                facts + parameters
-            )
-            parseTypeToProject(
-               ctx.queryOrMutation()?.typeProjection(),
-               typesToDiscover,
-               facts + parameters
-            ).flatMap { typeToProject ->
+            ).flatMap { projectionExpression ->
                parseMutation(ctx.queryOrMutation().mutation()).flatMap { mutation ->
                   parseServiceRestrictions(ctx.queryOrMutation().serviceRestrictions()).map { serviceRestrictions ->
                      TaxiQlQuery(
@@ -66,8 +61,7 @@ internal class QueryCompiler(
                         queryMode = queryDirective,
                         parameters = parameters,
                         discoveryType = typesToDiscover,
-                        projectedType = typeToProject?.first,
-                        projectionScopeVars = typeToProject?.second ?: emptyList(),
+                        projectingExpression = projectionExpression,
                         typeDoc = docs,
                         annotations = annotations,
                         mutation = mutation,
@@ -77,6 +71,31 @@ internal class QueryCompiler(
                   }
                }
             }
+//            parseTypeToProject(
+//               ctx.queryOrMutation()?.typeProjection(),
+//               typesToDiscover,
+//               facts + parameters
+//            ).flatMap { typeToProject ->
+//               parseMutation(ctx.queryOrMutation().mutation()).flatMap { mutation ->
+//                  parseServiceRestrictions(ctx.queryOrMutation().serviceRestrictions()).map { serviceRestrictions ->
+//                     TaxiQlQuery(
+//                        name = name,
+//                        facts = facts,
+//                        queryMode = queryDirective,
+//                        parameters = parameters,
+//                        discoveryType = typesToDiscover,
+//                        projectedType = typeToProject?.first,
+//                        projectionScopeVars = typeToProject?.second ?: emptyList(),
+//                        typeDoc = docs,
+//                        annotations = annotations,
+//                        mutation = mutation,
+//                        serviceRestrictions = serviceRestrictions,
+//                        compilationUnits = listOf(compilationUnit),
+//                        projectingExpression = null
+//                     )
+//                  }
+//               }
+//            }
          }
       }
       return queryOrErrors
@@ -372,10 +391,17 @@ internal class QueryCompiler(
       expressionGroup: TaxiParser.ExpressionGroupContext?,
       typesToDiscover: DiscoveryType?,
       parameters: List<Argument>
-   ) {
-      val expression =      expressionCompiler.withParameters(parameters)
+   ): Either<List<CompilationError>, Expression?> {
+      if (expressionGroup == null) {
+         return null.right()
+      }
+      if (typesToDiscover == null) {
+         TODO("Expected a discovery type")
+      }
+      val expression = expressionCompiler.withParameters(parameters)
+         .forDiscoveryType(typesToDiscover)
          .compile(expressionGroup!!, null)
-      TODO()
+      return expression
    }
    private fun parseTypeToProject(
       queryProjection: TaxiParser.TypeProjectionContext?,

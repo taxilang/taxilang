@@ -703,7 +703,7 @@ queryBody:
 // - OR a mutation on its own
 // but it must contain one.
 queryOrMutation:
-   (queryDirective ( ('{' queryInputExpressionGroup '}') | anonymousTypeDefinition  ) (expressionGroup | typeProjection)? mutation? serviceRestrictions?) |
+   (queryDirective ( ('{' queryInputExpressionGroup '}') | anonymousTypeDefinition  ) expressionGroup? /* this expression now provides the projection */ mutation? serviceRestrictions?) |
    mutation;
 
 // Just a wrapper to disambiguate multiple expressionGroups
@@ -763,7 +763,7 @@ BooleanLiteral
 // names, operations and so on with words that are reserved in some context.
 
 identifier:
-   K_Table | K_Stream | K_Find | K_Map | K_Except | K_Call | K_Filter | K_Query | K_Extension  | K_Read | K_Write | K_Declare | K_Type | K_Model | IdentifierToken;
+   K_Table | K_Stream | K_Find | K_Map | K_Except |  K_Filter | K_Query | K_Extension  | K_Read | K_Write | K_Declare | K_Type | K_Model | IdentifierToken;
 
 K_Find: 'find';
 
