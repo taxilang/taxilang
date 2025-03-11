@@ -250,7 +250,11 @@ class ExpressionCompiler(
                      // Implementing policies 2.0
                      // We need spread operator capabilities when compiling expressions,
                      // which requires a scope.
-                     activeScopes = listOf(ProjectionFunctionScope.implicitThis(projectionSourceType.type)),
+                     // MP: 11-Mar-25: Updated this -- why weren't we passing the projectionScope in here?
+                     // It now breaks things as we're DRYing up expression compilation and sending more
+                     // code down this path.
+                     activeScopes = projectionScope,
+                     //activeScopes = listOf(ProjectionFunctionScope.implicitThis(projectionSourceType.type)),
                      parameters = this.scopes
                   )
                )
