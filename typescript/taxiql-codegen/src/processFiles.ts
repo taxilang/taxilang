@@ -18,7 +18,28 @@ export default async function processFiles(resolvedFiles: string[], config: Code
       const pathArgs = ['--path', `${taxiSourcePath}`]
       const args = [...config, ...output, ...pathArgs, ...sourceArgs]
       // Spawn the binary with arguments
-      const child = runBinary(args)
+      const child = runBinary(args);
+      
+      // Variables to capture stdout and stderr
+      let stdout = '';
+      let stderr = '';
+      
+      // Capture stdout
+      child?.stdout?.on('data', (data) => {
+        const output = data.toString();
+        stdout += output;
+        // Still display output in real-time
+        process.stdout.write(output);
+      });
+      
+      // Capture stderr
+      child?.stderr?.on('data', (data) => {
+        const output = data.toString();
+        stderr += output;
+        // Still display output in real-time
+        process.stderr.write(output);
+      });
+      
       child?.on('error', (err) => {
         console.error(`Failed to start process: ${err.message}`);
       });
@@ -26,14 +47,37 @@ export default async function processFiles(resolvedFiles: string[], config: Code
       child?.on('close', (code) => {
         if (code !== 0) {
           console.error(`Process exited with code: ${code}`);
+          console.error('Process stderr:');
+          console.error(stderr || '(No stderr output)');
+          
+          if (!stderr) {
+            console.error('Process stdout (for debugging):');
+            console.error(stdout || '(No stdout output)');
+          }
+          
+          // Throw an error to stop the process
+          throw new Error(`TaxiQL codegen failed with exit code ${code}`);
         } else {
           console.log('Process completed successfully.');
         }
       });
     } catch (error) {
-      console.log(error)
+      console.error('Error running codegen tool:', error);
+      // Re-throw to propagate the error
+      throw error;
     }
   } catch (error) {
-    console.error('Error processing files:', error);
+    console.error('Error processing files:');
+    if (error instanceof Error) {
+      console.error(`${error.name}: ${error.message}`);
+      if (error.stack) {
+        console.error('Stack trace:');
+        console.error(error.stack);
+      }
+    } else {
+      console.error(error);
+    }
+    // Re-throw to ensure the process exits with a non-zero code
+    throw error;
   }
 }
