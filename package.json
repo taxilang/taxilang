@@ -1,0 +1,25 @@
+{
+  "name": "taxi-lang",
+  "version": "1.0.0",
+  "description": "Welcome! 👋 Taxi is a language for documenting data - such as data models - and the contracts of APIs.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "build": "nx run-many --target=build --parallel=3",
+    "test": "nx run-many --target=test --parallel=3",
+    "graph": "nx graph"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@nx/eslint": "20.6.0",
+    "@nx/js": "^20.6.0",
+    "@nx/next": "20.6.0",
+    "@nx/vite": "20.6.0",
+    "nx": "20.6.0"
+  },
+  "nx": {}
+}
