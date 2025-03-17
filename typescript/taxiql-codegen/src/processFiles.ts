@@ -1,4 +1,4 @@
-import {CodegenConfig} from '@orbitalhq/taxiql-client';
+import {CodegenConfig} from '@orbitalhq/taxiql-client/types';
 import runBinary from './binaryUtil.js';
 import taxiExtractor from './taxiExtractor.js';
 import fs from 'fs';

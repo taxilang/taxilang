@@ -1,4 +1,4 @@
-import {CodegenConfig} from '@orbitalhq/taxiql-client';
+import {CodegenConfig} from '@orbitalhq/taxiql-client/types';
 import fg from 'fast-glob';
 
 export default async function resolveFiles(documents: string[], config: CodegenConfig) {

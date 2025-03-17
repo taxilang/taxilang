@@ -1,4 +1,4 @@
-import {CodegenConfig} from '@orbitalhq/taxiql-client';
+import {CodegenConfig} from '@orbitalhq/taxiql-client/types';
 import {transform} from 'esbuild';
 import {readFile, writeFile} from 'fs/promises';
 import minimist from 'minimist';
