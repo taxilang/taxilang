@@ -1,4 +1,4 @@
-import {CodegenConfig} from '@orbitalhq/taxiql-client/types';
+import {CodegenConfig} from '../../taxiql-client/src/types'; // I tried REALLY HARD to get inter-module links working. Nx and everything. But couldn't, and screw you, TS. See giving-up-on-modules.md
 import {transform} from 'esbuild';
 import {readFile, writeFile} from 'fs/promises';
 import minimist from 'minimist';

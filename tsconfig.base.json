@@ -18,15 +18,6 @@
       "skipDefaultLibCheck": true,
       "baseUrl": ".",
       "paths": {
-         "@orbitalhq/taxiql-client": [
-            "typescript/taxiql-client/src/index.ts"
-         ],
-         "@orbitalhq/taxiql-client/types": [
-            "typescript/taxiql-client/src/types/index.ts"
-         ],
-         "@orbitalhq/taxiql-codegen": [
-            "typescript/taxiql-codegen/src/index.ts"
-         ]
       },
       "jsx": "react-jsx"
    },

@@ -28,9 +28,6 @@
     "typescript": "^5.7.3",
     "vitest": "^3.0.4"
   },
-  "peerDependencies": {
-    "@orbitalhq/taxiql-client": "0.1.0"
-  },
   "optionalDependencies": {
     "@orbitalhq/taxiql-codegen-cli-darwin": "^1.63.0-beta.2540",
     "@orbitalhq/taxiql-codegen-cli-linux": "^1.63.0-beta.2540",
