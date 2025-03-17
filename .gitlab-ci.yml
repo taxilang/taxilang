@@ -345,7 +345,7 @@ publish-plugin:
 
 build-typescript:
    stage: build
-   image: node:20-lts
+   image: node:22
    script:
       - *setup-nx
       - npx nx build taxiql-client
@@ -363,7 +363,7 @@ build-typescript:
 # Release jobs triggered by tags
 release-taxiql-client:
    stage: typescript-release
-   image: node:20-lts
+   image: node:22
    script:
       - *setup-nx
       - cd typescript/taxiql-client
@@ -381,7 +381,7 @@ release-taxiql-client:
 
 release-taxiql-codegen:
    stage: typescript-release
-   image: node:20-lts
+   image: node:22
    script:
       - *setup-nx
       - cd typescript/taxiql-codegen
