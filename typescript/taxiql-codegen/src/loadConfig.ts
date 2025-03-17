@@ -4,7 +4,7 @@ import {readFile, writeFile} from 'fs/promises';
 import minimist from 'minimist';
 import {resolve} from 'path';
 
-const DEFAULT_CONFIG_PATH = './codegen.config.ts'
+const DEFAULT_CONFIG_PATH = './taxi-codegen.config.ts'
 const DEFAULT_CONFIG: CodegenConfig = {
    "documents": [
       "./src/**/*.{js,jsx,ts,tsx}",

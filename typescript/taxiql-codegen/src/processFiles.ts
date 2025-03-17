@@ -1,11 +1,20 @@
 import {CodegenConfig} from '@orbitalhq/taxiql-client';
-import runBinary from './binaryUtil';
-import taxiExtractor from './taxiExtractor';
+import runBinary from './binaryUtil.js';
+import taxiExtractor from './taxiExtractor.js';
+import fs from 'fs';
+import path from 'path';
 
 export default async function processFiles(resolvedFiles: string[], config: CodegenConfig) {
   const { outputDir, taxiConf, taxiSourcePath } = config;
   try {
     console.log('Resolved resolvedFiles:', resolvedFiles);
+
+    // Verify that taxi.conf exists at the specified location
+    const taxiConfPath = path.resolve(process.cwd(), taxiConf);
+    if (!fs.existsSync(taxiConfPath)) {
+      const errorMessage = `No taxi.conf not found at ${taxiConfPath}`;
+      throw new Error(errorMessage);
+    }
 
     // Process files with the extractor
     const transformedResults = await taxiExtractor(resolvedFiles);
@@ -19,11 +28,11 @@ export default async function processFiles(resolvedFiles: string[], config: Code
       const args = [...config, ...output, ...pathArgs, ...sourceArgs]
       // Spawn the binary with arguments
       const child = runBinary(args);
-      
+
       // Variables to capture stdout and stderr
       let stdout = '';
       let stderr = '';
-      
+
       // Capture stdout
       child?.stdout?.on('data', (data) => {
         const output = data.toString();
@@ -31,7 +40,7 @@ export default async function processFiles(resolvedFiles: string[], config: Code
         // Still display output in real-time
         process.stdout.write(output);
       });
-      
+
       // Capture stderr
       child?.stderr?.on('data', (data) => {
         const output = data.toString();
@@ -39,7 +48,7 @@ export default async function processFiles(resolvedFiles: string[], config: Code
         // Still display output in real-time
         process.stderr.write(output);
       });
-      
+
       child?.on('error', (err) => {
         console.error(`Failed to start process: ${err.message}`);
       });
@@ -49,12 +58,12 @@ export default async function processFiles(resolvedFiles: string[], config: Code
           console.error(`Process exited with code: ${code}`);
           console.error('Process stderr:');
           console.error(stderr || '(No stderr output)');
-          
+
           if (!stderr) {
             console.error('Process stdout (for debugging):');
             console.error(stdout || '(No stdout output)');
           }
-          
+
           // Throw an error to stop the process
           throw new Error(`TaxiQL codegen failed with exit code ${code}`);
         } else {
