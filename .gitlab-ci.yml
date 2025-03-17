@@ -194,6 +194,10 @@ build-ts-codegen-tools-macos:
 publish-codegen-node-windows:
    stage: deploy
    image: node
+   only:
+      - tags
+      - master
+      - develop
    dependencies:
       - build-ts-codegen-tools-windows
    script:
@@ -206,6 +210,10 @@ publish-codegen-node-windows:
 publish-codegen-node-linux:
    stage: deploy
    image: node
+   only:
+      - tags
+      - master
+      - develop
    dependencies:
       - build-ts-codegen-tools-linux
    script:
@@ -218,6 +226,10 @@ publish-codegen-node-linux:
 publish-codegen-node-mac:
    stage: deploy
    image: node
+   only:
+      - tags
+      - master
+      - develop
    dependencies:
       - build-ts-codegen-tools-macos
    script:
