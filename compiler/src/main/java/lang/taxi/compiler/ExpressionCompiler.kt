@@ -39,9 +39,6 @@ class ExpressionCompiler(
    // This isn't right long-term, but exploring
    private val discoveryType: DiscoveryType? = null
 ) : FunctionParameterReferenceResolver {
-   init {
-       println()
-   }
    private val functionCompiler = FunctionAccessorCompiler(
       tokenProcessor,
       typeChecker,
