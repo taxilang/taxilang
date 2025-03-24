@@ -5,7 +5,7 @@ import lang.taxi.linter.TaxiConfLinterRuleConfig
 import lang.taxi.sources.SourceCode
 import org.apache.commons.lang3.SystemUtils
 import java.nio.file.Path
-import kotlin.math.log
+import java.nio.file.Paths
 
 typealias GlobPattern = String
 /**
@@ -34,7 +34,7 @@ data class TaxiPackageProject(
    val linter: Map<String, TaxiConfLinterRuleConfig> = emptyMap(),
    val additionalSources: Map<SourcesType, GlobPattern> = emptyMap(),
    val taxiConfFile: Path? = null
-) : TaxiPackageSummary {
+) : ITaxiPackageSummary {
    val identifier: PackageIdentifier = PackageIdentifier(ProjectName.fromId(name), version)
    val dependencyPackages: List<PackageIdentifier> = dependencies.map { (projectId, version) ->
       PackageIdentifier(ProjectName.fromId(projectId), version)
@@ -53,10 +53,48 @@ data class TaxiPackageProject(
  * endpoints, sensitive details, such as paths, etc can be exposed
  * (plus it's also very noisy)
  */
-interface TaxiPackageSummary {
+interface ITaxiPackageSummary {
    val name: String
    val version: String
    val dependencies: Map<String, String>
 }
 
-data class TaxiPackageSources(val project: TaxiPackageProject, val sources: List<SourceCode>, val readme: SourceCode?)
+data class TaxiPackageSources(val project: TaxiPackageProject, val sources: List<SourceCode>, val readme: SourceCode?) {
+   fun toSummary():TaxiPackageSummaryWithSources {
+      val packageSummary = TaxiPackageSummary(
+         project.name, project.version, project.dependencies
+      )
+      val sourcesWithRelativePaths = sources.map { source ->
+         if (source.path?.isAbsolute == true && project.sourceRootPath != null) {
+            val relativePath = project.sourceRootPath!!.relativize(source.path!!)
+            source.copy(path = null, sourceName = relativePath.toString())
+         } else {
+            source
+         }
+      }
+      val readMeWithRelativePath = if (readme?.path?.isAbsolute == true && project.sourceRootPath != null) {
+         readme!!.copy(path = project.sourceRootPath.relativize(readme.path!!))
+      } else readme
+      return TaxiPackageSummaryWithSources(
+         packageSummary,
+         sourcesWithRelativePaths, readMeWithRelativePath
+      )
+   }
+}
+
+
+/**
+ * Intended for serving over rest endpoints, without being noisy,
+ * or leaking sensitive details (like file system paths, etc)
+ */
+data class TaxiPackageSummary(
+   override val name: String,
+   override val version: String,
+   override val dependencies: Map<String, String>
+) : ITaxiPackageSummary
+
+data class TaxiPackageSummaryWithSources(
+   val project: TaxiPackageSummary,
+   val sources: List<SourceCode>,
+   val readme: SourceCode?
+)

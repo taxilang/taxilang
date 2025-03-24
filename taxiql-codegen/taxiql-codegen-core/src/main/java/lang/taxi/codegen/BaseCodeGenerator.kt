@@ -15,6 +15,7 @@ import lang.taxi.warnings
 import org.antlr.v4.runtime.CharStreams
 import org.antlr.v4.runtime.CodePointCharStream
 import java.io.FileNotFoundException
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -22,7 +23,9 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.writeText
 import kotlin.time.measureTimedValue
 
-abstract class BaseCodeGenerator {
+abstract class BaseCodeGenerator(
+   private val remoteProjectLoader: RemoteProjectLoader = RemoteProjectLoader()
+) {
 
    fun loadTaxi(configLocation: String): Pair<List<CompilationError>,TaxiDocument>{
       return if (configLocation.startsWith("http")) {
@@ -49,7 +52,7 @@ abstract class BaseCodeGenerator {
 
 
    private fun loadRemoteTaxi(configLocation: String): Pair<List<CompilationError>,TaxiDocument> {
-      TODO("Not yet implemented")
+      return remoteProjectLoader.loadRemoteTaxi(URI.create(configLocation))
    }
 
 
