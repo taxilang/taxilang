@@ -3,7 +3,10 @@ import {PlayIcon} from "@heroicons/react/20/solid";
 import * as pako from 'pako';
 import axios from 'axios';
 import {XMarkIcon} from "@heroicons/react/24/solid";
-import TextareaAutosize from 'react-textarea-autosize';
+import CodeMirror from '@uiw/react-codemirror';
+import {taxi} from '@/utils/taxiCodeMirrorLanguage';
+import {json} from '@codemirror/lang-json';
+import {taxiDarkTheme} from '@/utils/taxiCodeMirrorTheme';
 import {
   Accordion,
   AccordionContent,
@@ -31,36 +34,55 @@ const PanelHeader: React.FC<{
 const PlaygroundSnippet: React.FC<StubQueryDisplayProps> = ({scenario, displayQuery, displaySchema}) => {
   const [query, setQuery] = useState<string>(scenario.query || '');
   const [schema, setSchema] = useState<string>(scenario.schema || '');
-  const [embeddingUrl, setEmbeddingUrl] = useState<string>('https://playground.taxilang.org');
   const [queryResult, setQueryResult] = useState<string>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const shouldDisplayQuery = displayQuery ?? true;
-  const shouldDisplaySchema = displaySchema ?? false;
+  // Determine if we're running on localhost
+  const [isLocalhost, setIsLocalhost] = useState<boolean>(false);
+  const [playgroundUrl, setPlaygroundUrl] = useState<string>("https://playground.taxilang.org");
+  const [embeddingUrl, setEmbeddingUrl] = useState<string>("https://playground.taxilang.org");
 
-  const playgroundUrl = "https://playground.taxilang.org"
+  // Check if we're running on localhost when component mounts
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const isLocal = window.location.hostname === 'localhost' ||
+                    window.location.hostname === '127.0.0.1';
+      setIsLocalhost(isLocal);
+
+      // Set the playground URL based on environment
+      const baseUrl = isLocal ? "http://localhost:9500" : "https://playground.taxilang.org";
+      setPlaygroundUrl(baseUrl);
+      setEmbeddingUrl(baseUrl);
+
+      // Log which API we're using in development mode
+      if (process.env.NODE_ENV === 'development') {
+        console.log(`PlaygroundSnippet: Using Taxi Playground at ${baseUrl}`);
+      }
+    }
+  }, []);
+
+  const shouldDisplayQuery = displayQuery ?? true;
+  // Schema display prop is ignored - we always show schema in an expandable panel
 
   useEffect(() => {
     const updatedMessage = {...scenario, query, schema};
     const newUrl = getEmbeddingUrl(updatedMessage);
     setEmbeddingUrl(newUrl);
-  }, [query, schema, scenario]);
+  }, [query, schema, scenario, playgroundUrl]);
 
   const getEmbeddingUrl = (query: StubQueryMessage): string => {
     const deflated = pako.gzip(JSON.stringify(query));
     const base64Encoded = btoa(String.fromCharCode.apply(null, deflated))
-    return `https://playground.taxilang.org/#pako:${base64Encoded}`
+    return `${playgroundUrl}/#pako:${base64Encoded}`
   }
 
-  const handleQueryChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const newQuery = event.target.value;
-    setQuery(newQuery);
+  const handleQueryChange = (value: string) => {
+    setQuery(value);
   };
 
-  const handleSchemaChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const newSchema = event.target.value;
-    setSchema(newSchema);
+  const handleSchemaChange = (value: string) => {
+    setSchema(value);
   };
 
   const submitQuery = async () => {
@@ -70,7 +92,9 @@ const PlaygroundSnippet: React.FC<StubQueryDisplayProps> = ({scenario, displayQu
     const updatedMessage = {...scenario, query, schema};
 
     try {
-      const response = await axios.post(`${playgroundUrl}/api/query`, updatedMessage);
+      const endpoint = `${playgroundUrl}/api/query`;
+      console.log(`Submitting query to: ${endpoint}`);
+      const response = await axios.post(endpoint, updatedMessage);
       console.log('Server response:', response.data);
       setQueryResult(JSON.stringify(response.data, null, 2));
     } catch (err) {
@@ -83,52 +107,90 @@ ${errDetails}`);
     }
   };
 
-  const bothPanelsVisible = shouldDisplaySchema && shouldDisplayQuery;
+  // CodeMirror theme settings
+  const codeMirrorTheme = taxiDarkTheme();
+  const editorHeight = "150px";
 
   return (
     <div className="bg-slate-800 rounded-lg p-4 text-slate-300 not-prose shadow-md shadow-sky-300/20 ring-sky-300/50 ring-1">
-      {shouldDisplaySchema && (
-        <>
-          <Accordion type="single" collapsible>
-            <AccordionItem value="item-1">
-              <AccordionTrigger>Schema (Click to expand)</AccordionTrigger>
-              <AccordionContent>
-                <TextareaAutosize
-                  spellCheck={false}
-                  autoCapitalize='off'
-                  autoCorrect='off'
-                  className="w-full py-2 rounded-md focus:outline-none bg-transparent font-mono text-sm mb-4"
-                  value={schema}
-                  onChange={handleSchemaChange}
-                  placeholder="Enter schema here"
-                ></TextareaAutosize>
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
+      {/* Schema Accordion - always visible but collapsed by default */}
+      <Accordion type="single" collapsible className="mb-4">
+        <AccordionItem value="schema-panel">
+          <AccordionTrigger className="text-sky-400 hover:text-sky-300 p-0 pb-1">
+            <div className="flex items-center text-xs">
+              <span className="mr-2">Schema</span>
+              <span className="text-slate-400">(Click to expand)</span>
+            </div>
+          </AccordionTrigger>
+          <AccordionContent>
+            <div className="rounded-md overflow-hidden cm-wrapper">
+              <CodeMirror
+                value={schema}
+                onChange={handleSchemaChange}
+                theme={codeMirrorTheme}
+                height={editorHeight}
+                placeholder="Enter schema here"
+                extensions={[taxi()]}
+                basicSetup={{
+                  lineNumbers: true,
+                  highlightActiveLine: true,
+                  highlightSelectionMatches: true,
+                  autocompletion: true,
+                }}
+              />
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
 
-        </>
-      )}
+      {/* Query Section */}
       {shouldDisplayQuery && (
         <>
-          {bothPanelsVisible && <PanelHeader headerText="Query" showCloseButton={false}/>}
-          <TextareaAutosize
-            spellCheck={false}
-            autoCapitalize='off'
-            autoCorrect='off'
-            className="w-full py-2 rounded-md focus:outline-none bg-transparent font-mono text-sm"
-            value={query}
-            onChange={handleQueryChange}
-            placeholder="Enter query here"
-          ></TextareaAutosize>
+          <PanelHeader headerText="Query" showCloseButton={false}/>
+          <div className="rounded-md overflow-hidden cm-wrapper">
+            <CodeMirror
+              value={query}
+              onChange={handleQueryChange}
+              theme={codeMirrorTheme}
+              height={editorHeight}
+              placeholder="Enter query here"
+              extensions={[taxi()]}
+              basicSetup={{
+                lineNumbers: true,
+                highlightActiveLine: true,
+                highlightSelectionMatches: true,
+                autocompletion: true,
+              }}
+            />
+          </div>
         </>
       )}
-      <div className='flex justify-end text-xs text-slate-300 mt-2'>
-        <span>Play with this snippet by editing it here, or&nbsp;</span>
-        <a className='underline hover:text-slate-900 mr-4' href={embeddingUrl} target='_blank'>edit it on Taxi
-          Playground</a>
-        <button className='flex align-middle text-sky-600 hover:text-sky-700 font-medium text-sm' onClick={submitQuery}>
-          <span className='mr-1'>Run</span><PlayIcon className={'w-[20px]'}></PlayIcon></button>
+
+      {/* Controls */}
+      <div className='flex justify-between text-xs text-slate-300 mt-3'>
+        {/* Localhost indicator - only shown in development mode */}
+        {process.env.NODE_ENV === 'development' && (
+          <div className={`${isLocalhost ? 'text-green-400' : 'text-orange-400'} font-mono text-xs`}>
+            {isLocalhost ? 'Using localhost:9500' : 'Using production API'}
+          </div>
+        )}
+
+        <div className='flex items-center text-xs'>
+          <span>Play with this snippet by editing it here, or&nbsp;</span>
+          <a className='underline hover:text-sky-600 mr-4' href={embeddingUrl} target='_blank'>edit it on Taxi
+            Playground</a>
+          <button
+            className='flex align-middle text-sky-500 hover:text-sky-700'
+            onClick={submitQuery}
+            disabled={isLoading}
+          >
+            <span className='mr-1'>{isLoading ? 'Running...' : 'Run'}</span>
+            <PlayIcon className={'w-[16px]'}></PlayIcon>
+          </button>
+        </div>
       </div>
+
+      {/* Results Section */}
       {queryResult && (
         <div className={'flex flex-col border-t border-t-slate-400 mt-4 pt-4'}>
           <PanelHeader
@@ -136,9 +198,26 @@ ${errDetails}`);
             showCloseButton={true}
             onClose={() => setQueryResult(null)}
           />
-          <pre className='text-sm m-0 py-2 rounded-xs'>{queryResult}</pre>
+          <div className="rounded-md overflow-hidden cm-wrapper">
+            <CodeMirror
+              value={queryResult}
+              theme={codeMirrorTheme}
+              readOnly={true}
+              height="auto"
+              extensions={[json()]}
+              basicSetup={{
+                lineNumbers: true,
+                highlightActiveLine: false,
+                highlightSelectionMatches: false,
+                autocompletion: false,
+                foldGutter: true,
+              }}
+            />
+          </div>
         </div>
       )}
+
+      {/* Error Section */}
       {error && (
         <div className={'flex flex-col border-t border-t-slate-400 mt-4 pt-4'}>
           <PanelHeader
@@ -146,7 +225,20 @@ ${errDetails}`);
             showCloseButton={true}
             onClose={() => setError(null)}
           />
-          <span className='text-sm m-0 py-2 rounded-xs'>{error}</span>
+          <div className="rounded-md overflow-hidden cm-wrapper">
+            <CodeMirror
+              value={error}
+              theme={codeMirrorTheme}
+              readOnly={true}
+              height="auto"
+              basicSetup={{
+                lineNumbers: false,
+                highlightActiveLine: false,
+                highlightSelectionMatches: false,
+                autocompletion: false,
+              }}
+            />
+          </div>
         </div>
       )}
     </div>
