@@ -510,6 +510,8 @@ class TokenProcessor(
                tokenRule
             ).collectErrors(errors)
 
+            is PartialModelDeclarationContext -> compilePartialModel(tokenName, tokenRule).collectErrors(errors)
+
             else -> TODO("Not handled: $tokenRule")
          }.map { type ->
             this.errors.addAll(linter.lint(type))
@@ -742,6 +744,11 @@ class TokenProcessor(
          )
       }
 
+   }
+
+   private fun compilePartialModel(tokenName: String, tokenRule: PartialModelDeclarationContext): Either<List<CompilationError>, ObjectType> {
+      return PartialModelCompiler(this)
+         .compilePartialModel(QualifiedName.from(tokenName), tokenRule)
    }
 
    private fun compileType(
@@ -1397,16 +1404,16 @@ class TokenProcessor(
 
    internal fun parseTypeMemberRefrence(
       namespace: Namespace,
-      typeMemberReference: MemberReferenceContext
+      memberSourceTypeType: TypeReferenceContext, //? Not sure if this is the correct typ
+      memberReference: MemberReferenceContext
    ):
       Either<List<CompilationError>, Pair<QualifiedName, Type>> {
-      val memberSourceTypeType = typeMemberReference.typeReference().first()
-      val memberTypeType = typeMemberReference.typeReference()[1]
+      val memberTypeType = memberReference.typeReference()
       val sourceTypeName = try {
          QualifiedName.from(lookupSymbolByName(memberSourceTypeType)).right()
       } catch (e: Exception) {
          CompilationError(
-            typeMemberReference.start,
+            memberReference.start,
             "Only Model AttributeReference expressions (SourceType::FieldType) are allowed for views"
          ).asList().left()
       }

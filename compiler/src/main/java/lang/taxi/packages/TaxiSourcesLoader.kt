@@ -7,10 +7,22 @@ import org.taxilang.packagemanager.PackageManager
 import java.io.FileNotFoundException
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
+
+typealias PackageRootDirectory = Path
+typealias TaxiConfFilePath = Path
 
 class TaxiSourcesLoader(private val sourceRoot: Path) {
    companion object {
+
+      private fun packageRootAndTaxiConfAtPath(path: Path): Pair<PackageRootDirectory, TaxiConfFilePath> {
+         return if (path.isDirectory()) {
+            path to path.resolve("taxi.conf")
+         } else {
+            path.parent to path
+         }
+      }
 
       fun loadPackageAndDependencies(
          packageRootPath: Path,
@@ -25,35 +37,35 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          return loadPackage(packageRootPath, project, allDependencies)
       }
 
-      fun loadPackageAndDependencies(packageRootPath: Path, importer: PackageManager): TaxiPackageSources {
-         val taxiConfFile = packageRootPath.resolve("taxi.conf")
+      fun loadPackageAndDependencies(path: Path, importer: PackageManager): TaxiPackageSources {
+         val (packageRoot, taxiConfFile) = packageRootAndTaxiConfAtPath(path)
          val taxiPackage = TaxiPackageLoader(taxiConfFile).load()
-         return loadPackageAndDependencies(packageRootPath, taxiPackage, importer)
+         return loadPackageAndDependencies(packageRoot, taxiPackage, importer)
       }
 
       fun loadPackageAndDependencies(
-         packageRootPath: Path,
+         path: Path,
       ): TaxiPackageSources {
-         val taxiConfFile = packageRootPath.resolve("taxi.conf")
+         val (packageRoot, taxiConfFile) = packageRootAndTaxiConfAtPath(path)
          val taxiPackage = TaxiPackageLoader(taxiConfFile).load()
          return loadPackageAndDependencies(
-            packageRootPath,
+            packageRoot,
             taxiPackage,
             PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(taxiPackage))
          )
       }
 
       fun loadPackage(
-         packageRootPath: Path,
+         path: Path,
          project: TaxiPackageProject,
          dependencySources: List<SourceCode> = emptyList()
       ): TaxiPackageSources {
-         val sourceRoot = packageRootPath.resolve(project.sourceRoot)
+         val sourceRoot = path.resolve(project.sourceRoot)
          if (project.taxiConfFile == null) {
             error("No taxi.conf file - how did this happen?")
          }
          val sources = TaxiSourcesLoader(sourceRoot).load()
-         val readme = findReadme(packageRootPath)
+         val readme = findReadme(path)
 
          return TaxiPackageSources(project, sources + dependencySources, readme)
       }
@@ -77,13 +89,13 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          }
       }
 
-      fun loadPackage(packageRootPath: Path): TaxiPackageSources {
-         val taxiConfFile = packageRootPath.resolve("taxi.conf")
+      fun loadPackage(path: Path): TaxiPackageSources {
+         val (packageRoot, taxiConfFile) = packageRootAndTaxiConfAtPath(path)
          if (!Files.exists(taxiConfFile)) {
-            throw FileNotFoundException("No taxi config file exists at $taxiConfFile")
+            throw FileNotFoundException("No taxi config file exists at $path")
          }
-         val taxiPackage = TaxiPackageLoader(taxiConfFile).load()
-         return loadPackage(packageRootPath, taxiPackage)
+         val taxiPackage = TaxiPackageLoader.forDirectoryOrFilePath(taxiConfFile).load()
+         return loadPackage(packageRoot, taxiPackage)
       }
    }
 

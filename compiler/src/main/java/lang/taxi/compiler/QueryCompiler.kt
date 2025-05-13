@@ -1,6 +1,7 @@
 package lang.taxi.compiler
 
 import arrow.core.*
+import com.google.common.base.Throwables
 import lang.taxi.*
 import lang.taxi.TaxiParser.ServiceOrMemberReferenceContext
 import lang.taxi.TaxiParser.TypeReferenceContext
@@ -19,8 +20,6 @@ import lang.taxi.types.*
 import lang.taxi.types.Annotation
 import lang.taxi.utils.flattenErrors
 import lang.taxi.utils.invertEitherList
-import lang.taxi.utils.wrapErrorsInList
-import lang.taxi.values.PrimitiveValues
 import org.antlr.v4.runtime.ParserRuleContext
 
 internal class QueryCompiler(
@@ -84,8 +83,8 @@ internal class QueryCompiler(
       val memberReference = mutationCtx.memberReference()
 
       return resolveServiceAndOperation(
-         memberReference.typeReference(0),
-         memberReference.typeReference(1),
+         mutationCtx.typeReference(),
+         memberReference.typeReference(),
          operationTokenRequired = true,
          memberReference
       )
@@ -95,13 +94,24 @@ internal class QueryCompiler(
             }
             if (operation !is Operation) return@flatMap compilationError("Mutations are only supported on operations")
 
-            if (operation.scope != OperationScope.MUTATION) return@flatMap compilationError("Call statements are only valid with write operations.  Operation ${memberReference.text} is not a write operation")
+            if (operation.scope != OperationScope.MUTATION) return@flatMap compilationError("Call statements are only valid with write operations.  Operation ${service.qualifiedName}::${operation.name} is not a write operation")
             (service to operation).right()
+         }.flatMap { (service, operation) ->
+            when (val mutationProjection = mutationCtx.typeProjection()) {
+                null -> Triple(service, operation, null).right()
+                else -> {
+                   val mutationOperationResultExpression = TypeExpression(operation.returnType, emptyList(), mutationProjection.toCompilationUnits())
+                   parseTypeToProject(mutationProjection, DiscoveryType(mutationOperationResultExpression, emptyList()), emptyList()).flatMap { typeToProject ->
+                      Triple(service, operation, typeToProject).right()
+                   }
+                }
+            }
          }
-         .map { (service, operation) ->
+         .map { (service, operation, typeToProject) ->
             Mutation(
                service,
                operation,
+               typeToProject,
                mutationCtx.toCompilationUnits()
             )
          }
@@ -323,10 +333,11 @@ internal class QueryCompiler(
                   }
                }
          } catch (e: Exception) {
+            val rootCause = Throwables.getRootCause(e)
             listOf(
                CompilationError(
                   factCtx.start,
-                  "Failed to create TypedInstance - ${e.message ?: e::class.simpleName}"
+                  "Failed to create TypedInstance - ${rootCause::class.simpleName} ${rootCause.message}"
                )
             ).left()
          }
@@ -454,8 +465,8 @@ internal class QueryCompiler(
       return if (serviceOrOperationContext.memberReference() != null) {
          // This is a call in the form of Service::Operation
          resolveServiceAndOperation(
-            serviceToken = serviceOrOperationContext.memberReference().typeReference(0),
-            operationToken = serviceOrOperationContext.memberReference().typeReference(1),
+            serviceToken = serviceOrOperationContext.typeReference(),
+            operationToken = serviceOrOperationContext.memberReference().typeReference(),
             operationTokenRequired = true,
             context = serviceOrOperationContext
          )

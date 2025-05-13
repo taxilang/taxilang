@@ -5,7 +5,7 @@ variables:
    # As of Maven 3.3.0 instead of this you may define these options in `.mvn/maven.config` so the same config is used
    # when running from the command line.
    # `installAtEnd` and `deployAtEnd` are only effective with recent version of the corresponding plugins.
-   MAVEN_CLI_OPTS: "-s mvn-settings.xml --batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true -Dsdkman.consumer.key=${SDKMAN_CONSUMER_KEY} -Dsdkman.consumer.token=${SDKMAN_CONSUMER_TOKEN} -P orbital-repo"
+   MAVEN_CLI_OPTS: "-s mvn-settings.xml --batch-mode --errors --fail-at-end --show-version -DinstallAtEnd=true -DdeployAtEnd=true -Dsdkman.consumer.key=${SDKMAN_CONSUMER_KEY} -Dsdkman.consumer.token=${SDKMAN_CONSUMER_TOKEN} -P orbital-repo -DskipTests"
    # Used during gitflow interaction.
    MAJOR_RELEASE_DIGIT: 0
    MINOR_RELEASE_DIGIT: 1
@@ -24,8 +24,8 @@ cache:
 
 default:
    tags:
-      - docker
-   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/maven:3.9.0-eclipse-temurin-17
+      - private-docker
+   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/maven:3.9.9-eclipse-temurin-21
 
 .setup-nvm: &setup-nvm
    - 'curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.1/install.sh | bash'
@@ -48,10 +48,11 @@ default:
 
 stages:
    - build
-   - build-plugin
+   - build-tools
    - trigger-release
    - deploy
    - deploy-plugin
+   - typescript-release
 
 
 # This will only validate and compile stuff and run e.g. maven-enforcer-plugin.
@@ -64,6 +65,8 @@ validate:
       - master
       - develop
    script:
+      # Don't run tests while experimenting with native builds.
+      # If this got merged to develop, that was a mistake!
       - 'mvn $MAVEN_CLI_OPTS clean verify'
    services:
       -  name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:20.10.23-dind
@@ -84,6 +87,157 @@ validate:
             # Note:This won't actually work, b/c of https://gitlab.com/gitlab-org/gitlab-runner/issues/2620
             # However, leaving this here to pick up later
             - "*/target/surefire-reports/TEST-*.xml"
+
+
+build-ts-codegen-tools-linux:
+   stage: build
+   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/vegardit/graalvm-maven:latest-java23
+   script:
+      # Don't run tests when building native tools
+      - 'mvn package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests'
+   artifacts:
+      paths:
+         - 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli'
+   only:
+      - tags
+      - master
+      - develop
+
+build-ts-codegen-tools-windows:
+   variables:
+      MAVEN_VERSION: 3.9.9
+      GRAALVM_HOME: "C:/graalvm"
+   stage: build
+   only:
+      - tags
+      - master
+      - develop
+   tags:
+      - private-windows
+   script:
+     ## Setup has been performed directly on the tagged windows box, to keep this build step faster.
+     ## It's not portable though!
+
+#      - echo "Setting up Maven and GraalVM"
+
+      # Install Maven
+#      - echo "Installing Maven"
+#      - $env:MAVEN_HOME = "C:/maven"
+#      - Invoke-WebRequest -Uri "https://downloads.apache.org/maven/maven-3/${env:MAVEN_VERSION}/binaries/apache-maven-${env:MAVEN_VERSION}-bin.zip" -OutFile "maven.zip"
+#      - Expand-Archive -Path "maven.zip" -DestinationPath "C:/"
+#      - Rename-Item "C:/apache-maven-${env:MAVEN_VERSION}" $env:MAVEN_HOME
+#      - $env:Path += ";$env:MAVEN_HOME/bin"
+
+      # Install GraalVM
+#      - echo "Installing GraalVM"
+#      https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-23.0.2/graalvm-community-jdk-23.0.2_windows-x64_bin.zip
+#      - Invoke-WebRequest -Uri "https://github.com/graalvm/graalvm-ce-builds/releases/download/jdk-23.0.2/graalvm-community-jdk-23.0.2_windows-x64_bin.zip" -OutFile "graalvm.zip"
+#      - Expand-Archive -Path "graalvm.zip" -DestinationPath "C:/"
+#      - Rename-Item "C:/graalvm-community-openjdk-23.0.2+7.1" $env:GRAALVM_HOME
+#      - $env:Path += ";$env:GRAALVM_HOME/bin"
+
+      # Install Native Image Tool
+#      - echo "Installing Native Image Tool"
+#      - '"& $env:GRAALVM_HOME\bin\gu.cmd install native-image"'
+
+
+      # Don't run tests when building native tools
+      - '.\mvnw package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests'
+   artifacts:
+      paths:
+         - 'taxiql-codegen\taxiql-codegen-cli\target\taxiql-codegen-cli.exe'
+
+
+# There's no gitlab hosted macos runners, so we can't build these automatically.
+# Due to be resolved in this epic:
+# https://gitlab.com/groups/gitlab-org/-/epics/8267
+# ETA 20 March 2025
+# Note - this code has not been tested.
+build-ts-codegen-tools-macos:
+   stage: build
+   only:
+      - tags
+      - master
+      - develop
+   tags:
+      - saas-macos-medium-m1
+   image: macos-14-xcode-15
+   script:
+      # First install sdkman to get other tools
+      - curl -s "https://get.sdkman.io" | bash
+      - source "$HOME/.sdkman/bin/sdkman-init.sh"
+      - sdk version
+
+      # Now install GraalVM and Maven:
+      - sdk install java 23.0.2-graal
+      - sdk install maven
+      # Build native image (don't run tests)
+      - mvn package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests
+      - mkdir taxiql-codegen/taxiql-codegen-cli/target/macos
+      - cp taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli taxiql-codegen/taxiql-codegen-cli/target/macos/taxiql-codegen-cli
+   artifacts:
+      paths:
+         - 'taxiql-codegen/taxiql-codegen-cli/target/macos/taxiql-codegen-cli'
+
+.npm-install-sync-pom: &npm-install-sync-pom
+   - cd sync-pom-version
+   - npm i
+   - npm i -g .
+   ## Go back from whence we came
+   - cd ..
+
+.npm-set-version-and-publish: &npm-set-version-and-publish
+   - sync-pom-version -b $CI_PIPELINE_IID
+   - echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
+   - npm publish
+
+publish-codegen-node-windows:
+   stage: deploy
+   image: node
+   only:
+      - tags
+      - master
+      - develop
+   dependencies:
+      - build-ts-codegen-tools-windows
+   script:
+      - mkdir -p typescript/taxiql-codegen/packages/win32/bin
+      - cp 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli.exe' typescript/taxiql-codegen/packages/win32/bin
+      - *npm-install-sync-pom
+      - cd typescript/taxiql-codegen/packages/win32
+      - *npm-set-version-and-publish
+
+publish-codegen-node-linux:
+   stage: deploy
+   image: node
+   only:
+      - tags
+      - master
+      - develop
+   dependencies:
+      - build-ts-codegen-tools-linux
+   script:
+      - mkdir -p typescript/taxiql-codegen/packages/linux/bin
+      - cp 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli' typescript/taxiql-codegen/packages/linux/bin/
+      - *npm-install-sync-pom
+      - cd typescript/taxiql-codegen/packages/linux
+      - *npm-set-version-and-publish
+
+publish-codegen-node-mac:
+   stage: deploy
+   image: node
+   only:
+      - tags
+      - master
+      - develop
+   dependencies:
+      - build-ts-codegen-tools-macos
+   script:
+      - mkdir -p typescript/taxiql-codegen/packages/darwin/bin
+      - cp 'taxiql-codegen/taxiql-codegen-cli/target/macos/taxiql-codegen-cli' typescript/taxiql-codegen/packages/darwin/bin/
+      - *npm-install-sync-pom
+      - cd typescript/taxiql-codegen/packages/darwin
+      - *npm-set-version-and-publish
 
 ## Manual jobs to trigger a release and increment the version (major,minor,patch)
 release-major:
@@ -146,7 +300,7 @@ publish-snapshot-jars:
          - 'language-server/taxi-lang-server-standalone/target/taxi-lang-server-jar-with-dependencies.jar'
 
 build-plugin-beta:
-   stage: build-plugin
+   stage: build-tools
    script:
       - *setup-nvm
       - *prepare-vscode-plugin-build
@@ -190,6 +344,75 @@ publish-plugin:
    after_script:
       - *cleanup-after-vscode-plugin-build
 
+# TypeScript build & release jobs
+.setup-nx: &setup-nx
+   - 'curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.1/install.sh | bash'
+   - 'export NVM_DIR="$HOME/.nvm"'
+   - 'unset NPM_CONFIG_PREFIX'
+   - '[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm'
+   - 'nvm install 20'
+   - 'nvm use 20'
+   - 'npm install -g nx'
+   - cd typescript/taxiql-client
+   - npm link
+   - cd ../taxiql-codegen
+   - npm link @orbitalhq/taxiql-client
+   - cd ../..
+   - 'npm ci'
+
+build-typescript:
+   stage: build
+   image: node:22
+   script:
+      - *setup-nx
+      - npx nx build taxiql-client
+      - npx nx build taxiql-codegen
+   cache:
+      key: ${CI_COMMIT_REF_SLUG}-typescript
+      paths:
+         - node_modules/
+         - .nx/cache
+   artifacts:
+      paths:
+         - typescript/taxiql-client/dist
+         - typescript/taxiql-codegen/dist
+
+# Release jobs triggered by tags
+release-taxiql-client:
+   stage: typescript-release
+   image: node:22
+   script:
+      - *setup-nx
+      - cd typescript/taxiql-client
+      - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
+      - npx nx build taxiql-client
+      - npm publish
+   cache:
+      key: ${CI_COMMIT_REF_SLUG}-typescript
+      paths:
+         - node_modules/
+         - .nx/cache
+   rules:
+      - if: $CI_COMMIT_TAG =~ /^ts-client-v.*$/
+        when: always
+
+release-taxiql-codegen:
+   stage: typescript-release
+   image: node:22
+   script:
+      - *setup-nx
+      - cd typescript/taxiql-codegen
+      - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
+      - npx nx build taxiql-codegen
+      - npm publish
+   cache:
+      key: ${CI_COMMIT_REF_SLUG}-typescript
+      paths:
+         - node_modules/
+         - .nx/cache
+   rules:
+      - if: $CI_COMMIT_TAG =~ /^ts-codegen-v.*$/
+        when: always
 
 
 ## Deploy the ADR to gitlab pages

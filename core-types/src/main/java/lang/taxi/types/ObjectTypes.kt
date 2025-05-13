@@ -45,6 +45,11 @@ data class ObjectTypeDefinition(
    val isAnonymous: Boolean = false,
    val typeKind: TypeKind = TypeKind.Type,
    val expression: Expression? = null,
+   /**
+    * If this is a partial type, then this is the reference type
+    * that this is a partial of.
+    */
+   val partialOfType: Type? = null,
    override val typeDoc: String? = null,
    override val compilationUnit: CompilationUnit
 ) : TypeDefinition, Documented {
@@ -70,6 +75,7 @@ data class ObjectTypeDefinition(
       }
 
     val isScalar = fields.isEmpty() && inheritsFrom.all { it.isScalar }
+   val isPartial = this.partialOfType != null
 
    override fun equals(other: Any?) = equality.isEqualTo(other)
    override fun hashCode(): Int = equality.hash()
@@ -139,6 +145,14 @@ data class ObjectType(
          return if (isDefined) wrapper.allInheritedTypes else emptySet()
       }
 
+   val isPartialType:Boolean
+      get() {
+         return definition?.isPartial ?: false
+      }
+   val partialOfType:Type?
+      get() {
+         return definition?.partialOfType
+      }
    override val isScalar: Boolean
       get() {
          return definition?.isScalar ?: false
@@ -223,10 +237,32 @@ data class ObjectType(
 
    override val referencedTypes: List<Type>
       get() {
-         val fieldTypes = this.allFields.map { it.type }
-         val inheritedTypes = this.definition?.inheritsFrom?.toList() ?: emptyList()
-         return (fieldTypes + inheritedTypes).filterIsInstance<UserType<*, *>>()
+         return collectReferencedTypes(mutableSetOf())
+            .toList()
       }
+
+   private fun collectReferencedTypes(set:MutableSet<Type>):MutableSet<Type> {
+      val inheritedTypes = this.definition?.inheritsFrom?.toList() ?: emptyList()
+      set.addAll(inheritedTypes)
+      val fieldTypes = this.allFields
+         .map { it.type }
+         .filter { !set.contains(it) }
+      set.addAll(fieldTypes)
+
+      fun recurseIntoType(type:Type) {
+         when (type) {
+            is ObjectType -> type.collectReferencedTypes(set)
+            is ArrayType -> {
+               set.add(type.memberType)
+               recurseIntoType(type.memberType)
+            }
+         }
+      }
+      fieldTypes.forEach { recurseIntoType(it)}
+      return set.filterIsInstance<UserType<*,*>>()
+         .toMutableSet()
+
+   }
 
    override fun addExtension(extension: ObjectTypeExtension): Either<ErrorMessage, ObjectTypeExtension> {
       val error = verifyMaxOneTypeRefinementPerField(extension.fieldExtensions)

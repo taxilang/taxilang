@@ -6,7 +6,7 @@
    <parent>
       <groupId>org.taxilang</groupId>
       <artifactId>parent</artifactId>
-      <version>1.62.0-SNAPSHOT</version>
+      <version>1.65.0-SNAPSHOT</version>
    </parent>
 
    <artifactId>package-manager</artifactId>
@@ -75,6 +75,11 @@
       <dependency>
          <groupId>org.apache.maven.resolver</groupId>
          <artifactId>maven-resolver-connector-basic</artifactId>
+         <version>${maven-resolver.version}</version>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven.resolver</groupId>
+         <artifactId>maven-resolver-supplier</artifactId>
          <version>${maven-resolver.version}</version>
       </dependency>
       <dependency>
