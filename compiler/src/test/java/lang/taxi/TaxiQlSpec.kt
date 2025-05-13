@@ -719,7 +719,10 @@ class TaxiQlSpec : DescribeSpec({
          queryCompilationError.first().detailMessage.should.contain("InvalidType is not defined")
       }
 
-      it("when discovery type is a collection then the type that we project into should also be a collection") {
+      // Disabled this test, as it's no longer true.
+      // We no longer enforce at the compiler that find { T[] } as { ... } the projection type must be a collection
+      // Otherwise, aggregations wouldn't be possible
+      xit("when discovery type is a collection then the type that we project into should also be a collection") {
          val src = """
                          query RecentOrdersQuery( startDate:Instant, endDate:Instant ) {
                             find {
@@ -732,7 +735,10 @@ class TaxiQlSpec : DescribeSpec({
          queryCompilationError.first().detailMessage.should.contain("projection type is a list but the type to discover is not, both should either be list or single entity.")
       }
 
-      it("discovery type and anonymous projected type should either be list or be single entity II") {
+      // Disabled this test, as it's no longer true
+      // We no longer enforce at the compiler that find { T[] } as { ... } the projection type must be a collection
+      // Otherwise, aggregations wouldn't be possible
+      xit("discovery type and anonymous projected type should either be list or be single entity II") {
          val src = """
                              query RecentOrdersQuery( startDate:Instant, endDate:Instant ) {
                                 find {
