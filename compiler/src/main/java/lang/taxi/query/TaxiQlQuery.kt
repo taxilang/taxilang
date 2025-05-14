@@ -70,12 +70,16 @@ data class TaxiQlQuery(
       }
    val returnType: Type
       get() {
-         return when {
+         val returnType =  when {
             mutation != null -> mutation.operation.returnType
             projectedType != null -> projectedType
             discoveryType != null -> discoveryType.expression.returnType
             else -> error("Could not infer return type of query.")
          }
+         // If we're mapping, then we end up with a T[]
+         return if (queryMode == QueryMode.MAP) {
+            Arrays.arrayOf(returnType)
+         } else returnType
       }
 
 
