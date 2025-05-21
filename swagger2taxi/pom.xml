@@ -4,14 +4,14 @@
    <parent>
       <artifactId>parent</artifactId>
       <groupId>org.taxilang</groupId>
-      <version>1.63.0-SNAPSHOT</version>
+      <version>1.65.0-SNAPSHOT</version>
    </parent>
    <modelVersion>4.0.0</modelVersion>
 
    <artifactId>swagger2taxi</artifactId>
 
    <properties>
-      <jackson.version>2.14.2</jackson.version>
+      <jackson.version>2.17.2</jackson.version>
       <open-api.version>2.2.10</open-api.version>
    </properties>
 

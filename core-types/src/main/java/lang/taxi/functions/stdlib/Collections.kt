@@ -9,6 +9,9 @@ object Collections {
       AllOf,
       AnyOf,
       NoneOf,
+      All,
+      Any,
+      None,
       Single,
       Filter,
       FilterEach,
@@ -18,7 +21,8 @@ object Collections {
       Last,
       GetAtIndex,
       Intersection,
-      ListOf
+      ListOf,
+      JoinToString
    )
 }
 
@@ -86,6 +90,19 @@ object AnyOf : FunctionApi, HasRunnableExamples {
       ```
       ]]
       declare function anyOf(values:Boolean...): Boolean""".trimIndent()
+object None : FunctionApi {
+   override val taxi: String =
+      """[[ Returns true if none of the items in the collection satisfy the predicate ]]
+         declare extension function <T> none(collection: T[], predicate: (T) -> Boolean): Boolean""".trimIndent()
+   override val name: QualifiedName = stdLibName("none")
+}
+
+object AnyOf : FunctionApi {
+   override val taxi: String = """
+       [[ Returns true if any of the provided boolean values are true.
+      See also: any()
+      ]]
+      declare function anyOf(values:Boolean...): Boolean""".trimIndent()
    override val name: QualifiedName = stdLibName("anyOf")
 
    override val examples: List<DocsSnippet> = listOf(
@@ -123,6 +140,14 @@ object AnyOf : FunctionApi, HasRunnableExamples {
       )
    )
 }
+
+object Any : FunctionApi {
+   override val taxi: String =
+      """[[ Returns true if any of the items in the collection satisfy the predicate ]]
+         declare extension function <T> any(collection: T[], predicate: (T) -> Boolean): Boolean""".trimIndent()
+   override val name: QualifiedName = stdLibName("any")
+}
+
 
 object AllOf : FunctionApi, HasRunnableExamples {
    override val taxi: String = """
@@ -173,6 +198,13 @@ object AllOf : FunctionApi, HasRunnableExamples {
          )
       )
    )
+}
+
+object All : FunctionApi {
+   override val taxi: String =
+      """[[ Returns true if all of the items in the collection satisfy the predicate ]]
+         declare extension function <T> all(collection: T[], predicate: (T) -> Boolean): Boolean""".trimIndent()
+   override val name: QualifiedName = stdLibName("all")
 }
 
 object Contains : FunctionApi, HasRunnableExamples {
@@ -835,4 +867,13 @@ object ListOf : FunctionApi, HasRunnableExamples {
          )
       )
    )
+}
+
+object JoinToString : FunctionApi {
+   override val taxi: String = """
+   [[ Creates a string from all the elements separated using separator and using the given prefix and postfix if supplied. Null values are omitted ]]
+   declare extension function <T> joinToString(values:T[], separator: String = ",", prefix: String? = null, postfix: String? = null): String
+   """.trimIndent()
+
+   override val name: QualifiedName = stdLibName("joinToString")
 }
