@@ -1,0 +1,306 @@
+---
+title: Projections
+description: Transform and combine data from multiple sources using TaxiQL projections
+---
+
+import { Callout } from '@/components/docs/Callout';
+
+## Understanding projections
+
+Projections are TaxiQL's way of transforming data and combining it from multiple sources. They allow you to reshape objects, enrich them with additional data, and create exactly the structure you need.
+
+```taxi
+// Basic projection syntax
+find { Source } as { /* .. target structure.. */}
+```
+
+## Projection types
+
+### Anonymous types
+
+Define the structure inline:
+
+```taxi
+find { Purchase[] } as {
+   txn: TransactionId
+   customerName: CustomerName  // Discovered from other services
+   total: OrderTotal
+}[]
+```
+
+### Named types
+
+Project to predefined types:
+
+```taxi
+model CustomerTransaction {
+   transactionId : TransactionId
+   name : CustomerName
+   price : Price
+}
+
+find { Purchase[] } as CustomerTransaction[]
+```
+
+### Mixed projections
+
+Extend existing types with additional fields:
+
+```taxi
+find { Book[] } as BookDatabaseRecord {
+   // Inherits all BookDatabaseRecord fields
+   rottenTomatoesReview : RottenTomatoesReview  // Plus this extra field
+}[]
+```
+
+## Field selection
+
+### Field shorthand
+
+Select fields by name without specifying types:
+
+```taxi
+model Order {
+   id: OrderId
+   status: OrderStatus
+   total: OrderTotal
+}
+
+find { Order[] } as {
+   id        // Selects OrderId
+   status    // Selects OrderStatus
+}[]
+```
+
+### Spread operator
+
+Include all fields or exclude specific ones:
+
+```taxi
+// Include all fields
+find { Order[] } as {
+   ...
+   tracking: TrackingNumber  // Plus extra field
+}[]
+
+// Exclude specific fields
+find { Order[] } as {
+   ... except { total, customer }
+}[]
+```
+
+<Callout type="note" title="Spread position">
+  The spread operator must be the last entry in your field list.
+</Callout>
+
+## Iterating vs transforming
+
+Understanding when projections iterate versus transform is crucial:
+
+<Callout type="warning" title="Key rule">
+  - `A[] as B[]` always iterates over the collection
+  - All other projections perform a transformation
+  - Scopes do not change projection behavior
+</Callout>
+
+### Iteration examples
+
+```taxi
+// ✅ Each Actor becomes a FamousActor
+find { Actor[] } as FamousActor[]
+
+// ✅ Each actor in the cast array is transformed
+find { Film } as {
+   cast : Actor[] as FamousActor[]
+}
+```
+
+### Transformation examples
+
+```taxi
+// ✅ Single Film becomes array of nominations
+find { Film } as AwardNomination[]
+
+// ⚠️ Common mistake - this doesn't iterate!
+find { Studio } as {
+   films : FilmResponse as {  // FilmResponse contains Film[]
+      title: Title
+   }[]  // But this is A->B[], so no iteration happens
+}
+
+// ✅ Fix: Force iteration with explicit projection
+find { Studio } as {
+   films : FilmResponse as Film[] as {
+      title: Title
+   }[]
+}
+```
+
+## Projection scopes
+
+### Basic scopes
+
+Each projection creates a scope containing the data being transformed:
+
+```taxi
+// Array projection - each Customer is in scope individually
+find { Customer[] } as {
+   firstName : FirstName
+   lastName : LastName
+}[]
+
+// Named variable in scope
+find { Customer[] } as (customer:Customer) -> {
+   name: upperCase(customer.firstName)
+   age: Age  // Resolved from customer automatically
+}[]
+```
+
+### Nested scopes
+
+Handle complex nested transformations:
+
+```taxi
+find { Customer[] } as (customer:Customer) -> {
+   name : CustomerName
+   orders : Order[] as (order:Order) -> {
+      ageAppropriate : Boolean = customer.age >= order.recommendedAge
+   }[]
+}[]
+```
+
+### Modifying scope
+
+Change what's available in the projection scope:
+
+```taxi
+// Default scope contains entire Film
+find { Film } as { 
+   title : Title
+   cast : Actor[]
+}
+
+// Modified scope contains only Actor[]
+find { Film } as (Actor[]) -> {
+   actorName : ActorName
+   title : Title  // null - Film not in scope
+}[]
+
+// Multiple items in scope
+find { Film } as (Film, Actor[]) -> {
+   actorName : ActorName
+   title : Title  // Now available from Film
+}[]
+```
+
+## Data discovery
+
+### Automatic enrichment
+
+TaxiQL automatically discovers data from other services:
+
+```taxi
+model Purchase {
+   customerId : CustomerId
+   amount : Amount
+}
+
+model Customer {
+   @Id customerId : CustomerId
+   name : CustomerName
+}
+
+service CustomerService {
+   operation findCustomer(CustomerId): Customer
+}
+
+// CustomerName automatically discovered via customerId
+find { Purchase[] } as {
+   amount : Amount
+   customerName : CustomerName
+}[]
+```
+
+### @Id attribute rules
+
+Operations are only called if they accept the model's @Id:
+
+```taxi
+model Movie {
+   @Id id : MovieId
+   year : YearReleased
+}
+
+service ReviewService {
+   operation getReview(MovieId): Review         // ✅ Called
+   operation getReviewsByYear(YearReleased): Review[]  // ❌ Not called
+}
+```
+
+### @FirstNotEmpty
+
+Fill in null values from other sources:
+
+```taxi
+find { Person[] } as {
+   name : PersonName
+   @FirstNotEmpty
+   email : EmailAddress  // If null, tries other services
+}[]
+```
+
+## Streaming projections
+
+Transform streaming data:
+
+```taxi
+stream { StockPrice } as {
+   symbol : StockSymbol
+   updateReceived : Instant = now()
+   currentPrice : StockPrice
+}
+
+// Filter streams
+stream { StockQuotes.filterEach(StockSymbol -> StockSymbol == 'AAPL') }
+```
+
+## Common patterns
+
+### Enrichment pattern
+
+```taxi
+// Start with basic order data
+find { Order[] } as {
+   orderId : OrderId
+   // Enrich with customer details
+   customerName : CustomerName
+   customerEmail : EmailAddress
+   // Add calculated fields
+   totalWithTax : Decimal = OrderTotal * 1.2
+}[]
+```
+
+### Aggregation pattern
+
+```taxi
+// Transform detailed data into summary
+find { Transaction[] } as CustomerSummary {
+   customerId : CustomerId
+   totalSpent : sum(TransactionAmount)
+   transactionCount : count(TransactionId)
+}[]
+```
+
+### Nested enrichment
+
+```taxi
+find { Invoice[] } as {
+   invoiceNumber : InvoiceNumber
+   items : InvoiceItem[] as {
+      description : ItemDescription
+      // Enrich each item with product details
+      productCategory : ProductCategory
+      supplier : SupplierName
+   }[]
+}[]
+```

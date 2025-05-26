@@ -1,0 +1,258 @@
+---
+title: Expressions and type traversal
+description: Navigate data structures and create computed fields using expressions and type traversal
+---
+
+import { Callout } from '@/components/docs/Callout';
+
+# Expressions and Type Traversal
+
+## Type traversal
+
+Type traversal lets you navigate through data structures using semantic types rather than field names, supporting Taxi's principle of sharing semantics, not structure.
+
+### Basic traversal
+
+Use the `::` operator to find types within a structure:
+
+```taxi
+// Find AddressLine1 anywhere in Customer
+Customer::AddressLine1
+
+// Chain traversals
+Customer::Address::PostCode
+
+// Complex traversal
+PrimaryApplicant::ActiveAddress::AddressLine1
+```
+
+<Callout type="note" title="Structural independence">
+  Type traversal finds types regardless of field names or nesting levels. This decouples your queries from specific data structures.
+</Callout>
+
+### Traversal vs property access
+
+```taxi
+model Customer {
+   profile: Profile
+}
+
+model Profile {
+   email: EmailAddress
+}
+
+// Property access - requires exact structure
+customer.profile.email
+
+// Type traversal - finds EmailAddress anywhere
+Customer::EmailAddress
+```
+
+### Mixing approaches
+
+Combine traversal with property access:
+
+```taxi
+// Type traversal then property
+Customer::Address.streetName
+
+// Property access then traversal
+customer.addresses::PostCode
+```
+
+## Expressions in projections
+
+Create computed fields using expressions:
+
+```taxi
+find { Flight[] } as {
+   totalSeats : TotalSeats
+   soldSeats : SoldSeats
+   // Expression using field references
+   remainingSeats : Int = this.totalSeats - this.soldSeats
+   // Expression using type references
+   utilizationRate : Decimal = SoldSeats / TotalSeats
+}[]
+```
+
+### Expression types
+
+Define reusable expressions as types:
+
+```taxi
+// Define expression type
+type RemainingSeats = TotalSeats - SoldSeats
+type UtilizationRate = SoldSeats / TotalSeats
+
+// Use in projections
+find { Flight[] } as {
+   flightNumber : FlightNumber
+   remaining : RemainingSeats
+   utilization : UtilizationRate
+}[]
+```
+
+<Callout type="note" title="Type expressions">
+  Expression types can only reference other types, not field names. They provide reusable business logic.
+</Callout>
+
+## Lambda expressions
+
+### In types
+
+Create types that filter or transform collections:
+
+```taxi
+type IsActive inherits Boolean
+type IsPrimary inherits Boolean
+
+// Filter to single item
+type ActiveAddress inherits Address = 
+   (Address[]) -> Address[].single((IsActive) -> IsActive == true)
+
+// Filter to collection
+type ActiveAddresses inherits Address[] = 
+   (Address[]) -> Address[].filter((IsActive) -> IsActive == true)
+
+// With negation
+type InactiveAddresses inherits Address[] = 
+   (Address[]) -> Address[].filter((IsActive) -> IsActive != true)
+```
+
+### Lambda syntax options
+
+```taxi
+// Type reference in lambda
+(Customer) -> Customer::IsActive == true
+
+// Field reference in lambda
+(customer) -> customer.isActive == true
+
+// Variable reference
+(c:Customer) -> c::EmailAddress != null
+```
+
+### Collection operations
+
+```taxi
+// single - find one item
+type PrimaryContact = 
+   (Contact[]) -> Contact[].single((IsPrimary) -> IsPrimary == true)
+
+// filter - find multiple items
+type ActiveContacts = 
+   (Contact[]) -> Contact[].filter((IsActive) -> IsActive == true)
+
+// map - transform items
+type ContactNames = 
+   (Contact[]) -> Contact[].map((Contact) -> Contact::FullName)
+```
+
+## Combining traversal and expressions
+
+Use type traversal within expressions:
+
+```taxi
+// Expression type using traversal
+type PrimaryEmail inherits EmailAddress = 
+   PrimaryContact::EmailAddress
+
+// In a query
+find { Case } as {
+   // Combines traversal with expression types
+   mainContactEmail: PrimaryApplicant::ActiveAddress::EmailAddress
+   // Multiple levels of expression types
+   primaryPhone: PrimaryContact::PreferredPhone
+}
+```
+
+## Data discovery in expressions
+
+When evaluating expressions, TaxiQL:
+
+1. First checks the source object for required values
+2. Then searches available data in scope
+3. Finally calls services to fetch missing data
+
+```taxi
+model Order {
+   basePrice : Price
+   customerId : CustomerId
+}
+
+// DiscountRate not on Order, will be discovered
+find { Order[] } as {
+   price : Price
+   finalPrice : Decimal = Price * (1 - DiscountRate)
+}[]
+```
+
+## Advanced patterns
+
+### Conditional expressions
+
+```taxi
+type PricingTier = when {
+   OrderTotal > 1000 -> "Premium"
+   OrderTotal > 100 -> "Standard"
+   else -> "Basic"
+}
+```
+
+### Nested lambda expressions
+
+```taxi
+// Find customers with active premium accounts
+type PremiumActiveCustomers = 
+   (Customer[]) -> Customer[]
+      .filter((HasAccount) -> HasAccount == true)
+      .filter((Account) -> Account::Status == "Premium")
+      .filter((Account) -> Account::IsActive == true)
+```
+
+### Expression composition
+
+```taxi
+// Compose multiple expression types
+type DiscountedPrice = BasePrice * DiscountMultiplier
+type TaxAmount = DiscountedPrice * TaxRate
+type FinalPrice = DiscountedPrice + TaxAmount
+
+find { Order[] } as {
+   orderId : OrderId
+   final : FinalPrice  // Uses composed expressions
+}[]
+```
+
+## Common use cases
+
+### Business calculations
+
+```taxi
+type GrossMargin = (Revenue - CostOfGoods) / Revenue
+type NetProfit = Revenue - TotalExpenses
+type ProfitMargin = NetProfit / Revenue * 100
+```
+
+### Data quality checks
+
+```taxi
+type HasCompleteAddress = 
+   AddressLine1 != null && 
+   City != null && 
+   PostCode != null
+
+type IsValidEmail = 
+   EmailAddress.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$")
+```
+
+### Dynamic categorization
+
+```taxi
+type CustomerSegment = when {
+   LifetimeValue > 10000 && LastOrderDays < 30 -> "VIP Active"
+   LifetimeValue > 10000 -> "VIP Dormant"  
+   LastOrderDays < 90 -> "Regular Active"
+   else -> "At Risk"
+}
+```

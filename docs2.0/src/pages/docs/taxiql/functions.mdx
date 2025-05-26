@@ -1,0 +1,334 @@
+---
+title: Functions
+description: Declare, compose, and extend functionality with Taxi's function system
+---
+
+import { Callout } from '@/components/docs/Callout';
+
+# Functions
+
+## Overview
+
+Taxi's function system allows you to declare functions for data manipulation. While Taxi doesn't implement these functions itself (that's left to runtimes like [Orbital](https://orbitalhq.com)), it provides a rich system for declaring, composing, and extending functionality.
+
+## Declaring functions
+
+### Basic declaration
+
+```taxi
+namespace com.example {
+   declare function concat(String, String): String
+   declare function upperCase(String): String
+   declare function calculateTax(amount: Decimal, rate: TaxRate): Decimal
+}
+```
+
+### With parameter names
+
+```taxi
+declare function concat(first: String, second: String): String
+declare function substring(
+   text: String, 
+   start: Int, 
+   length: Int
+): String
+```
+
+### Vararg parameters
+
+Use `...` for variable arguments:
+
+```taxi
+// values accepts multiple strings
+declare function concat(values: String...): String
+
+// At least one required, then variable
+declare function max(first: Int, rest: Int...): Int
+```
+
+## Using functions
+
+### In field expressions
+
+```taxi
+model Person {
+   firstName : FirstName inherits String
+   lastName : LastName inherits String
+   
+   // Using type references
+   fullName : String = concat(FirstName, ' ', LastName)
+   
+   // Using field references with 'this'
+   formalName : String = concat(this.lastName, ', ', this.firstName)
+   
+   // Calculations
+   displayName : String = upperCase(concat(FirstName, ' ', LastName))
+}
+```
+
+### In expression types
+
+```taxi
+// Return type inferred from function
+type FullName = concat(FirstName, ' ', LastName)
+
+// Explicit return type
+type FormalName inherits String = concat(LastName, ', ', FirstName)
+
+// Used in models
+model Person {
+   firstName : FirstName
+   lastName : LastName
+   fullName : FullName  // Computed using the expression
+}
+```
+
+## Composed functions
+
+Define functions that compose other functions together:
+
+```taxi
+// Simple composition
+function upperTrim(s: String): String -> 
+   s.trim().upperCase()
+
+// More complex composition
+function formatName(first: FirstName, last: LastName): String ->
+   concat(first, ' ', last).upperTrim()
+
+// With conditionals
+function displayPrice(amount: Decimal, currency: Currency): String ->
+   when {
+      currency == "USD" -> concat("$", amount.toString())
+      currency == "EUR" -> concat("€", amount.toString())
+      else -> concat(amount.toString(), " ", currency)
+   }
+```
+
+<Callout type="note" title="Function composition">
+  Composed functions let you create reusable business logic by combining existing functions. This promotes code reuse and maintains consistency.
+</Callout>
+
+### Using collection operations
+
+```taxi
+// Find single items
+function activeAddress(addresses: Address[]): Address -> 
+   addresses.single((IsCurrentAddress) -> IsCurrentAddress == true)
+
+// Filter collections
+function activeCustomers(customers: Customer[]): Customer[] ->
+   customers.filter((IsActive) -> IsActive == true)
+
+// Transform collections
+function customerNames(customers: Customer[]): String[] ->
+   customers.map((Customer) -> Customer::FullName)
+```
+
+## Extension functions
+
+Extension functions can be called as methods on their first parameter:
+
+### Basic extension functions
+
+```taxi
+// Declare extension function
+declare extension function upperCase(String): String
+declare extension function isActive(Customer): Boolean
+
+// Usage as method calls
+find { Customer } as {
+   name: CustomerName.upperCase()
+   active: Customer.isActive()
+}
+```
+
+### Extension functions with bodies
+
+```taxi
+// Extension function with implementation
+extension function formatPhone(phone: PhoneNumber): String ->
+   concat("(", phone.substring(0, 3), ") ", phone.substring(3, 6), "-", phone.substring(6))
+
+// Collection extension
+extension function primaryApplicant(applicants: Individual[]): Individual ->
+   applicants.single((IsPrimaryApplicant) -> IsPrimaryApplicant == true)
+
+// Chaining extensions
+extension function activeCount(customers: Customer[]): Int ->
+   customers.filter((IsActive) -> IsActive == true).count()
+```
+
+### Usage patterns
+
+```taxi
+// As method calls
+type FormattedPhone = PhoneNumber.formatPhone()
+
+// In queries
+find { Case } as {
+   primary: Individual[].primaryApplicant()
+   primaryPhone: Individual[].primaryApplicant().phoneNumber.formatPhone()
+}
+
+// In expressions
+model Account {
+   customers: Customer[]
+   activeCustomerCount: Int = this.customers.activeCount()
+}
+```
+
+<Callout type="note" title="Extension vs regular functions">
+  Extension functions provide a more natural syntax when the function primarily operates on a single type. They're especially useful for collection operations.
+</Callout>
+
+## Lambda functions
+
+Functions can accept other functions as parameters:
+
+```taxi
+// Function accepting a lambda
+declare function map<T, R>(items: T[], mapper: (T) -> R): R[]
+declare function filter<T>(items: T[], predicate: (T) -> Boolean): T[]
+
+// Lambda with multiple parameters
+declare function reduce<T, R>(
+   items: T[], 
+   initial: R, 
+   reducer: (R, T) -> R
+): R
+
+// Usage
+type CustomerNames = map(Customer[], (Customer) -> Customer::Name)
+type ActiveCustomers = filter(Customer[], (Customer) -> Customer::IsActive)
+```
+
+## Generic functions
+
+Limited support for generic type parameters:
+
+```taxi
+// Generic function declaration
+declare function <T> firstOrNull(items: T[]): T?
+declare function <T, R> transform(input: T, transformer: (T) -> R): R
+
+// Generic extension function
+declare extension function <T> isEmpty(items: T[]): Boolean
+
+// Usage maintains type safety
+type FirstCustomer = firstOrNull(Customer[])  // Returns Customer?
+type Names = transform(Customer[], (Customer[]) -> String[])  // Returns String[]
+```
+
+## Function composition patterns
+
+### Pipeline pattern
+
+```taxi
+// Chain operations together
+function processCustomerName(name: String): String ->
+   name
+      .trim()
+      .lowerCase()
+      .capitalizeFirst()
+
+// With filtering and transformation
+function getActiveCustomerEmails(customers: Customer[]): EmailAddress[] ->
+   customers
+      .filter((IsActive) -> IsActive == true)
+      .filter((HasEmail) -> HasEmail == true)
+      .map((Customer) -> Customer::EmailAddress)
+```
+
+### Conditional composition
+
+```taxi
+function calculatePrice(
+   basePrice: Decimal, 
+   customerType: CustomerType
+): Decimal ->
+   when {
+      customerType == "VIP" -> basePrice * 0.8
+      customerType == "Regular" -> basePrice * 0.95
+      else -> basePrice
+   }
+```
+
+### Nested function calls
+
+```taxi
+function formatCustomerSummary(customer: Customer): String ->
+   concat(
+      upperCase(customer::FirstName),
+      " ",
+      upperCase(customer::LastName),
+      " (",
+      customer::EmailAddress.lowerCase(),
+      ")"
+   )
+```
+
+## Standard library
+
+Taxi includes standard functions. Common examples:
+
+```taxi
+// String manipulation
+declare function concat(String...): String
+declare function upperCase(String): String
+declare function lowerCase(String): String
+declare function trim(String): String
+declare function substring(String, Int, Int): String
+
+// Numeric operations  
+declare function sum(Decimal[]): Decimal
+declare function avg(Decimal[]): Decimal
+declare function min(Decimal[]): Decimal
+declare function max(Decimal[]): Decimal
+
+// Collection operations
+declare function count<T>(T[]): Int
+declare function distinct<T>(T[]): T[]
+declare function first<T>(T[]): T
+declare function last<T>(T[]): T
+```
+
+## Common patterns
+
+### Validation functions
+
+```taxi
+extension function isValidEmail(email: EmailAddress): Boolean ->
+   email.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$")
+
+extension function isComplete(address: Address): Boolean ->
+   address::AddressLine1 != null && 
+   address::City != null && 
+   address::PostCode != null
+```
+
+### Business logic functions
+
+```taxi
+function calculateDiscount(
+   customer: Customer, 
+   orderTotal: Decimal
+): Decimal ->
+   when {
+      customer::LoyaltyTier == "Gold" -> orderTotal * 0.2
+      customer::LoyaltyTier == "Silver" -> orderTotal * 0.1
+      orderTotal > 100 -> orderTotal * 0.05
+      else -> 0
+   }
+```
+
+### Data transformation
+
+```taxi
+extension function toSummary(orders: Order[]): OrderSummary ->
+   OrderSummary {
+      totalOrders: orders.count(),
+      totalValue: orders.map((Order) -> Order::Total).sum(),
+      averageValue: orders.map((Order) -> Order::Total).avg()
+   }
+```
