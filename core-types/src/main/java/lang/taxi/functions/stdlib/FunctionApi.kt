@@ -1,6 +1,6 @@
 package lang.taxi.functions.stdlib
 
-import com.orbitalhq.playground.StubQueryMessage
+import lang.taxi.docs.StubQueryMessage
 import lang.taxi.types.QualifiedName
 
 interface FunctionApi {

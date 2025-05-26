@@ -1,6 +1,6 @@
 package lang.taxi.functions.stdlib
 
-import com.orbitalhq.playground.StubQueryMessage
+import lang.taxi.docs.StubQueryMessage
 import lang.taxi.types.QualifiedName
 
 object Collections {
@@ -78,6 +78,7 @@ object NoneOf : FunctionApi, HasRunnableExamples {
 }
 
 object AnyOf : FunctionApi, HasRunnableExamples {
+   override val name: QualifiedName = stdLibName("anyOf")
    override val taxi: String = """
       [[
       Returns `true` if at least one of the provided boolean values is `true`. Equivalent to logical OR.
@@ -90,20 +91,6 @@ object AnyOf : FunctionApi, HasRunnableExamples {
       ```
       ]]
       declare function anyOf(values:Boolean...): Boolean""".trimIndent()
-object None : FunctionApi {
-   override val taxi: String =
-      """[[ Returns true if none of the items in the collection satisfy the predicate ]]
-         declare extension function <T> none(collection: T[], predicate: (T) -> Boolean): Boolean""".trimIndent()
-   override val name: QualifiedName = stdLibName("none")
-}
-
-object AnyOf : FunctionApi {
-   override val taxi: String = """
-       [[ Returns true if any of the provided boolean values are true.
-      See also: any()
-      ]]
-      declare function anyOf(values:Boolean...): Boolean""".trimIndent()
-   override val name: QualifiedName = stdLibName("anyOf")
 
    override val examples: List<DocsSnippet> = listOf(
       DocsSnippet(
@@ -140,6 +127,12 @@ object AnyOf : FunctionApi {
       )
    )
 }
+object None : FunctionApi {
+   override val taxi: String =
+      """[[ Returns true if none of the items in the collection satisfy the predicate ]]
+         declare extension function <T> none(collection: T[], predicate: (T) -> Boolean): Boolean""".trimIndent()
+   override val name: QualifiedName = stdLibName("none")
+}
 
 object Any : FunctionApi {
    override val taxi: String =
@@ -171,11 +164,11 @@ object AllOf : FunctionApi, HasRunnableExamples {
             schema = """
                model Customer {
                   name: String
-                  isActive: Boolean
-                  hasSufficientFunds: Boolean
-                  isVerified: Boolean
+                  isActive: IsActive inherits Boolean
+                  hasSufficientFunds: HasSufficientFunds inherits Boolean
+                  isVerified: IsVerified inherits Boolean
                }
-               type HasPremiumAccess inherits Boolean by allOf(isActive, hasSufficientFunds, isVerified)
+               type HasPremiumAccess inherits Boolean by allOf(IsActive, HasSufficientFunds, IsVerified)
             """.trimIndent(),
             query = """
                given {
@@ -188,7 +181,7 @@ object AllOf : FunctionApi, HasRunnableExamples {
                }
                find {
                   name: customer.name
-                  hasPremiumAccess: allOf(customer.isActive, customer.hasSufficientFunds, customer.isVerified)
+                  hasPremiumAccess: HasPremiumAccess
                }
             """.trimIndent(),
             expectedJson = """{
