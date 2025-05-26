@@ -37,6 +37,7 @@ const PlaygroundSnippet: React.FC<StubQueryDisplayProps> = ({scenario, displayQu
   const [queryResult, setQueryResult] = useState<string>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [showSchema, setShowSchema] = useState<boolean>(false);
 
   // Determine if we're running on localhost
   const [isLocalhost, setIsLocalhost] = useState<boolean>(false);
@@ -112,36 +113,51 @@ ${errDetails}`);
   const editorHeight = "150px";
 
   return (
-    <div className="bg-slate-800 rounded-lg p-4 text-slate-300 not-prose shadow-md shadow-sky-300/20 ring-sky-300/50 ring-1">
-      {/* Schema Accordion - always visible but collapsed by default */}
-      <Accordion type="single" collapsible className="mb-4">
-        <AccordionItem value="schema-panel">
-          <AccordionTrigger className="text-sky-400 hover:text-sky-300 p-0 pb-1">
-            <div className="flex items-center text-xs">
-              <span className="mr-2">Schema</span>
-              <span className="text-slate-400">(Click to expand)</span>
-            </div>
-          </AccordionTrigger>
-          <AccordionContent>
-            <div className="rounded-md overflow-hidden cm-wrapper">
-              <CodeMirror
-                value={schema}
-                onChange={handleSchemaChange}
-                theme={codeMirrorTheme}
-                height={editorHeight}
-                placeholder="Enter schema here"
-                extensions={[taxi()]}
-                basicSetup={{
-                  lineNumbers: true,
-                  highlightActiveLine: true,
-                  highlightSelectionMatches: true,
-                  autocompletion: true,
-                }}
-              />
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+    <div className="bg-slate-800/60 rounded-lg p-4 text-slate-300 not-prose shadow-md shadow-sky-300/20">
+      {/* Header with title and controls */}
+      <div className="flex justify-between items-center mb-4">
+        <h3 className="text-sm font-semibold text-slate-200">Try it out</h3>
+        <div className="flex items-center gap-3">
+          <button
+            className='text-sky-400 hover:text-sky-300 text-xs'
+            onClick={() => setShowSchema(!showSchema)}
+          >
+            {showSchema ? 'Hide Schema' : 'Show Schema'}
+          </button>
+          <button
+            className='flex items-center text-sky-400 hover:text-sky-300 text-xs'
+            onClick={submitQuery}
+            disabled={isLoading}
+          >
+            <span className='mr-1'>{isLoading ? 'Running...' : 'Run'}</span>
+            <PlayIcon className={'w-[16px]'}></PlayIcon>
+          </button>
+        </div>
+      </div>
+
+      {/* Schema Section */}
+      {showSchema && (
+        <>
+          <PanelHeader headerText="Schema" showCloseButton={false}/>
+          <div className="rounded-md overflow-hidden cm-wrapper mb-4">
+            <CodeMirror
+              value={schema}
+              onChange={handleSchemaChange}
+              theme={codeMirrorTheme}
+              height={editorHeight}
+              placeholder="Enter schema here"
+              extensions={[taxi()]}
+              basicSetup={{
+                lineNumbers: true,
+                highlightActiveLine: true,
+                highlightSelectionMatches: true,
+                autocompletion: true,
+              }}
+            />
+          </div>
+        </>
+      )}
+
 
       {/* Query Section */}
       {shouldDisplayQuery && (
@@ -177,16 +193,8 @@ ${errDetails}`);
 
         <div className='flex items-center text-xs'>
           <span>Play with this snippet by editing it here, or&nbsp;</span>
-          <a className='underline hover:text-sky-600 mr-4' href={embeddingUrl} target='_blank'>edit it on Taxi
+          <a className='underline hover:text-sky-600' href={embeddingUrl} target='_blank'>edit it on Taxi
             Playground</a>
-          <button
-            className='flex align-middle text-sky-500 hover:text-sky-700'
-            onClick={submitQuery}
-            disabled={isLoading}
-          >
-            <span className='mr-1'>{isLoading ? 'Running...' : 'Run'}</span>
-            <PlayIcon className={'w-[16px]'}></PlayIcon>
-          </button>
         </div>
       </div>
 
