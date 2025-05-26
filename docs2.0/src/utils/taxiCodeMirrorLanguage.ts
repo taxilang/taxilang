@@ -26,12 +26,12 @@ export function createTaxiLanguage() {
         return "keyword";
       }
 
-      // Built-in types
+      // Built-in types - treat as standard types (will get pink color like class names)
       if (stream.match(/\b(Array|Stream|Any|String|Number|Date|LocalDate|Instant|Decimal|Double|Void|Int|Boolean)\b/)) {
-        return "builtin";
+        return "type";
       }
 
-      // Type names (capitalized words)
+      // Type names (capitalized words) - class names
       if (stream.match(/\b[A-Z][\w$]*\b/)) {
         return "type";
       }
