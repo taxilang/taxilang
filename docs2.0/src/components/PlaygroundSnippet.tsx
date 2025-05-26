@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useState, ReactNode} from 'react';
 import {PlayIcon} from "@heroicons/react/20/solid";
 import * as pako from 'pako';
 import axios from 'axios';
@@ -13,6 +13,8 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/Accordion"
+import { Prose } from "@/components/docs/Prose"
+import ReactMarkdown from 'react-markdown'
 
 const PanelHeader: React.FC<{
   headerText: string;
@@ -31,9 +33,30 @@ const PanelHeader: React.FC<{
   </div>
 );
 
-const PlaygroundSnippet: React.FC<StubQueryDisplayProps> = ({scenario, displayQuery, displaySchema}) => {
-  const [query, setQuery] = useState<string>(scenario.query || '');
-  const [schema, setSchema] = useState<string>(scenario.schema || '');
+// Compound components
+const Description: React.FC<{ children: string }> = ({ children }) => (
+  <Prose className="mb-4 text-sm">
+    <ReactMarkdown>{children}</ReactMarkdown>
+  </Prose>
+);
+
+const Scenario: React.FC<{ children: StubQueryMessage }> = ({ children }) => null;
+
+const PlaygroundSnippet: React.FC<StubQueryDisplayProps> = ({scenario, displayQuery, displaySchema, title = "Try it out", description, children}) => {
+  // Extract description and scenario from children
+  const extractedDescription = React.Children.toArray(children).find(
+    (child) => React.isValidElement(child) && child.type === Description
+  ) as React.ReactElement<{ children: string }> | undefined;
+
+  const extractedScenario = React.Children.toArray(children).find(
+    (child) => React.isValidElement(child) && child.type === Scenario
+  ) as React.ReactElement<{ children: StubQueryMessage }> | undefined;
+
+  // Use extracted scenario if available, otherwise fall back to prop
+  const actualScenario = extractedScenario?.props.children || scenario || { schema: '', query: '' };
+  
+  const [query, setQuery] = useState<string>(actualScenario.query || '');
+  const [schema, setSchema] = useState<string>(actualScenario.schema || '');
   const [queryResult, setQueryResult] = useState<string>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,10 +90,10 @@ const PlaygroundSnippet: React.FC<StubQueryDisplayProps> = ({scenario, displayQu
   // Schema display prop is ignored - we always show schema in an expandable panel
 
   useEffect(() => {
-    const updatedMessage = {...scenario, query, schema};
+    const updatedMessage = {...actualScenario, query, schema};
     const newUrl = getEmbeddingUrl(updatedMessage);
     setEmbeddingUrl(newUrl);
-  }, [query, schema, scenario, playgroundUrl]);
+  }, [query, schema, actualScenario, playgroundUrl]);
 
   const getEmbeddingUrl = (query: StubQueryMessage): string => {
     const deflated = pako.gzip(JSON.stringify(query));
@@ -90,7 +113,7 @@ const PlaygroundSnippet: React.FC<StubQueryDisplayProps> = ({scenario, displayQu
     setIsLoading(true);
     setError(null);
     setQueryResult(null)
-    const updatedMessage = {...scenario, query, schema};
+    const updatedMessage = {...actualScenario, query, schema};
 
     try {
       const endpoint = `${playgroundUrl}/api/query`;
@@ -116,7 +139,7 @@ ${errDetails}`);
     <div className="bg-slate-800/60 rounded-lg p-4 text-slate-300 not-prose shadow-md shadow-sky-300/20">
       {/* Header with title and controls */}
       <div className="flex justify-between items-center mb-4">
-        <h3 className="text-sm font-semibold text-slate-200">Try it out</h3>
+        <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
         <div className="flex items-center gap-3">
           <button
             className='text-sky-400 hover:text-sky-300 text-xs'
@@ -134,6 +157,15 @@ ${errDetails}`);
           </button>
         </div>
       </div>
+
+      {/* Description Section */}
+      {(extractedDescription || description) && (
+        extractedDescription ? extractedDescription : (
+          <Prose className="mb-4 text-sm">
+            <div dangerouslySetInnerHTML={{ __html: description }} />
+          </Prose>
+        )
+      )}
 
       {/* Schema Section */}
       {showSchema && (
@@ -254,9 +286,12 @@ ${errDetails}`);
 };
 
 export interface StubQueryDisplayProps {
-  scenario: StubQueryMessage;
+  scenario?: StubQueryMessage;
   displayQuery?: boolean
   displaySchema?: boolean
+  title?: string
+  description?: string
+  children?: ReactNode
 }
 
 export interface StubQueryMessage {
@@ -271,5 +306,9 @@ export interface OperationStub {
   operationName: string;
   response: string;
 }
+
+// Attach compound components
+PlaygroundSnippet.Description = Description;
+PlaygroundSnippet.Scenario = Scenario;
 
 export default PlaygroundSnippet;

@@ -37,7 +37,7 @@ stream { PersonEvents }
 ```
 
 <Callout type="note" title="Query types">
-  Use <code>find</code> for one-time queries that return a response, and <code>stream</code> for continuous data streams like event feeds or real-time updates.
+  Use `find` for one-time queries that return a response, and `stream` for continuous data streams like event feeds or real-time updates.
 </Callout>
 
 ## Constraints
@@ -110,13 +110,10 @@ find {
 }
 ```
 
-<Callout type="note" title="Service filtering vs TaxiQL expressions">
-  
-  <ul>
-    <li>Server-side constraints are more efficient as they reduce data transfer, but you're limited to the APIs your data sources expose.</li>
-    <li>Filtering using TaxiQL expressions is flexible and powerful, but may result in more data being transferred over the wire, and more load on your services</li>
-  </ul>
-  
+<Callout type="note" title="Service filtering vs TaxiQL expressions" content={`
+   * Server-side constraints are more efficient as they reduce data transfer, but you're limited to the APIs your data sources expose.
+   * Filtering using TaxiQL expressions is flexible and powerful, but may result in more data being transferred over the wire, and more load on your services
+`}>
 </Callout>
 
 ## Given statements vs find constraints
