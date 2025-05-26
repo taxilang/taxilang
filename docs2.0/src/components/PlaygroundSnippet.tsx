@@ -136,7 +136,7 @@ ${errDetails}`);
   const editorHeight = "150px";
 
   return (
-    <div className="bg-slate-800/60 rounded-lg p-4 text-slate-300 not-prose shadow-md shadow-sky-300/20">
+    <div className="bg-slate-800/60 rounded-lg p-4 text-slate-300 not-prose">
       {/* Header with title and controls */}
       <div className="flex justify-between items-center mb-4">
         <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
@@ -180,7 +180,7 @@ ${errDetails}`);
               placeholder="Enter schema here"
               extensions={[taxi()]}
               basicSetup={{
-                lineNumbers: true,
+                lineNumbers: false,
                 highlightActiveLine: true,
                 highlightSelectionMatches: true,
                 autocompletion: true,
@@ -193,25 +193,22 @@ ${errDetails}`);
 
       {/* Query Section */}
       {shouldDisplayQuery && (
-        <>
-          <PanelHeader headerText="Query" showCloseButton={false}/>
-          <div className="rounded-md overflow-hidden cm-wrapper">
-            <CodeMirror
-              value={query}
-              onChange={handleQueryChange}
-              theme={codeMirrorTheme}
-              height={editorHeight}
-              placeholder="Enter query here"
-              extensions={[taxi()]}
-              basicSetup={{
-                lineNumbers: true,
-                highlightActiveLine: true,
-                highlightSelectionMatches: true,
-                autocompletion: true,
-              }}
-            />
-          </div>
-        </>
+        <div className="rounded-md overflow-hidden cm-wrapper">
+          <CodeMirror
+            value={query}
+            onChange={handleQueryChange}
+            theme={codeMirrorTheme}
+            height={editorHeight}
+            placeholder="Enter query here"
+            extensions={[taxi()]}
+            basicSetup={{
+              lineNumbers: false,
+              highlightActiveLine: true,
+              highlightSelectionMatches: true,
+              autocompletion: true,
+            }}
+          />
+        </div>
       )}
 
       {/* Controls */}
