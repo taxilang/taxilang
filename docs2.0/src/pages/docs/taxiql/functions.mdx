@@ -5,15 +5,17 @@ description: Declare, compose, and extend functionality with Taxi's function sys
 
 import { Callout } from '@/components/docs/Callout';
 
-# Functions
-
 ## Overview
 
 Taxi's function system allows you to declare functions for data manipulation. While Taxi doesn't implement these functions itself (that's left to runtimes like [Orbital](https://orbitalhq.com)), it provides a rich system for declaring, composing, and extending functionality.
 
 ## Declaring functions
 
+Function declarations define the signature and contract of operations that can be used throughout your Taxi schemas. These declarations serve as the interface between your data models and the runtime systems that will execute the actual logic.
+
 ### Basic declaration
+
+The simplest function declarations specify input types and return types, establishing clear contracts for data transformation operations.
 
 ```taxi
 namespace com.example {
@@ -24,6 +26,8 @@ namespace com.example {
 ```
 
 ### With parameter names
+
+Named parameters improve readability and make function calls more self-documenting, especially for functions with multiple parameters of the same type.
 
 ```taxi
 declare function concat(first: String, second: String): String
@@ -36,7 +40,7 @@ declare function substring(
 
 ### Vararg parameters
 
-Use `...` for variable arguments:
+Variable argument parameters allow functions to accept a flexible number of inputs, useful for operations like concatenation or mathematical functions that work on multiple values.
 
 ```taxi
 // values accepts multiple strings
@@ -48,7 +52,11 @@ declare function max(first: Int, rest: Int...): Int
 
 ## Using functions
 
+Functions can be integrated into your data models and queries in several ways, enabling both compile-time expressions and runtime data transformations.
+
 ### In field expressions
+
+Field expressions allow you to define computed fields that automatically calculate values based on other fields in the same model.
 
 ```taxi
 model Person {
@@ -68,6 +76,8 @@ model Person {
 
 ### In expression types
 
+Expression types encapsulate common calculations into reusable type definitions, promoting consistency and reducing duplication across your schemas.
+
 ```taxi
 // Return type inferred from function
 type FullName = concat(FirstName, ' ', LastName)
@@ -85,7 +95,7 @@ model Person {
 
 ## Composed functions
 
-Define functions that compose other functions together:
+Composed functions let you build complex business logic by combining simpler functions, creating reusable operations that encapsulate multi-step transformations.
 
 ```taxi
 // Simple composition
@@ -94,14 +104,14 @@ function upperTrim(s: String): String ->
 
 // More complex composition
 function formatName(first: FirstName, last: LastName): String ->
-   concat(first, ' ', last).upperTrim()
+   concat(first, ' ', last).upperCase()
 
 // With conditionals
 function displayPrice(amount: Decimal, currency: Currency): String ->
    when {
-      currency == "USD" -> concat("$", amount.toString())
-      currency == "EUR" -> concat("€", amount.toString())
-      else -> concat(amount.toString(), " ", currency)
+      currency == "USD" -> concat("$", amount)
+      currency == "EUR" -> concat("€", amount)
+      else -> concat(amount, " ", currency)
    }
 ```
 
@@ -110,6 +120,8 @@ function displayPrice(amount: Decimal, currency: Currency): String ->
 </Callout>
 
 ### Using collection operations
+
+Collection operations provide powerful tools for filtering, transforming, and extracting data from arrays, enabling complex data processing with simple, readable syntax.
 
 ```taxi
 // Find single items
@@ -127,9 +139,11 @@ function customerNames(customers: Customer[]): String[] ->
 
 ## Extension functions
 
-Extension functions can be called as methods on their first parameter:
+Extension functions provide a natural, method-like syntax for operations that primarily work on a specific type, making your code more readable and discoverable.
 
 ### Basic extension functions
+
+Extension functions can be called as methods on their first parameter:
 
 ```taxi
 // Declare extension function
@@ -144,6 +158,8 @@ find { Customer } as {
 ```
 
 ### Extension functions with bodies
+
+Extension functions with implementation bodies allow you to define complex operations that can be called using intuitive method syntax.
 
 ```taxi
 // Extension function with implementation
@@ -160,6 +176,8 @@ extension function activeCount(customers: Customer[]): Int ->
 ```
 
 ### Usage patterns
+
+Extension functions shine when you need to chain operations or when the primary parameter is the most important context for the operation.
 
 ```taxi
 // As method calls
@@ -178,13 +196,17 @@ model Account {
 }
 ```
 
-<Callout type="note" title="Extension vs regular functions">
-  Extension functions provide a more natural syntax when the function primarily operates on a single type. They're especially useful for collection operations.
+<Callout type="note" title="Extension vs regular functions" content={`
+  Extension functions provide a more natural syntax when the function primarily operates on a single type. 
+  
+  Many of the functions in [Taxi's StdLib](/docs/language/stdlib) are available as extension functions.
+`}>
+
 </Callout>
 
 ## Lambda functions
 
-Functions can accept other functions as parameters:
+Lambda functions enable higher-order operations where functions can accept other functions as parameters, allowing for flexible and reusable data processing patterns.
 
 ```taxi
 // Function accepting a lambda
@@ -205,7 +227,7 @@ type ActiveCustomers = filter(Customer[], (Customer) -> Customer::IsActive)
 
 ## Generic functions
 
-Limited support for generic type parameters:
+Generic functions provide type safety while allowing operations to work across different types, ensuring that your function calls maintain proper type relationships at compile time.
 
 ```taxi
 // Generic function declaration
@@ -222,7 +244,11 @@ type Names = transform(Customer[], (Customer[]) -> String[])  // Returns String[
 
 ## Function composition patterns
 
+These patterns demonstrate how to combine functions effectively to solve common data processing challenges while maintaining readable and maintainable code.
+
 ### Pipeline pattern
+
+The pipeline pattern chains operations together in a readable sequence, making complex transformations easy to understand and modify.
 
 ```taxi
 // Chain operations together
@@ -242,6 +268,8 @@ function getActiveCustomerEmails(customers: Customer[]): EmailAddress[] ->
 
 ### Conditional composition
 
+Conditional logic within functions allows you to encode business rules directly into your type system, ensuring consistent application across your data processing.
+
 ```taxi
 function calculatePrice(
    basePrice: Decimal, 
@@ -256,6 +284,8 @@ function calculatePrice(
 
 ### Nested function calls
 
+Complex transformations can be achieved by nesting function calls, though this should be balanced with readability considerations.
+
 ```taxi
 function formatCustomerSummary(customer: Customer): String ->
    concat(
@@ -268,44 +298,15 @@ function formatCustomerSummary(customer: Customer): String ->
    )
 ```
 
-## Standard library
+## Standard library (StdLib)
 
-Taxi includes standard functions. Common examples:
+Taxi includes a comprehensive standard library of commonly-needed functions, covering string manipulation, numeric operations, and collection processing.
 
-```taxi
-// String manipulation
-declare function concat(String...): String
-declare function upperCase(String): String
-declare function lowerCase(String): String
-declare function trim(String): String
-declare function substring(String, Int, Int): String
-
-// Numeric operations  
-declare function sum(Decimal[]): Decimal
-declare function avg(Decimal[]): Decimal
-declare function min(Decimal[]): Decimal
-declare function max(Decimal[]): Decimal
-
-// Collection operations
-declare function count<T>(T[]): Int
-declare function distinct<T>(T[]): T[]
-declare function first<T>(T[]): T
-declare function last<T>(T[]): T
-```
+Read more in the docs for [StdLib](/docs/language/stdlib)
 
 ## Common patterns
 
-### Validation functions
-
-```taxi
-extension function isValidEmail(email: EmailAddress): Boolean ->
-   email.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$")
-
-extension function isComplete(address: Address): Boolean ->
-   address::AddressLine1 != null && 
-   address::City != null && 
-   address::PostCode != null
-```
+These patterns show practical applications of Taxi's function system for solving real-world data validation, business logic, and transformation challenges.
 
 ### Business logic functions
 

@@ -5,8 +5,6 @@ description: Navigate data structures and create computed fields using expressio
 
 import { Callout } from '@/components/docs/Callout';
 
-# Expressions and Type Traversal
-
 ## Type traversal
 
 Type traversal lets you navigate through data structures using semantic types rather than field names, supporting Taxi's principle of sharing semantics, not structure.
@@ -186,10 +184,7 @@ find { Order[] } as {
    finalPrice : Decimal = Price * (1 - DiscountRate)
 }[]
 ```
-
-## Advanced patterns
-
-### Conditional expressions
+## Conditional expressions
 
 ```taxi
 type PricingTier = when {
@@ -198,6 +193,10 @@ type PricingTier = when {
    else -> "Basic"
 }
 ```
+
+## Advanced patterns
+
+
 
 ### Nested lambda expressions
 
@@ -242,8 +241,6 @@ type HasCompleteAddress =
    City != null && 
    PostCode != null
 
-type IsValidEmail = 
-   EmailAddress.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$")
 ```
 
 ### Dynamic categorization
