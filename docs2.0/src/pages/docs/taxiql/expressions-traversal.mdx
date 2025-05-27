@@ -5,58 +5,6 @@ description: Navigate data structures and create computed fields using expressio
 
 import { Callout } from '@/components/docs/Callout';
 
-## Type traversal
-
-Type traversal lets you navigate through data structures using semantic types rather than field names, supporting Taxi's principle of sharing semantics, not structure.
-
-### Basic traversal
-
-Use the `::` operator to find types within a structure:
-
-```taxi
-// Find AddressLine1 anywhere in Customer
-Customer::AddressLine1
-
-// Chain traversals
-Customer::Address::PostCode
-
-// Complex traversal
-PrimaryApplicant::ActiveAddress::AddressLine1
-```
-
-<Callout type="note" title="Structural independence">
-  Type traversal finds types regardless of field names or nesting levels. This decouples your queries from specific data structures.
-</Callout>
-
-### Traversal vs property access
-
-```taxi
-model Customer {
-   profile: Profile
-}
-
-model Profile {
-   email: EmailAddress
-}
-
-// Property access - requires exact structure
-customer.profile.email
-
-// Type traversal - finds EmailAddress anywhere
-Customer::EmailAddress
-```
-
-### Mixing approaches
-
-Combine traversal with property access:
-
-```taxi
-// Type traversal then property
-Customer::Address.streetName
-
-// Property access then traversal
-customer.addresses::PostCode
-```
 
 ## Expressions in projections
 

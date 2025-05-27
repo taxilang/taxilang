@@ -2,7 +2,7 @@
 title: Querying with TaxiQL
 description: Learn how to write queries using TaxiQL, Taxi's semantic query language
 ---
-
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
 import { Callout } from '@/components/docs/Callout';
 
 ## Introduction
@@ -34,6 +34,155 @@ find { Person[]( FirstName == 'Jim' ) }
 // Stream real-time data
 stream { PersonEvents }
 ```
+
+## Navigating data structures
+
+You can access properties in models in two ways:
+
+ - Using semantic types (preferred) - `Customer::AddressLine``
+ - Using property names (classic, but not recommended) - `customer.addressLine``
+
+You can also mix 'n' match these approaches.
+
+<Callout
+  type="note"
+  title="Use types to stay decoupled and prevent breaking changes"
+  content={`Using types to access data keeps systems loosely coupled.
+  
+When consumers request data by its type, values are returned regardless of field names or nesting structure.\n\nAs schemas evolve, type-based access remains resilient to structural changes.`}
+>
+</Callout>
+
+### Using types to traverse data
+
+Use the `::` operator to find types within a structure:
+
+```taxi
+// Find AddressLine1 anywhere in Customer
+Customer::AddressLine1
+
+// Chain traversals
+Customer::Address::PostCode
+
+// Complex traversal
+PrimaryApplicant::ActiveAddress::AddressLine1
+```
+
+
+<PlaygroundSnippet
+  title = 'Using types to traverse child properties' // Add a title here
+  scenario={{
+    "schema": "model Customer {\n    address : Address\n}\nmodel Address {\n    houseNumber: HouseNumber inherits String\n    line1: AddressLine1 inherits String\n    postcode: PostCode inherits String\n}",
+    "query": "import Address\nimport Customer\nimport AddressLine1\ngiven { Customer = {\n    address: {\n        houseNumber: '5a',\n        line1: 'Semantic Ave',\n        postcode: 'SW2 4NN'\n    }\n}}\nfind { \n    // Request simply by type - requires the type be unamgibuous\n    addressLine1: AddressLine1\n    // Find AddressLine1 anywhere in a customer type\n    customerAddressLine1: Customer::AddressLine1\n    // Or be more specific, by describing the entire structure:\n    mostSpecificAddressLine1: Customer::Address::AddressLine1\n}",
+    "parameters": {},
+    "stubs": [],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    This example shows three different approaches to requesting a field by it's type, each with increasing specificity
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+
+### Uniqueness and type traversal
+When requesting data using a type, ambiguity arises if there's more than one location of a type.
+
+If the requested type is ambiguous within the data (ie., there are multiple instances found when a single instance was requested), then Taxi returns `null`.
+
+To resolve this ambiguity, you have three options:
+
+1. **Request all instances** using array syntax
+2. **Use structural navigation** with property names
+3. **Use structural navigation** with type access syntax
+
+For example:
+
+
+<PlaygroundSnippet
+  title =  'Multiple values return null' // Add a title here
+  scenario={{
+    "schema": "model FlightBooking {\n    passengers: Passenger[]\n}\nmodel Passenger {\n    name : PersonName inherits String\n}",
+    "query": "given {\n    FlightBooking = {\n        passengers: [\n            { name: 'Jim'},\n            { name: 'Jill'}\n        ]\n    }\n}\nfind { \n    // This returns null, as PersonName is not unique\n    passengerName: PersonName\n}",
+    "parameters": {},
+    "stubs": [],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    In this query, `PersonName` is not unique, so returns null
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+
+Instead, you can either select all instances (eg: in the preceding example, by requesting `PersonName[]` instead of `PersonName`), or add selectors to make the
+selected instance unambiguous:
+
+
+<PlaygroundSnippet
+  title = 'Resolving type ambiguity' // Add a title here
+  scenario={{
+    "schema": "model FlightBooking {\n    passengers: Passenger[]\n}\nmodel Passenger {\n    name : PersonName inherits String\n}",
+    "query": "given {\n    FlightBooking = {\n        passengers: [\n            { name: 'Jim'},\n            { name: 'Jill'}\n        ]\n    }\n}\nfind { \n    // Returns all PersonName instances as an array\n    allPassengerNames: PersonName[]\n    // Navigate to specific passenger by index, then access property\n    firstPassengerName: Passenger[].getAtIndex(0).name\n    // Navigate to specific passenger, then access by type\n    secondPassengerName: Passenger[].getAtIndex(1)::PersonName\n}",
+    "parameters": {},
+    "stubs": [],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    Either select the array, or use qualifiers to make the selected instance unambiguous
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+
+### Using property names
+
+You can reference data using property names, by using the dot-selector `.`. 
+
+eg:
+```taxi
+model Customer {
+   profile: Profile
+}
+
+model Profile {
+   email: EmailAddress
+}
+
+// Property access - requires exact structure
+customer.profile.email
+```
+
+### Mixing approaches
+
+Combine traversal with property access:
+
+```taxi
+// Type traversal then property
+Customer::Address.streetName
+
+// Property access then traversal
+customer.addresses::PostCode
+```
+
 
 ## Constraints and filtering
 
