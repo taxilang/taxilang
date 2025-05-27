@@ -54,7 +54,7 @@ const PlaygroundSnippet: React.FC<StubQueryDisplayProps> = ({scenario, displayQu
 
   // Use extracted scenario if available, otherwise fall back to prop
   const actualScenario = extractedScenario?.props.children || scenario || { schema: '', query: '' };
-  
+
   const [query, setQuery] = useState<string>(actualScenario.query || '');
   const [schema, setSchema] = useState<string>(actualScenario.schema || '');
   const [queryResult, setQueryResult] = useState<string>(null);
@@ -139,7 +139,7 @@ ${errDetails}`);
     <div className="bg-slate-800/60 rounded-lg p-4 text-slate-300 not-prose">
       {/* Header with title and controls */}
       <div className="flex justify-between items-center mb-4">
-        <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
+        <h3 className="text-md text-slate-200">{title}</h3>
         <div className="flex items-center gap-3">
           <button
             className='text-sky-400 hover:text-sky-300 text-xs'
@@ -181,7 +181,7 @@ ${errDetails}`);
               extensions={[taxi()]}
               basicSetup={{
                 lineNumbers: false,
-                highlightActiveLine: true,
+                highlightActiveLine: false,
                 highlightSelectionMatches: true,
                 autocompletion: true,
               }}
@@ -198,12 +198,12 @@ ${errDetails}`);
             value={query}
             onChange={handleQueryChange}
             theme={codeMirrorTheme}
-            height={editorHeight}
+            height="auto"
             placeholder="Enter query here"
             extensions={[taxi()]}
             basicSetup={{
               lineNumbers: false,
-              highlightActiveLine: true,
+              highlightActiveLine: false,
               highlightSelectionMatches: true,
               autocompletion: true,
             }}

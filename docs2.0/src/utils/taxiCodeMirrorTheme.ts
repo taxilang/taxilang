@@ -61,6 +61,9 @@ export const taxiDarkTheme = (): Extension => {
     },
     '.cm-content': {
       color: '#e2e8f0', // Default text color
+    },
+    '.cm-cursor, .cm-dropCursor': {
+      borderLeftColor: '#ffffff !important', // White cursor
     }
   });
   

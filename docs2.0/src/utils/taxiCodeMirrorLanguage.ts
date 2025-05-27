@@ -22,7 +22,7 @@ export function createTaxiLanguage() {
       }
 
       // Keywords
-      if (stream.match(/\b(type|inherits|model|service|operation|query|given|as|alias|find|stream|by|table|namespace|import|from)\b/)) {
+      if (stream.match(/\b(type|inherits|model|service|operation|query|given|as|alias|find|stream|by|table|namespace|import|from|declare|extension)\b/)) {
         return "keyword";
       }
 

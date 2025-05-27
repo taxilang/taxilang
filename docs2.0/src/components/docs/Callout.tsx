@@ -1,3 +1,4 @@
+import React from 'react'
 import clsx from 'clsx'
 import {ExclamationTriangleIcon, LightBulbIcon} from "@heroicons/react/24/outline";
 import {Prose} from "@/components/docs/Prose";
@@ -26,7 +27,7 @@ const icons = {
 type CalloutProps = {
   type: 'info' | 'note' | 'warning',
   title: string,
-  children?: string,
+  children?: React.ReactNode,
   content?: string
 }
 export function Callout({type , title, children, content}:CalloutProps) {
@@ -43,7 +44,7 @@ export function Callout({type , title, children, content}:CalloutProps) {
   // Use content prop if provided, otherwise use children
   // Content prop preserves line breaks for complex markdown (lists, etc.)
   // Children is processed for simple inline markdown
-  const markdownContent = content || (children ? children
+  const markdownContent = content || (children && typeof children === 'string' ? children
     .trim()
     .split('\n')
     .map(line => line.trim())
