@@ -171,6 +171,28 @@ model Profile {
 customer.profile.email
 ```
 
+
+<PlaygroundSnippet
+  title = 'Accessing properties by name' // Add a title here
+  scenario={{
+    "schema": "model Customer {\n    address : Address\n}\nmodel Address {\n    houseNumber: HouseNumber inherits String\n    line1: AddressLine1 inherits String\n    postcode: PostCode inherits String\n}",
+    "query": "given { \n    // Note that the customer variable is named here.\n    customer: Customer = {\n    address: {\n        houseNumber: '5a',\n        line1: 'Semantic Ave',\n        postcode: 'SW2 4NN'\n    }\n}}\nfind { \n    // Accessing a property by chaining property access\n    addressLine1: String = customer.address.line1\n    \n    // mixing property name access with type references is also possible\n    postcode: customer.address::PostCode\n}",
+    "parameters": {},
+    "stubs": [],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    Access properties by name using standard 'dot' syntax
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 ### Mixing approaches
 
 Combine traversal with property access:
