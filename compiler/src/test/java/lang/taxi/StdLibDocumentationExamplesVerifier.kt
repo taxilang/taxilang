@@ -7,6 +7,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
+import lang.taxi.docs.StubQueryMessage
 import lang.taxi.functions.stdlib.DocsSnippet
 import lang.taxi.functions.stdlib.FunctionApi
 import lang.taxi.functions.stdlib.HasRunnableExamples
@@ -17,9 +18,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.skyscreamer.jsonassert.JSONAssert
 import org.skyscreamer.jsonassert.JSONCompareMode
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Duration.Companion.seconds
 
 class StdLibDocumentationExamplesVerifierSpec : DescribeSpec({
@@ -27,7 +32,9 @@ class StdLibDocumentationExamplesVerifierSpec : DescribeSpec({
       .callTimeout(10L, TimeUnit.SECONDS)
       .build()
    val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-   val queryEndpoint = "https://playground.taxilang.org/api/query"
+   val playgroundHost = "https://playground.taxilang.org"
+//   val playgroundHost = "http://localhost:9500"
+   val queryEndpoint = "$playgroundHost/api/query"
 
    describe("StdLib functions with runnable examples") {
       val runnableExamples: List<Pair<String, List<DocsSnippet>>> = StdLib.functions
@@ -73,9 +80,11 @@ class StdLibDocumentationExamplesVerifierSpec : DescribeSpec({
                      try {
                         val errorResponse = jacksonObjectMapper().readValue<Map<String,Any>>(responseBody)
                         val compilerError = errorResponse["message"]
-                        fail("The query failed to execute: $compilerError")
+                        val playgroundUrl = getPlaygroundUrl(example.query, playgroundHost)
+                        fail("The query failed to execute: $compilerError\nPlaygroundUrl: $playgroundUrl")
                      } catch (e: Exception) {
-                        fail("The query failed to execute - ${response.message}")
+                        val playgroundUrl = getPlaygroundUrl(example.query, playgroundHost)
+                        fail("The query failed to execute - ${response.message}\nPlaygroundUrl: $playgroundUrl")
                      }
 
                   }
@@ -88,13 +97,36 @@ class StdLibDocumentationExamplesVerifierSpec : DescribeSpec({
                val responseBody = response.body?.string() ?: ""
 
                // Use JSONAssert to compare the JSON responses
-               JSONAssert.assertEquals(
-                  example.query.expectedJson,
-                  responseBody,
-                  JSONCompareMode.LENIENT
-               )
+               try {
+                  JSONAssert.assertEquals(
+                     example.query.expectedJson,
+                     responseBody,
+                     JSONCompareMode.LENIENT
+                  )
+               } catch (e: Throwable) {
+                  val playgroundUrl = getPlaygroundUrl(example.query, playgroundHost)
+                  fail("${e.message}\nPlayground url: $playgroundUrl")
+               }
+
             }
          }
       }
    }
 })
+
+@OptIn(ExperimentalEncodingApi::class)
+fun getPlaygroundUrl(queryMessage: StubQueryMessage, playgroundHost: String): String {
+   val json = jacksonObjectMapper().writeValueAsString(queryMessage)
+
+   // Compress the JSON with GZIP
+   val gzipOutput = ByteArrayOutputStream()
+   GZIPOutputStream(gzipOutput).use {
+      it.write(json.toByteArray())
+   }
+   val compressed = gzipOutput.toByteArray()
+
+   // Base64 encode:
+   val base64Encoded = Base64.encode(compressed)
+
+   return "$playgroundHost/?enableDevTools=true#pako:$base64Encoded"
+}
