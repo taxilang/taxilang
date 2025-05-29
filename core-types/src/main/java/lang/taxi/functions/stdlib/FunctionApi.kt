@@ -11,7 +11,7 @@ interface FunctionApi {
 /**
  * Docs interface.
  * Allows us to embed runnable examples in a functions docs.
- * The examples become executable both inline, and wiht a link to Taxi playground.
+ * The examples become executable both inline, and with a link to Taxi playground.
  *
  * Not required for all functions - only those that are complex, or where a user could benefit from
  * seeing a runnable example.
@@ -20,6 +20,13 @@ interface HasRunnableExamples {
    val examples: List<DocsSnippet>
 }
 data class DocsSnippet(
+   /**
+    * A short title, suitable for the specific example being shown
+    */
+   val snippetTitle: String? = null,
+   /**
+    * A short 1-2 sentence description of what the example shows, using markdown
+    */
    val markdown: String,
    val query: StubQueryMessage
 )

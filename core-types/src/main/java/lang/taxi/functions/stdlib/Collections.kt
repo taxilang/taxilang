@@ -127,6 +127,7 @@ object AnyOf : FunctionApi, HasRunnableExamples {
       )
    )
 }
+
 object None : FunctionApi {
    override val taxi: String =
       """[[ Returns true if none of the items in the collection satisfy the predicate ]]
@@ -218,34 +219,38 @@ object Contains : FunctionApi, HasRunnableExamples {
    override val name: QualifiedName = stdLibName("contains")
 
    override val examples: List<DocsSnippet> = listOf(
+
       DocsSnippet(
-         markdown = """This example demonstrates how to use `contains()` to check if a user has a specific role.""",
+         markdown = """undefined""",
          query = StubQueryMessage(
-            schema = """
-               model User {
-                  username: String
-                  roles: String[]
-               }
-            """.trimIndent(),
+            schema = """type Role inherits String
+model User {
+   username: Username inherits String
+   roles: Role[]
+}
+          """.trimIndent(),
             query = """
-               given {
-                  user: User = {
-                     username: 'AdminUser',
-                     roles: ['USER', 'EDITOR', 'ADMIN']
-                  }
-               }
-               find {
-                  username: user.username
-                  isAdmin: user.roles.contains("ADMIN")
-                  isGuest: user.roles.contains("GUEST")
-               }
-            """.trimIndent(),
+          given {
+   user: User = {
+      username: 'AdminUser',
+      roles: ['USER', 'EDITOR', 'ADMIN']
+   }
+}
+find {
+   username: user.username
+   // Using type selector
+   isAdmin: Boolean = Role[].contains("ADMIN")
+   // Using field access
+   isGuest: Boolean = user.roles.contains("GUEST")
+}
+          """.trimIndent(),
             expectedJson = """{
                "username": "AdminUser",
                "isAdmin": true,
                "isGuest": false
             }"""
          )
+
       )
    )
 }
@@ -272,15 +277,15 @@ object ExactlyOne : FunctionApi, HasRunnableExamples {
          markdown = """This example demonstrates how to use `exactlyOne()` to retrieve the single active session for a user.""",
          query = StubQueryMessage(
             schema = """
-               model Session {
-                  id: String
-                  isActive: Boolean
-               }
+model Session {
+   id: SessionId inherits String
+   isActive: IsActive inherits Boolean
+}
 
-               model User {
-                  username: String
-                  sessions: Session[]
-               }
+model User {
+   username: Username inherits String
+   sessions: Session[]
+}
             """.trimIndent(),
             query = """
                given {
@@ -294,7 +299,7 @@ object ExactlyOne : FunctionApi, HasRunnableExamples {
                }
                find {
                   username: user.username
-                  activeSessionId: user.sessions.filter((session) -> session.isActive).exactlyOne().id
+                  activeSessionId: SessionId = user.sessions.filter((Session) -> IsActive).exactlyOne().id
                }
             """.trimIndent(),
             expectedJson = """{
@@ -324,34 +329,34 @@ object Single : FunctionApi, HasRunnableExamples {
    override val name: QualifiedName = stdLibName("single")
 
    override val examples: List<DocsSnippet> = listOf(
-      DocsSnippet(
-         markdown = """This example demonstrates how to use `single()` to find a specific product in an inventory.""",
-         query = StubQueryMessage(
-            schema = """
-               model Product {
-                  name: String
-                  sku: String
-                  price: Decimal
-               }
 
-               model Inventory {
-                  products: Product[]
-               }
-            """.trimIndent(),
+      DocsSnippet(
+         markdown = """undefined""",
+         query = StubQueryMessage(
+            schema = """model Product {
+   name: ProductName inherits String
+   sku: SKU inherits String
+   price: Price inherits Decimal
+}
+
+model Inventory {
+   products: Product[]
+}
+          """.trimIndent(),
             query = """
-               given {
-                  inventory: Inventory = {
-                     products: [
-                        { name: 'Laptop', sku: 'LT-001', price: 1200.00 },
-                        { name: 'Smartphone', sku: 'SP-002', price: 999.99 },
-                        { name: 'Tablet', sku: 'TB-003', price: 499.50 }
-                     ]
-                  }
-               }
-               find {
-                  smartphoneDetails: inventory.products.single((product) -> product.sku == 'SP-002')
-               }
-            """.trimIndent(),
+          given {
+   inventory: Inventory = {
+      products: [
+         { name: 'Laptop', sku: 'LT-001', price: 1200.00 },
+         { name: 'Smartphone', sku: 'SP-002', price: 999.99 },
+         { name: 'Tablet', sku: 'TB-003', price: 499.50 }
+      ]
+   }
+}
+find {
+   smartphoneDetails: Product = inventory.products.single((product: Product) -> product.sku == 'SP-002')
+}
+          """.trimIndent(),
             expectedJson = """{
                "smartphoneDetails": {
                   "name": "Smartphone",
@@ -360,6 +365,7 @@ object Single : FunctionApi, HasRunnableExamples {
                }
             }"""
          )
+
       )
    )
 }
@@ -383,49 +389,48 @@ object SingleBy : FunctionApi, HasRunnableExamples {
    override val name: QualifiedName = stdLibName("singleBy")
 
    override val examples: List<DocsSnippet> = listOf(
-      DocsSnippet(
-         markdown = """This example demonstrates how to use `singleBy()` to efficiently find items in a collection by a specific property.""",
-         query = StubQueryMessage(
-            schema = """
-               model Product {
-                  name: String
-                  sku: String
-                  price: Decimal
-               }
 
-               model Inventory {
-                  products: Product[]
-               }
-            """.trimIndent(),
+      DocsSnippet(
+         markdown = """undefined""",
+         query = StubQueryMessage(
+            schema = """model Product {
+   name: Name inherits String
+   sku: SKU inherits String
+}
+
+model Inventory {
+   products: Product[]
+}
+          """.trimIndent(),
             query = """
-               given {
-                  inventory: Inventory = {
-                     products: [
-                        { name: 'Laptop', sku: 'LT-001', price: 1200.00 },
-                        { name: 'Smartphone', sku: 'SP-002', price: 999.99 },
-                        { name: 'Tablet', sku: 'TB-003', price: 499.50 }
-                     ]
-                  }
-               }
-               find {
-                  // Find products by SKU code
-                  laptop: inventory.products.singleBy((product) -> product.sku, 'LT-001')
-                  tablet: inventory.products.singleBy((product) -> product.sku, 'TB-003')
-               }
-            """.trimIndent(),
+          given {
+   inventory: Inventory = {
+      products: [
+         { name: 'Laptop', sku: 'LT-001'},
+         { name: 'Smartphone', sku: 'SP-002'},
+         { name: 'Tablet', sku: 'TB-003' }
+      ]
+   }
+}
+find {
+   // Find products by SKU code
+   laptop: inventory.products.singleBy((product:Product) -> product.sku, 'LT-001' as SKU)
+   // Alternative syntax, using types for selection
+   tablet: inventory.products.singleBy((Product) -> SKU, 'TB-003' as SKU)
+}
+          """.trimIndent(),
             expectedJson = """{
-               "laptop": {
-                  "name": "Laptop",
-                  "sku": "LT-001",
-                  "price": 1200.00
-               },
-               "tablet": {
-                  "name": "Tablet",
-                  "sku": "TB-003",
-                  "price": 499.50
-               }
-            }"""
+   "laptop": {
+      "name": "Laptop",
+      "sku": "LT-001"
+   },
+   "tablet": {
+      "name": "Tablet",
+      "sku": "TB-003"
+   }
+}"""
          )
+
       )
    )
 }
@@ -476,7 +481,7 @@ object First : FunctionApi, HasRunnableExamples {
                }
                find {
                   accountNumber: account.accountNumber
-                  mostRecentTransaction: account.transactions.first()
+                  mostRecentTransaction: Transaction = account.transactions.first()
                }
             """.trimIndent(),
             expectedJson = """{
@@ -526,29 +531,37 @@ object Last : FunctionApi, HasRunnableExamples {
                }
             """.trimIndent(),
             query = """
-               given {
-                  account: Account = {
-                     accountNumber: 'ACC-12345',
-                     transactions: [
-                        { date: '2023-05-01', amount: 150.00, description: 'Grocery Store' },
-                        { date: '2023-04-28', amount: 45.99, description: 'Online Shop' },
-                        { date: '2023-04-25', amount: 20.00, description: 'Transfer' }
-                     ]
-                  }
-               }
-               find {
-                  accountNumber: account.accountNumber
-                  oldestTransaction: account.transactions.last()
-               }
+given {
+   account: Account = {
+      accountNumber: 'ACC-12345',
+      transactions: [
+         { date: '2023-05-01', amount: 150.00, description: 'Grocery Store' },
+         { date: '2023-04-28', amount: 45.99, description: 'Online Shop' },
+         { date: '2023-04-25', amount: 20.00, description: 'Transfer' }
+      ]
+   }
+}
+find {
+   accountNumber: account.accountNumber
+   // Using .last() against the type
+   oldestTransaction: Transaction =  Transaction[].last()
+   // or, alternatively, using against the property name
+   alsoOldestTransaction: Transaction = account.transactions.last()
+}
             """.trimIndent(),
             expectedJson = """{
-               "accountNumber": "ACC-12345",
-               "oldestTransaction": {
-                  "date": "2023-04-25",
-                  "amount": 20.00,
-                  "description": "Transfer"
-               }
-            }"""
+   "accountNumber": "ACC-12345",
+   "oldestTransaction": {
+      "date": "2023-04-25",
+      "amount": 20,
+      "description": "Transfer"
+   },
+   "alsoOldestTransaction": {
+      "date": "2023-04-25",
+      "amount": 20,
+      "description": "Transfer"
+   }
+}"""
          )
       )
    )
@@ -600,8 +613,10 @@ object GetAtIndex : FunctionApi, HasRunnableExamples {
                }
                find {
                   playlistName: playlist.name
-                  firstSong: playlist.songs.getAtIndex(0)
-                  secondSong: playlist.songs.getAtIndex(1)
+                  // Using property
+                  firstSong: Song = playlist.songs.getAtIndex(0)
+                  // using a type
+                  secondSong: Song = Song[].getAtIndex(1)
                }
             """.trimIndent(),
             expectedJson = """{
@@ -661,9 +676,9 @@ object Filter : FunctionApi, HasRunnableExamples {
                }
                find {
                   // Names of seniors (over 70)
-                  seniorFriends: friends.filter((friend) -> friend.age > 70) as Name[]
+                  seniorFriends: Friend[] = friends.filter((friend:Friend) -> friend.age > 70) as Name[]
                   // Names of young adults (under 30)
-                  youngFriends: friends.filter((friend) -> friend.age < 30) as Name[]
+                  youngFriends: Friend[] = friends.filter((friend:Friend) -> friend.age < 30) as Name[]
                }
             """.trimIndent(),
             expectedJson = """{
@@ -680,7 +695,7 @@ object Filter : FunctionApi, HasRunnableExamples {
    )
 }
 
-object FilterEach : FunctionApi, HasRunnableExamples {
+object FilterEach : FunctionApi {
    override val taxi: String = """
       [[
       Evaluates the predicate against the provided item, returning the item if the predicate returns true, or null otherwise.
@@ -696,46 +711,6 @@ object FilterEach : FunctionApi, HasRunnableExamples {
       ]]
       declare extension function <T> filterEach(item: T, callback: (T) -> Boolean):T?""".trimIndent()
    override val name: QualifiedName = stdLibName("filterEach")
-
-   override val examples: List<DocsSnippet> = listOf(
-      DocsSnippet(
-         markdown = """This example demonstrates how to use `filterEach()` to process items in a stream-like manner, keeping only those that meet certain criteria.""",
-         query = StubQueryMessage(
-            schema = """
-               model Item {
-                  id: String
-                  status: String
-                  value: Int
-               }
-            """.trimIndent(),
-            query = """
-               given {
-                  items: Item[] = [
-                     { id: 'item-1', status: 'READY', value: 100 },
-                     { id: 'item-2', status: 'PENDING', value: 200 },
-                     { id: 'item-3', status: 'READY', value: 300 },
-                     { id: 'item-4', status: 'FAILED', value: 400 }
-                  ]
-               }
-               find {
-                  // Only keep READY items with a value over 200
-                  highValueReadyItems: items.map((item) ->
-                     filterEach(item, (i) -> i.status == 'READY' && i.value > 200)
-                  )
-               }
-            """.trimIndent(),
-            expectedJson = """{
-               "highValueReadyItems": [
-                  {
-                     "id": "item-3",
-                     "status": "READY",
-                     "value": 300
-                  }
-               ]
-            }"""
-         )
-      )
-   )
 }
 
 object Intersection : FunctionApi, HasRunnableExamples {
@@ -770,7 +745,7 @@ object Intersection : FunctionApi, HasRunnableExamples {
                   productA: Product = {
                      name: 'Smartphone',
                      tags: ['electronics', 'mobile', 'camera', 'touchscreen']
-                  }
+                  },
                   productB: Product = {
                      name: 'Digital Camera',
                      tags: ['electronics', 'camera', 'photography', 'zoom']
@@ -831,11 +806,11 @@ object ListOf : FunctionApi, HasRunnableExamples {
                   ]
                }
                find {
-                  validOrders: orders.filter((order) ->
+                  validOrders: Order[] = orders.filter((order:Order) ->
                      listOf('PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED').contains(order.status)
                   )
-                  invalidOrders: orders.filter((order) ->
-                     !listOf('PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED').contains(order.status)
+                  invalidOrders: Order[] =  orders.filter((order:Order) ->
+                     listOf('PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED').contains(order.status) == false
                   )
                }
             """.trimIndent(),
