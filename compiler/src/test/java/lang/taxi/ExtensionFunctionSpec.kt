@@ -202,8 +202,8 @@ given {
 }
 find {
    username: user.username
-   isAdmin: user.roles.contains("ADMIN")
-   isGuest: user.roles.contains("GUEST")
+   isAdmin: Boolean = user.roles.contains("ADMIN")
+   isGuest: Boolean = user.roles.contains("GUEST")
 }
 """.trimIndent())
       }
