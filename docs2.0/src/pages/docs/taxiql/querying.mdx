@@ -7,33 +7,138 @@ import { Callout } from '@/components/docs/Callout';
 
 ## Introduction
 
-TaxiQL is Taxi's query language for fetching and transforming data across your systems. Rather than writing integration code against specific APIs or databases, TaxiQL lets you declare what data you want using semantic types.
+TaxiQL is Taxi's query language for fetching and transforming data across your systems.
+Rather than writing integration code against specific APIs or databases, TaxiQL lets you declare what data you want using semantic types.
 
 When you write a TaxiQL query, you're describing the meaning of the data you need, not where to find it.
-Query engines like [Orbital](https://orbitalhq.com) use these semantic types to automatically discover and orchestrate the necessary 
-service calls.
+Query engines like [Orbital](https://orbitalhq.com) use these semantic types to automatically
+discover and orchestrate the necessary service calls - whether that's a simple database query, or a complex flow across REST APIs,
+message queues, and serverless functions.
 
-<Callout type="note" title="Semantic queries">
-  TaxiQL focuses on what data means rather than where it's stored. 
-  
-  This allows your queries to remain stable even as your architecture evolves.
-</Callout>
+This semantic approach means your queries remain stable even as your architecture evolves.
+As services change their APIs or data moves between systems, TaxiQL adapts automatically,
+eliminating the traditional maintenance burden of integration code.
+
 
 ## Basic syntax
+The basic syntax of a TaxiQL query looks like this:
 
 ```taxi
-// Find all people
+// Find all the people
 find { Person[] }
 
-// Find a single person
-find { Person }
+// Find a person named Jim
+find { Person( FirstName == 'Jim' ) }
 
-// Find people with constraints
+// Find all the people named Jim
 find { Person[]( FirstName == 'Jim' ) }
 
-// Stream real-time data
+// Find a stream of person events from somewhere
 stream { PersonEvents }
 ```
+
+Here's some interactive examples:
+
+<PlaygroundSnippet
+  title = 'Fetch a list of data from a service' // Add a title here
+  scenario={{
+    "schema": "closed model Person {\n    firstName : FirstName inherits String\n    lastName : LastName inherits String\n    age : Age inherits Int\n}\n\nservice PersonApi {\n    operation listPeople():Person[]\n    operation findPerson( FirstName ):Person(...)\n}\n",
+    "query": "// Find all the people\nfind { Person[] }",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "listPeople",
+        "response": "[\n { \"firstName\" : \"Jim\", \"lastName\" : \"Jackson\" , \"age\" : 38 },\n { \"firstName\" : \"Alice\", \"lastName\" : \"Jackson\", \"age\" : 34 },\n  { \"firstName\" : \"Annie\", \"lastName\" : \"Jackson\", \"age\" : 12 }\n]"
+      }
+    ],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    Fetches a list of `Person[]` instances.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+<PlaygroundSnippet
+  title = 'Server-side filtering' // Add a title here
+  scenario={{
+    "schema": "closed model Person {\n    firstName : FirstName inherits String\n    lastName : LastName inherits String\n    age : Age inherits Int\n}\n\nservice PersonApi {\n    operation listPeople():Person[]\n    operation findPerson( FirstName ):Person(...)\n}\n",
+    "query": "// Call an operation that specifically returns a person\n// looked up by their first name\n// This query matches the operation defined as:\n// operation findPerson( FirstName ):Person(...)\nfind { Person(FirstName == 'Jim') }",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "listPeople",
+        "response": "[\n { \"firstName\" : \"Jim\", \"lastName\" : \"Jackson\" , \"age\" : 38 },\n { \"firstName\" : \"Alice\", \"lastName\" : \"Jackson\", \"age\" : 34 },\n  { \"firstName\" : \"Annie\", \"lastName\" : \"Jackson\", \"age\" : 12 }]"
+      },
+      {
+        "operationName": "findPerson",
+        "response": "",
+        "conditionalResponses": [
+          {
+            "inputs": [
+              {
+                "name": "p0",
+                "value": "Jim"
+              }
+            ],
+            "response": {
+              "body": "{ \"firstName\" : \"Jim\", \"lastName\" : \"Jackson\" , \"age\" : 38 }"
+            }
+          }
+        ]
+      }
+    ],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    Adding contraints to the data being fetched controls the APIs that are called, only calling operations that satisfy the constraints
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+Learn more about [server-side filtering and constraints](#server-side-constraints)
+
+---
+
+<PlaygroundSnippet
+  title = 'Client side filtering' // Add a title here
+  scenario={{
+    "schema": "closed model Person {\n    firstName : FirstName inherits String\n    lastName : LastName inherits String\n    age : Age inherits Int\n}\n\nservice PersonApi {\n    operation listPeople():Person[]\n    operation findPerson( FirstName ):Person(...)\n}\n",
+    "query": "// Fetch all the people from the server, then \n// filter those to people younger than 20\nfind { Person[].filter( (Age) -> Age < 20) }",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "listPeople",
+        "response": "[\n { \"firstName\" : \"Jim\", \"lastName\" : \"Jackson\" , \"age\" : 38 },\n { \"firstName\" : \"Alice\", \"lastName\" : \"Jackson\", \"age\" : 34 },\n  { \"firstName\" : \"Annie\", \"lastName\" : \"Jackson\", \"age\" : 12 }\n]"
+      }
+    ],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+Fetches data by calling an operation, then filters the result
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+Learn more about [client-side filtering](#client-side-constraints) and [expressions](/docs/taxiql/expressions-traversal)
 
 ## Navigating data structures
 
@@ -55,18 +160,29 @@ When consumers request data by its type, values are returned regardless of field
 
 ### Using types to traverse data
 
-Use the `::` operator to find types within a structure:
+Use the `::` operator to perform deep traversal through data structures:
 
 ```taxi
-// Find AddressLine1 anywhere in Customer
+// Find AddressLine1 at any depth within Customer
 Customer::AddressLine1
 
-// Chain traversals
+// Chain deep traversals
+// Find Address anywhere beneath Customer, and then PostCode anywhere beneath Address
 Customer::Address::PostCode
-
-// Complex traversal
-PrimaryApplicant::ActiveAddress::AddressLine1
 ```
+
+The :: operator performs deep traversal, searching recursively through all nested levels of the data structure, not just immediate fields.
+
+eg:
+
+```taxi
+// Finds an instance of AddressLine1 anywhere in a Customer model 
+Customer::AddressLine1
+```
+
+<Callout type="note" title="Ambiguous results return null">
+  When writing an expression like `Customer::AddressLine1`, the result must select exactly one field, otherwise the statement is ambiguous, and the query engine returns `null`. See [Uniqueness](#uniqueness-and-type-traversal) for more information.
+</Callout>
 
 
 <PlaygroundSnippet
@@ -291,8 +407,8 @@ given { status : OrderStatus = 'PENDING' }
 find { Order[](OrderStatus == status) }  // Only returns pending orders
 ```
 
-<Callout type="warning" title="Common mistake">
-  Don't assume that providing data in `given` will restrict which operations are called. Use constraints in your `find` statement for that.
+<Callout type="warning" title="Given doesn't constrain data">
+  Providing data in `given` makes data available that can be used with API calls -- but it doesn't limit which operations can be called. To filter results or specify exact data requirements, use constraints in your `find` statement.
 </Callout>
 
 ## Basic projections

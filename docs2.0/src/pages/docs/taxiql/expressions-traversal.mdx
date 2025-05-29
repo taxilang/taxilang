@@ -1,27 +1,60 @@
 ---
-title: Expressions and type traversal
-description: Navigate data structures and create computed fields using expressions and type traversal
+title: Expressions
+description: Use expressions to compute data
 ---
 
 import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
 
 
-## Expressions in projections
+Expressions allow defining business logic, computing and transforming data - either directly within a query,
+or on an expression type, which allows encpaulating business logic into reusiable types.
 
-Create computed fields using expressions:
 
-```taxi
-find { Flight[] } as {
+## Expressions in queries
+
+Expressions can be defined inline in a query body, or a `given` clause:
+
+<PlaygroundSnippet
+  title="Computing values with expressions"
+  scenario={{
+    "schema": `model Flight {
+   flightNumber : FlightNumber inherits String
+   totalSeats : TotalSeats inherits Int
+   soldSeats : SoldSeats inherits Int
+}
+    
+    service FlightService {
+       operation getFlights():Flight[]
+    }`,
+    "query": `find { Flight[] } as {
+   flightNumber : FlightNumber
    totalSeats : TotalSeats
    soldSeats : SoldSeats
-   // Expression using field references
+   // Compute remaining seats
    remainingSeats : Int = this.totalSeats - this.soldSeats
-   // Expression using type references
-   utilizationRate : Decimal = SoldSeats / TotalSeats
-}[]
-```
+   // Calculate utilization percentage
+   utilization : Decimal = (SoldSeats / TotalSeats) * 100
+}[]`,
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "getFlights",
+        "response": `[
+   { "flightNumber": "AA123", "totalSeats": 180, "soldSeats": 165 },
+   { "flightNumber": "UA456", "totalSeats": 200, "soldSeats": 120 },
+   { "flightNumber": "DL789", "totalSeats": 150, "soldSeats": 150 }
+]`
+      }
+    ]
+  }}>
+  <PlaygroundSnippet.Description>
+    Expressions calculate values on-the-fly during query execution, eliminating the need for pre-computed fields
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
-### Expression types
+
+## Expression types
 
 Define reusable expressions as types:
 
@@ -42,9 +75,7 @@ find { Flight[] } as {
   Expression types can only reference other types, not field names. They provide reusable business logic.
 </Callout>
 
-## Lambda expressions
-
-### In types
+### Using expression types to filter collections
 
 Create types that filter or transform collections:
 
@@ -65,19 +96,6 @@ type InactiveAddresses inherits Address[] =
    (Address[]) -> Address[].filter((IsActive) -> IsActive != true)
 ```
 
-### Lambda syntax options
-
-```taxi
-// Type reference in lambda
-(Customer) -> Customer::IsActive == true
-
-// Field reference in lambda
-(customer) -> customer.isActive == true
-
-// Variable reference
-(c:Customer) -> c::EmailAddress != null
-```
-
 ### Collection operations
 
 ```taxi
@@ -96,7 +114,7 @@ type ContactNames =
 
 ## Combining traversal and expressions
 
-Use type traversal within expressions:
+Expression types can be traversed using standard type traversal
 
 ```taxi
 // Expression type using traversal
@@ -142,9 +160,7 @@ type PricingTier = when {
 }
 ```
 
-## Advanced patterns
-
-
+## Advanced examples
 
 ### Nested lambda expressions
 
@@ -179,16 +195,6 @@ find { Order[] } as {
 type GrossMargin = (Revenue - CostOfGoods) / Revenue
 type NetProfit = Revenue - TotalExpenses
 type ProfitMargin = NetProfit / Revenue * 100
-```
-
-### Data quality checks
-
-```taxi
-type HasCompleteAddress = 
-   AddressLine1 != null && 
-   City != null && 
-   PostCode != null
-
 ```
 
 ### Dynamic categorization

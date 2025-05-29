@@ -1,4 +1,5 @@
 import React, {useEffect, useState, ReactNode} from 'react';
+import { flushSync } from 'react-dom';
 import {PlayIcon} from "@heroicons/react/20/solid";
 import * as pako from 'pako';
 import axios from 'axios';
@@ -25,7 +26,7 @@ const PanelHeader: React.FC<{
     <span>{headerText}</span>
     <div className={'grow'}></div>
     {showCloseButton && onClose && (
-      <button onClick={onClose} className={'font-medium flex align-middle text-xs'}>
+      <button onClick={onClose} className={'font-medium flex align-middle text-sm'}>
         Close&nbsp;
         <XMarkIcon className={'w-[16px]'}></XMarkIcon>
       </button>
@@ -35,7 +36,7 @@ const PanelHeader: React.FC<{
 
 // Compound components
 const Description: React.FC<{ children: string }> = ({ children }) => (
-  <Prose className="mb-4 text-sm">
+  <Prose className="mb-4 text-[0.925rem]">
     <ReactMarkdown>{children}</ReactMarkdown>
   </Prose>
 );
@@ -136,19 +137,19 @@ ${errDetails}`);
   const editorHeight = "150px";
 
   return (
-    <div className="bg-slate-800/60 rounded-lg p-4 text-slate-300 not-prose">
+    <div className="playground-snippet-container bg-slate-800/60 rounded-lg p-4 text-slate-300 not-prose">
       {/* Header with title and controls */}
       <div className="flex justify-between items-center mb-4">
         <h3 className="text-md text-slate-200">{title}</h3>
         <div className="flex items-center gap-3">
           <button
-            className='text-sky-400 hover:text-sky-300 text-xs'
+            className='text-sky-400 hover:text-sky-300 text-sm'
             onClick={() => setShowSchema(!showSchema)}
           >
             {showSchema ? 'Hide Schema' : 'Show Schema'}
           </button>
           <button
-            className='flex items-center text-sky-400 hover:text-sky-300 text-xs'
+            className='flex items-center text-sky-400 hover:text-sky-300 text-sm'
             onClick={submitQuery}
             disabled={isLoading}
           >
@@ -161,34 +162,34 @@ ${errDetails}`);
       {/* Description Section */}
       {(extractedDescription || description) && (
         extractedDescription ? extractedDescription : (
-          <Prose className="mb-4 text-sm">
+          <Prose className="mb-4 text-[0.925rem]">
             <div dangerouslySetInnerHTML={{ __html: description }} />
           </Prose>
         )
       )}
 
       {/* Schema Section */}
-      {showSchema && (
-        <>
-          <PanelHeader headerText="Schema" showCloseButton={false}/>
-          <div className="rounded-md overflow-hidden cm-wrapper mb-4">
-            <CodeMirror
-              value={schema}
-              onChange={handleSchemaChange}
-              theme={codeMirrorTheme}
-              height={editorHeight}
-              placeholder="Enter schema here"
-              extensions={[taxi()]}
-              basicSetup={{
-                lineNumbers: false,
-                highlightActiveLine: false,
-                highlightSelectionMatches: true,
-                autocompletion: true,
-              }}
-            />
-          </div>
-        </>
-      )}
+      <div className={`overflow-hidden transition-all duration-300 ease-in-out ${
+        showSchema ? 'max-h-96 opacity-100 mb-4' : 'max-h-0 opacity-0 mb-0'
+      }`}>
+        <PanelHeader headerText="Schema" showCloseButton={false}/>
+        <div className="rounded-md overflow-hidden cm-wrapper">
+          <CodeMirror
+            value={schema}
+            onChange={handleSchemaChange}
+            theme={codeMirrorTheme}
+            height={editorHeight}
+            placeholder="Enter schema here"
+            extensions={[taxi()]}
+            basicSetup={{
+              lineNumbers: false,
+              highlightActiveLine: false,
+              highlightSelectionMatches: true,
+              autocompletion: true,
+            }}
+          />
+        </div>
+      </div>
 
 
       {/* Query Section */}
@@ -228,16 +229,22 @@ ${errDetails}`);
       </div>
 
       {/* Results Section */}
-      {queryResult && (
-        <div className={'flex flex-col border-t border-t-slate-400 mt-4 pt-4'}>
+      <div className={`overflow-hidden transition-all duration-300 ease-in-out ${
+        queryResult ? 'max-h-96 opacity-100 mt-4' : 'max-h-0 opacity-0 mt-0'
+      }`}>
+        <div className={'flex flex-col border-t border-t-slate-400 pt-4'}>
           <PanelHeader
             headerText="Result"
             showCloseButton={true}
-            onClose={() => setQueryResult(null)}
+            onClose={() => {
+              flushSync(() => {
+                setQueryResult(null);
+              });
+            }}
           />
           <div className="rounded-md overflow-hidden cm-wrapper">
             <CodeMirror
-              value={queryResult}
+              value={queryResult || ''}
               theme={codeMirrorTheme}
               readOnly={true}
               height="auto"
@@ -252,19 +259,25 @@ ${errDetails}`);
             />
           </div>
         </div>
-      )}
+      </div>
 
       {/* Error Section */}
-      {error && (
-        <div className={'flex flex-col border-t border-t-slate-400 mt-4 pt-4'}>
+      <div className={`overflow-hidden transition-all duration-300 ease-in-out ${
+        error ? 'max-h-96 opacity-100 mt-4' : 'max-h-0 opacity-0 mt-0'
+      }`}>
+        <div className={'flex flex-col border-t border-t-slate-400 pt-4'}>
           <PanelHeader
             headerText="Query failed"
             showCloseButton={true}
-            onClose={() => setError(null)}
+            onClose={() => {
+              flushSync(() => {
+                setError(null);
+              });
+            }}
           />
           <div className="rounded-md overflow-hidden cm-wrapper">
             <CodeMirror
-              value={error}
+              value={error || ''}
               theme={codeMirrorTheme}
               readOnly={true}
               height="auto"
@@ -277,7 +290,7 @@ ${errDetails}`);
             />
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };

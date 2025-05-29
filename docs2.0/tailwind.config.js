@@ -250,6 +250,8 @@ module.exports = {
               // so adding !important
               borderColor: theme('colors.slate.200') + ' !important',
               opacity: '0.5 !important',
+              marginTop: '2rem',
+              marginBottom: '2rem',
             },
             pre: {
               boxShadow: 'inset 0 0 0 1px rgb(255 255 255 / 0.1)',

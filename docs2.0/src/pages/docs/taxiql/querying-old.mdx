@@ -182,7 +182,7 @@ service CustomerApi {
 ```
 
 <Callout type="warning" title="Common pitfall">
-  Don't assume that providing data in `given` will restrict which operations are called. If you need specific data, use constraints in your `find` statement.
+  Providing data in `given` helps with query execution but doesn't limit which operations can be called. To filter results or specify exact data requirements, use constraints in your `find` statement.
 </Callout>
 
 ## Projections
