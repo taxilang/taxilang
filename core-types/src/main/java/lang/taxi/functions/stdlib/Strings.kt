@@ -19,7 +19,14 @@ object Strings {
       Length,
       Find,
       Replace,
-      ContainsString
+      ContainsString,
+      ContainsPattern,
+      PadStart,
+      PadEnd,
+      ApplyFormat,
+      StartsWith,
+      EndsWith,
+      Matches
 //      Coalesce
    )
 }
@@ -70,30 +77,67 @@ object Lowercase : FunctionApi {
    override val name: QualifiedName = stdLibName("lowerCase")
 }
 
-object Length: FunctionApi {
-   override val taxi: String
-      get() = "declare extension function length(String):Int"
-   override val name: QualifiedName
-      get() = stdLibName("length")
+object PadStart : FunctionApi {
+   override val taxi: String = """
+      [[ Pads the string to the specified length at the start with the specified character or space.
+      padWith should be a single character - if multiple characters are passed, only the first is used
+      ]]
+      declare extension function padStart(input: String, length: Int, padWith: String):String""".trimIndent()
+   override val name: QualifiedName = stdLibName("padStart")
 }
 
-object Find: FunctionApi {
-   override val taxi: String
-      get() = """
+object PadEnd : FunctionApi {
+   override val taxi: String = """
+      [[ Pads the string to the specified length at the end with the specified character or space.
+       padWith should be a single character - if multiple characters are passed, only the first is used
+       ]]
+      declare extension function padEnd(input: String, length: Int, padWith: String):String""".trimIndent()
+   override val name: QualifiedName = stdLibName("padEnd")
+}
+
+object ApplyFormat : FunctionApi {
+   override val taxi: String = """
+      [[ Applies the provided format to the input string, and returns the result.
+
+       Formats follow the format defined by the [Java Formatter](https://docs.oracle.com/javase/8/docs/api/java/util/Formatter.html) conventions
+       ]]
+      declare extension function applyFormat(input: Any, format: String):String""".trimIndent().format()
+   override val name: QualifiedName = stdLibName("applyFormat")
+}
+
+object Length : FunctionApi {
+   override val taxi: String = "declare extension function length(String):Int"
+   override val name: QualifiedName = stdLibName("length")
+}
+
+object Find : FunctionApi {
+   override val taxi: String = """
          [[ Returns the index of `valueToSearchFor` within `source` ]]
          declare extension function indexOf(source:String, valueToSearchFor:String):Int""".trimIndent()
-   override val name: QualifiedName
-      get() = stdLibName("indexOf")
+   override val name: QualifiedName = stdLibName("indexOf")
 }
 
 object ContainsString : FunctionApi {
-   override val taxi: String
-      get() = """
+   override val taxi: String = """
          [[ Returns true if `valueToSearchFor` within `source` ]]
          declare extension function containsString(source:String, valueToSearchFor:String):Boolean""".trimIndent()
-   override val name: QualifiedName
-      get() = stdLibName("containsString")
+   override val name: QualifiedName = stdLibName("containsString")
 }
+
+object StartsWith : FunctionApi {
+   override val taxi: String = """
+      [[ Returns true if the source string begins with the provided prefix ]]
+      declare extension function startsWith(source: String, valueToSearchFor:String):Boolean""".trimIndent()
+   override val name: QualifiedName = stdLibName("startsWith")
+}
+
+object EndsWith : FunctionApi {
+   override val taxi: String = """
+      [[ Returns true if the source string ends with the provided prefix ]]
+      declare extension function endsWith(source: String, valueToSearchFor:String):Boolean""".trimIndent()
+   override val name: QualifiedName = stdLibName("endsWith")
+}
+
 
 object Replace : FunctionApi {
    override val taxi: String = """[[
@@ -105,6 +149,37 @@ object Replace : FunctionApi {
       ]]
       declare extension function replace(source: String, searchValue:String, replacement: String):String""".trimIndent()
    override val name: QualifiedName = stdLibName("replace")
-
 }
+
+object Matches : FunctionApi {
+   override val taxi: String = """
+      [[
+        Returns `true` if the **entire** source string matches the provided regular expression.
+        This uses full-string matching — the pattern must match the **entire string**, not just a part of it.
+
+        For example:
+          `"hello".matches("^h.*o${'$'}")` => `true`
+          `"hello".matches("^he")`    => `false` (partial matches are not considered valid)
+      ]]
+      declare extension function matches(source: String, regex: String): Boolean
+      """.trimIndent()
+   override val name: QualifiedName = stdLibName("matches")
+}
+
+object ContainsPattern : FunctionApi {
+   override val taxi: String = """
+      [[
+        Returns true if any part of the source string matches the provided regular expression.
+        This allows partial matches and does not require the entire string to conform.
+
+        For example:
+          `"hello".containsPattern("^he")`   => `true`
+          `"hello".containsPattern("ell")`   => `true`
+          `"hello".containsPattern("xyz")`   => `false`
+      ]]
+      declare extension function containsPattern(source: String, regex: String): Boolean
+      """.trimIndent()
+   override val name: QualifiedName = stdLibName("containsPattern")
+}
+
 
