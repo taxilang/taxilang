@@ -207,7 +207,21 @@ find {
 }
 """.trimIndent())
       }
-
+      it("???") {
+         val (schema, query) = """
+            model Person {
+               name : Name inherits String
+            }
+         """.compiledWithQuery("""
+            given {
+               some : Person[] = [{name: "Jim"}],
+               other: Person = { name : "Jack"}
+            }
+            find {
+               people : Person[] = some.concat([other])
+            }
+         """.trimIndent())
+      }
 
    }
 })
