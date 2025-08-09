@@ -122,6 +122,27 @@ class TypeResolver {
          }
       }
 
+      /**
+       * Finds the lowest common type (least upper bound) among a collection of types.
+       * This leverages the existing closestCommonType logic and type resolution rules.
+       * 
+       * @param types The collection of types to find the common type for
+       * @return The lowest common type, or PrimitiveType.ANY if no common type exists
+       */
+      fun findLowestCommonType(types: List<Type>): Type {
+         if (types.isEmpty()) return PrimitiveType.ANY
+         if (types.size == 1) return types.first()
+         
+         // Use the existing elvis operator logic to find common types
+         // by reducing the list using the coalesce operator rules
+         return types.reduce { acc, type ->
+            getCommonType(acc, FormulaOperator.Coalesce, type).fold(
+               ifLeft = { PrimitiveType.ANY },
+               ifRight = { it }
+            )
+         }
+      }
+
       private fun isGenericType(type: Type): Boolean = type.typeParameters().isNotEmpty()
 
       private fun closestCommonType(lhsType: Type, rhsType: Type, lowestCommonPrimitive: PrimitiveType): Type {
