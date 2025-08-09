@@ -7,14 +7,17 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import lang.taxi.expressions.LiteralArray
 import lang.taxi.expressions.LiteralExpression
 import lang.taxi.expressions.MemberAccessExpression
 import lang.taxi.expressions.OperatorExpression
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.query.convertToConstraint
 import lang.taxi.services.operations.constraints.ExpressionConstraint
+import lang.taxi.types.FormulaOperator
 import lang.taxi.types.MemberTypeReferenceExpression
 import lang.taxi.types.ObjectType
+import lang.taxi.types.PrimitiveType
 
 class ConstraintsSpec : DescribeSpec({
    describe("Constraints") {
@@ -218,6 +221,93 @@ find { Deal(DealId == id )} as(deal: Deal) -> {
          memberTypeExpression.constraints.single()
             .shouldBeInstanceOf<ExpressionConstraint>()
             .expression.shouldBeInstanceOf<OperatorExpression>()
+      }
+   }
+
+   describe("in and 'not in' operator") {
+      it("should compile simple in statement") {
+         val (schema,query) = """
+            model Customer {
+                id : CustomerId inherits String
+                name : CustomerName inherits String
+            }
+         """.compiledWithQuery("""
+            find {
+                specificCustomers : Customer[](CustomerId in ["c1", "c2"])
+            }
+         """.trimIndent())
+         val fieldConstraint = query.returnType.asA<ObjectType>()
+            .field("specificCustomers")
+            .constraints
+            .shouldHaveSize(1)
+            .single()
+         val operatorExpression = fieldConstraint.shouldBeInstanceOf<ExpressionConstraint>()
+            .expression.shouldBeInstanceOf<OperatorExpression>()
+         operatorExpression.operator.shouldBe(FormulaOperator.In)
+         operatorExpression.lhs.shouldBeInstanceOf<TypeExpression>()
+            .type.toQualifiedName().shortDisplayName.shouldBe("CustomerId")
+
+         val rhs = operatorExpression.rhs.shouldBeInstanceOf<LiteralArray>()
+         rhs.returnType.toQualifiedName().shortDisplayName.shouldBe("String[]")
+         rhs.members.shouldHaveSize(2)
+
+         operatorExpression.returnType.shouldBe(PrimitiveType.BOOLEAN)
+      }
+
+      it("should compile simple in statement") {
+         val (schema,query) = """
+            model Customer {
+                id : CustomerId inherits String
+                name : CustomerName inherits String
+            }
+         """.compiledWithQuery("""
+            find {
+                specificCustomers : Customer[](CustomerId not in ["c1", "c2"])
+            }
+         """.trimIndent())
+         val fieldConstraint = query.returnType.asA<ObjectType>()
+            .field("specificCustomers")
+            .constraints
+            .shouldHaveSize(1)
+            .single()
+         val operatorExpression = fieldConstraint.shouldBeInstanceOf<ExpressionConstraint>()
+            .expression.shouldBeInstanceOf<OperatorExpression>()
+         operatorExpression.operator.shouldBe(FormulaOperator.NotIn)
+         operatorExpression.lhs.shouldBeInstanceOf<TypeExpression>()
+            .type.toQualifiedName().shortDisplayName.shouldBe("CustomerId")
+
+         val rhs = operatorExpression.rhs.shouldBeInstanceOf<LiteralArray>()
+         rhs.returnType.toQualifiedName().shortDisplayName.shouldBe("String[]")
+         rhs.members.shouldHaveSize(2)
+
+         operatorExpression.returnType.shouldBe(PrimitiveType.BOOLEAN)
+      }
+
+      it("gives compilation error if rhs array type is not assignable") {
+         val error = """
+            model Customer {
+                id : CustomerId inherits String
+                name : CustomerName inherits String
+            }
+         """.compiledWithQueryProducingCompilationException("""
+            find {
+                specificCustomers : Customer[](CustomerId in [1 , 2]) // CustomerId is String, so Int[] is not valid here
+            }
+         """.trimIndent())
+         error.errors.shouldContainMessage("Operations with symbol 'in' is not supported on types String and Int[]")
+      }
+      it("gives compilation error if lhs type is not scalar") {
+         val error = """
+            model Customer {
+                id : CustomerId inherits String
+                name : CustomerName inherits String
+            }
+         """.compiledWithQueryProducingCompilationException("""
+            find {
+                specificCustomers : Customer[](Customer in [1 , 2])
+            }
+         """.trimIndent())
+         error.errors.shouldContainMessage("Operations with symbol 'in' is not supported on types Customer and Int[]")
       }
    }
 })

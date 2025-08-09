@@ -629,7 +629,7 @@ class ExpressionCompiler(
                listOf(
                   CompilationError(
                      expressionGroup.toCompilationUnit(),
-                     "Operations with symbol '${operator.symbol}' is not supported on types ${lhsType.toQualifiedName().typeName} and ${rhsType.toQualifiedName().typeName}"
+                     "Operations with symbol '${operator.symbol}' is not supported on types ${lhsType.toQualifiedName().shortDisplayName} and ${rhsType.toQualifiedName().shortDisplayName}"
                   )
                ).left()
             }

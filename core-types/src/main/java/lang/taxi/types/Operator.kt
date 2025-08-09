@@ -29,8 +29,9 @@ private fun onlyContainsType(type: PrimitiveType): (List<Type>) -> Boolean {
 }
 
 private fun isValidInOperation(): (List<Type>) -> Boolean {
-   return {
-      inputs -> false
+   return { inputTypes ->
+      inputTypes.size == 2 && inputTypes[0].isScalar && Arrays.isArray(inputTypes[1])
+         && inputTypes[0].isAssignableTo(Arrays.unwrapPossibleArrayType(inputTypes[1]))
    }
 
 }
@@ -102,6 +103,8 @@ enum class FormulaOperator(
          LessThanOrEqual,
          Equal,
          NotEqual,
+         In,
+         NotIn
       )
       private val bySymbol = values().associateBy { it.symbol }
       fun forSymbol(symbol: String): FormulaOperator {
