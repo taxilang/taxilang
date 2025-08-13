@@ -38,8 +38,11 @@ data class AnnotationType(
       error("Extensions on annotations are not supported")
    }
 
-   fun field(name: String): Field {
+   fun fieldOrNull(name: String): Field? {
       return allFields.firstOrNull { it.name == name }
+   }
+   fun field(name: String): Field {
+      return fieldOrNull(name)
          ?: error("Annotation $qualifiedName does not have a field name $name")
    }
 
@@ -103,7 +106,7 @@ ${field.name} : ${field.type.qualifiedName}$nullableMarker""".trim()
       val inheritsClause = if (inheritsFrom.isNotEmpty()) {
          " inherits " + inheritsFrom.joinToString(", ") { it.qualifiedName }
       } else ""
-      
+
       return """
 $annotationTaxi
 annotation ${this.toQualifiedName().typeName}$inheritsClause {

@@ -51,33 +51,96 @@ annotation Documentation {
 
 ### Supported Field Types
 
-Annotation fields support a limited set of types to ensure they remain lightweight:
+Annotation fields support various types to provide flexibility while maintaining structure:
 
 - **Primitive types**: `String`, `Int`, `Double`, `Boolean`
 - **Enums**: Custom enum types
 - **Arrays**: Arrays of the above types
 - **Other annotations**: Annotations can contain other annotations as fields
+- **Objects**: Model types and structured data
 
-```
+```taxi
 enum Severity {
     LOW, MEDIUM, HIGH, CRITICAL
+}
+
+model ErrorDetails {
+    code: Int
+    description: String
+    timestamp: String?
 }
 
 annotation Alert {
     message: String
     severity: Severity
     tags: String[]
+    details: ErrorDetails?  // Object field
 }
 
 annotation Metadata {
     alert: Alert?
     internal: Boolean = false
 }
+
+// Usage with object parameter
+@Alert(
+    message = "Validation failed", 
+    severity = Severity.HIGH,
+    tags = ["validation", "input"],
+    details = {
+        code = 1001,
+        description = "Email format is invalid",
+        timestamp = "2024-01-15T10:30:00Z"
+    }
+)
+type EmailAddress inherits String
 ```
 
-<Callout type="warning" title="Restricted Field Types">
-  Annotation fields cannot use model types or complex objects. This restriction keeps annotations lightweight and ensures they can be easily serialized and processed by tooling.
-</Callout>
+### Object Parameters
+
+Annotations can accept object parameters, allowing you to pass structured data as annotation values:
+
+```taxi
+model ValidationError {
+    code: Int
+    message: String
+    field: String?
+}
+
+annotation Validate {
+    error: ValidationError
+    enabled: Boolean = true
+}
+
+// Using object literal syntax
+@Validate(error = {
+    code = 1001,
+    message = "Invalid email format",
+    field = "email"
+})
+type EmailAddress inherits String
+```
+
+Object parameters are validated at compile time to ensure they match the expected structure:
+
+```taxi
+model Error {
+    message: String
+    severity: Int
+}
+
+annotation Rule {
+    error: Error
+}
+
+// ✅ Valid - matches Error structure
+@Rule(error = { message = "Required field", severity = 1 })
+type RequiredField inherits String
+
+// ❌ Invalid - field name mismatch
+@Rule(error = { description = "Wrong field name" })  // Compilation error
+type InvalidField inherits String
+```
 
 ## Annotation Inheritance
 
@@ -159,6 +222,35 @@ annotation ValidationRule inherits Rule {
     severity = "ERROR"                     // From ValidationRule (optional)
 )
 type PositiveNumber inherits Int
+```
+
+### Inheritance with Object Fields
+
+Object fields are fully supported in inherited annotations:
+
+```taxi
+model ErrorInfo {
+    code: Int
+    description: String
+}
+
+annotation Rule {
+    error: ErrorInfo
+}
+
+annotation ValidationRule inherits Rule {
+    pattern: String?
+}
+
+// Child annotation can use inherited object field
+@ValidationRule(
+    error = { 
+        code = 1001, 
+        description = "Must match pattern" 
+    },
+    pattern = "^[A-Z]+$"
+)
+type UppercaseCode inherits String
 ```
 
 ## Using Annotations

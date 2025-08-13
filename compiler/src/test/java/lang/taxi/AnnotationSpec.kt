@@ -4,6 +4,7 @@ import com.winterbe.expekt.should
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import lang.taxi.linter.LinterRules
 import lang.taxi.messages.Severity
 import lang.taxi.types.EnumMember
@@ -60,18 +61,7 @@ class AnnotationSpec : DescribeSpec({
             .field("quality")
             .type.qualifiedName.should.equal("Quality")
       }
-      it("is an error to define annotations with object type fields") {
-         val errors = """
-            model Person {
-               name : String
-            }
-            annotation Owner {
-               person: Person
-            }
-         """.validated(linterRules = LinterRules.allDisabled())
-         errors.should.have.size(1)
-         errors.first().detailMessage.should.equal("Field person declares an invalid type (Person). Only Strings, Numbers, Booleans or Enums are supported for annotation properties")
-      }
+
       it("is an error to define annotations with types that cannot be resolved") {
          val errors = """
             annotation Owner {
@@ -511,6 +501,107 @@ class AnnotationTypeTest {
    }
 
 
+   @Test
+   fun `an annotation may pass an object`() {
+      val annotation = """
+         model Error {
+            message : String
+         }
+         annotation Rule {
+            error : Error
+         }
+
+         @Rule(error = { message: "Name must not be null" })
+         type Name inherits String
+      """.compiled()
+         .type("Name")
+         .annotations[0]
+
+      val parameterValue = annotation.parameters["error"]
+         .shouldBeInstanceOf<Map<*,*>>()
+      parameterValue.shouldBe(mapOf("message" to "Name must not be null"))
+   }
+
+   @Test
+   fun `an annotation may not pass an object that violates the type contract`() {
+      """
+         model Error {
+            message : String
+         }
+         annotation Rule {
+            error : Error
+         }
+
+         @Rule(error = { thisIsntTheField: "Name must not be null" })
+         type Name inherits String
+      """.validated()
+         .shouldContainMessage("Type Error has no field thisIsntTheField")
+   }
+
+   @Test
+   fun `an annotation may pass an inherited object`() {
+      val annotation = """
+         model Error {
+            message : String
+         }
+         annotation Rule {
+            error : Error
+         }
+         annotation NotEmpty inherits Rule {}
+
+         @NotEmpty(error = { message: "Name must not be null" })
+         type Name inherits String
+
+      """.compiled()
+         .type("Name")
+         .annotations[0]
+
+      val parameterValue = annotation.parameters["error"]
+         .shouldBeInstanceOf<Map<*,*>>()
+      parameterValue.shouldBe(mapOf("message" to "Name must not be null"))
+   }
+
+   @Test
+   fun `it is invalid not to populate an inherited property`() {
+      """
+         annotation Rule {
+            error : String
+         }
+         annotation NotEmpty inherits Rule {}
+
+         @NotEmpty()
+         type Name inherits String
+      """.validated()
+         .shouldContainMessage("Annotation NotEmpty requires member 'error' which was not supplied")
+   }
+
+   @Test
+   fun `inherited properties may use defaults`() {
+      """
+         annotation Rule {
+            error : String = "Foo"
+         }
+         annotation NotEmpty inherits Rule {}
+
+         @NotEmpty()
+         type Name inherits String
+      """.compiled()
+         .type("Name")
+         .annotations[0]
+         .parameters["error"]
+         .shouldBe("Foo")
+   }
+
+   @Test
+   fun `can look up annotations by name`() {
+      val schema = """
+         annotation Rule {
+            error : String = "Foo"
+         }
+         annotation NotEmpty inherits Rule {}
+      """.compiled()
+      schema.annotationTypes.shouldHaveSize(3) // Includes @Format
+   }
 
    @Test
    fun `when the nested annotation type is invalid compiler detects`() {

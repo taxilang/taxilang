@@ -43,6 +43,8 @@ open class TaxiDocument(
    private val functionsMap = functions.associateBy { it.qualifiedName }
    private val viewMap = views.associateBy { it.qualifiedName }
 
+   val annotationTypes = types.filterIsInstance<AnnotationType>()
+
    /**
     * Collects a list of annotations that were used throughout, but have not been declared.
     * We return annotation qualified names only, not full annotation instances, as the
