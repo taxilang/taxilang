@@ -717,12 +717,21 @@ class TokenProcessor(
             }
          }.invertEitherList()
 
+      // Parse inheritance
+      val declaredInheritance = parseAnnotationTypeInheritance(namespace, token.listOfInheritedTypes())
+      val inheritanceErrors = validateAnnotationInheritance(name, token, declaredInheritance)
+
+      if (inheritanceErrors.isNotEmpty()) {
+         return inheritanceErrors.left()
+      }
+
       return fieldsOrErrors.map { fields ->
          val annotations = collateAnnotations(token.annotation())
          val typeDoc = parseTypeDoc(token.typeDoc())
          val definition = AnnotationTypeDefinition(
             fields,
             annotations,
+            declaredInheritance,
             typeDoc,
             token.toCompilationUnit()
          )
@@ -734,6 +743,52 @@ class TokenProcessor(
          )
       }
 
+   }
+
+   private fun parseAnnotationTypeInheritance(
+      namespace: Namespace,
+      listOfInheritedTypes: ListOfInheritedTypesContext?
+   ): List<Type> {
+      if (listOfInheritedTypes == null) return emptyList()
+      return listOfInheritedTypes.typeReference().mapNotNull { typeTypeContext ->
+         parseInheritedType(namespace, typeTypeContext) { it.right() }
+      }.distinct()
+   }
+
+   private fun validateAnnotationInheritance(
+      annotationName: String,
+      token: AnnotationTypeDeclarationContext,
+      inheritedTypes: List<Type>
+   ): List<CompilationError> {
+      val errors = mutableListOf<CompilationError>()
+
+      // Check that all inherited types are annotations
+      inheritedTypes.forEach { inheritedType ->
+         if (inheritedType !is AnnotationType) {
+            errors.add(
+               CompilationError(
+                  token.start,
+                  "$annotationName cannot inherits from ${inheritedType.qualifiedName} as ${inheritedType.qualifiedName} is not an annotation",
+                  token.source().normalizedSourceName
+               )
+            )
+         }
+      }
+
+      // Check for circular inheritance (similar to checkForCircularTypeInheritance)
+      inheritedTypes.forEach { inheritedType ->
+         if (inheritedType.allInheritedTypes.any { it.toQualifiedName().parameterizedName == annotationName }) {
+            errors.add(
+               CompilationError(
+                  token.start,
+                  "$annotationName contains a loop in its inheritance chain",
+                  token.source().normalizedSourceName
+               )
+            )
+         }
+      }
+
+      return errors
    }
 
    private fun compilePartialModel(tokenName: String, tokenRule: PartialModelDeclarationContext): Either<List<CompilationError>, ObjectType> {
@@ -1026,7 +1081,9 @@ class TokenProcessor(
 
          parseInheritedType(namespace, typeTypeContext) {
             when (it) {
-               is EnumType -> CompilationError(typeTypeContext.start, "A Type cannot inherit from an Enum").asList()
+               is EnumType -> CompilationError(typeTypeContext.start, "A type cannot inherit from an enum").asList()
+                  .left()
+               is AnnotationType -> CompilationError(typeTypeContext.start, "A type cannot inherit from an annotation").asList()
                   .left()
 
                else -> it.right()

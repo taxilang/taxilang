@@ -2,11 +2,13 @@ package lang.taxi
 
 import com.winterbe.expekt.should
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import lang.taxi.linter.LinterRules
 import lang.taxi.messages.Severity
 import lang.taxi.types.EnumMember
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.fail
 
 class AnnotationSpec : DescribeSpec({
    describe("annotations") {
@@ -469,6 +471,48 @@ class AnnotationTypeTest {
    }
 
    @Test
+   fun `annotations can inherit other annotations`() {
+      val annotation = """
+         annotation RuleA {
+            message : String
+         }
+
+         annotation RuleB inherits RuleA {
+            errorCode : Int
+         }
+      """.compiled()
+         .annotation("RuleB")
+      annotation.allFields.shouldHaveSize(2)
+      annotation.inheritsFrom.shouldHaveSize(1)
+      annotation.inheritsFrom.map { it.qualifiedName }
+         .single().shouldBe("RuleA")
+   }
+
+   @Test
+   fun `annotations cannot inherit types that are not annotations`() {
+      """
+         type RuleA
+          annotation RuleB inherits RuleA {
+            errorCode : Int
+         }
+      """.validated()
+         .shouldContainMessage("RuleB cannot inherits from RuleA as RuleA is not an annotation")
+   }
+
+   @Test
+   fun `types cannot inherit annotations`() {
+      """
+         type RuleA inherits RuleB
+          annotation RuleB {
+            errorCode : Int
+         }
+      """.validated()
+         .shouldContainMessage("A type cannot inherit from an annotation")
+   }
+
+
+
+   @Test
    fun `when the nested annotation type is invalid compiler detects`() {
       val errors = """
          type HttpErrorCode inherits Int
@@ -490,4 +534,5 @@ class AnnotationTypeTest {
       errors.first().detailMessage.should.equal("Type mismatch. Type of Foo is not assignable to type Baz")
       errors.first().severity.should.equal(Severity.ERROR)
    }
+
 }
