@@ -68,9 +68,14 @@ data class AnnotationType(
             .flatMap { it.allFields }
       }
 
+   private val allFieldsMap:Map<String, Field>
+      get() {
+         return Field.mergeInheritedFields(fields, inheritedFields)
+      }
+
    val allFields: List<Field>
       get() {
-         return inheritedFields + fields
+         return allFieldsMap.values.toList()
       }
 
    override val formatAndZoneOffset: FormatsAndZoneOffset? = null

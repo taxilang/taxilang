@@ -51,9 +51,8 @@ class TokenProcessor(
 ) {
 
    companion object {
-      fun unescape(text: String): String {
-         return text.removeSurrounding("`")
-      }
+      @Deprecated("use String.unescaped() extension function")
+      fun unescape(text: String): String = text.unescaped()
 
    }
 
@@ -1338,8 +1337,10 @@ class TokenProcessor(
    private fun mapElementValuePairs(tokenRule: ElementValuePairsContext, annotationType: AnnotationType?): Either<List<CompilationError>, Map<String, Any>> {
       val pairs = tokenRule.elementValuePair() ?: return emptyMap<String, Any>().right()
       return pairs.map { keyValuePair ->
-         val fieldName = keyValuePair.identifier().IdentifierToken().unescaped()
-         val type = annotationType?.field(fieldName)?.type ?: PrimitiveType.ANY
+         val fieldName = keyValuePair.identifier().text.unescaped()
+         // Note: a reference to a field on an annotation that isn't defined will result in a compilation error
+         // but that's handled elsewhere.
+         val type = annotationType?.fieldOrNull(fieldName)?.type ?: PrimitiveType.ANY
          parseElementValue(keyValuePair.elementValue(), type).map { parsedValue ->
             keyValuePair.identifier().text to parsedValue
          }
