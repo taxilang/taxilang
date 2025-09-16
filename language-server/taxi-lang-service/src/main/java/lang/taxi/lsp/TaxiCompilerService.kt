@@ -137,7 +137,6 @@ class TaxiCompilerService(
    }
 
    private fun reloadSourcesWithoutCompiling() {
-      log().info("Compiling...")
       val token = UUID.randomUUID().toString()
       fun cancelProgress(reason: String) {
          compilationProgressSink.tryEmitNext(
