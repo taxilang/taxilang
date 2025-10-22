@@ -2,6 +2,7 @@ package lang.taxi.xsd
 
 import com.winterbe.expekt.should
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.string.shouldNotContain
 import lang.taxi.Compiler
 import lang.taxi.generators.GeneratedTaxiCode
 import lang.taxi.testing.TestHelpers
@@ -450,6 +451,43 @@ class XsdToTaxiSpec : DescribeSpec({
             """.trimIndent()
             TestHelpers.expectToCompileTheSame(schema.taxi, xsdTaxiSources(expected))
          }
+         it("uses existing declared taxi type") {
+            val schema = xsd(
+               """
+                        <xsd:complexType name="CountryInfo">
+                           <xsd:sequence>
+                              <xsd:element name="ISOCode" type="xsd:string" taxi:type="com.foo.IsoCode"/>
+                              <xsd:element name="Name" type="xsd:string" taxi:type="com.foo.CountryName"/>
+                              <xsd:element name="CapitalCity" type="xsd:string" taxi:type="com.foo.CapitalCityName" />
+                           </xsd:sequence>
+                        </xsd:complexType>
+            """.trimIndent()
+            ).asTaxi()
+
+            // Note - we do not expect the types to be generated, only models.
+            val expected = """
+            namespace org.tempuri {
+               closed model CountryInfo {
+                  ISOCode : com.foo.IsoCode
+                  Name : com.foo.CountryName
+                  CapitalCity : com.foo.CapitalCityName
+               }
+            }
+            """.trimIndent()
+            // We should not have generated definitions
+            schema.concatenatedSource.shouldNotContain("type IsoCode")
+
+            // For the test, add the definitions back in, so the code compiles
+            val expectedExistingDefinition = """
+namespace com.foo {
+   type IsoCode inherits String
+   type CountryName inherits String
+   type CapitalCityName inherits String
+}
+            """
+            val generatedPlusExisting = schema.taxi + expectedExistingDefinition.trimIndent()
+            TestHelpers.expectToCompileTheSame(generatedPlusExisting, xsdTaxiSources(listOf(expected, expectedExistingDefinition)))
+         }
          it("generates field attributes using declared taxi type with createsType shorthande") {
             val schema = xsd(
                """
@@ -487,6 +525,11 @@ fun xsdTaxiSources(content: String): List<String> {
    return listOf(
       XsdAnnotations.annotationsTaxiSource, XsdPrimitives.primitivesTaxiSource, content
    )
+}
+fun xsdTaxiSources(content: List<String>): List<String> {
+   return mutableListOf(
+      XsdAnnotations.annotationsTaxiSource, XsdPrimitives.primitivesTaxiSource
+   ) + content
 }
 
 fun xsd(content: String): String {

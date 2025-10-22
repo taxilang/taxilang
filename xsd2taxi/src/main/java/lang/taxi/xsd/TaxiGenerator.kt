@@ -258,6 +258,9 @@ class TaxiGenerator(
       val qualifiedName = taxiTypeReference?.typeName ?: getQualifiedName(type, anonymousTypeNamePrefix)
       var definitionBuilder: TypeDefinitionBuilder? = null
       val parsedType = parsedTypes.getOrPut(qualifiedName) {
+         if (taxiTypeReference?.createsType == false) {
+            return@getOrPut UnresolvedImportedType(taxiTypeReference.typeName.parameterizedName)
+         }
          val (typeStub, typeBuilder) = parseType(type, qualifiedName, taxiTypeReference)
          definitionBuilder = typeBuilder
          typeStub
