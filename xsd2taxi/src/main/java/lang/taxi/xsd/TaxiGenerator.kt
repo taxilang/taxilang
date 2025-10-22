@@ -11,13 +11,64 @@ import lang.taxi.types.*
 import lang.taxi.types.PrimitiveType.Companion.INHERITS_FROM_ANY
 import lang.taxi.utils.log
 import lang.taxi.xsd.XsdPrimitives.primtiviesTaxiDoc
+import org.xml.sax.EntityResolver
+import org.xml.sax.InputSource
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Path
 import javax.xml.parsers.SAXParserFactory
+import kotlin.io.path.inputStream
+
+data class XsdReaderConfig(
+   /**
+    * Allows for overriding referenced Xsd's.
+    * Sometimes XSD files will reference another XSD, but the
+    * path to load it is often invalid.
+    *
+    * For example. Given an import declaration of:
+    *
+    * ```
+    * 	<xs:import namespace="http://www.fsa.gov.uk/XMLSchema/FSAFeedCommon-v1-2"
+    * 		schemaLocation="https://gabriel.fca.org.uk/specifications/MER/DRG/PSD-CommonTypes/v1.2/FSAFeedCommon-v1-2.xsd"/>
+    * ```
+    *
+    * This could be overridden to a local file by specifying:
+    * mapOf(
+    *   "http://www.fsa.gov.uk/XMLSchema/FSAFeedCommon-v1-2" to Paths.get("./fsa-feed-common.xsd")
+    * )
+    */
+   val xsdImportOverrides:Map<String, Path>,
+   val defaultModelModifiers:List<Modifier> = listOf(Modifier.CLOSED, Modifier.PARAMETER_TYPE)
+) {
+   fun makeFilePathsRelativeTo(
+      /**
+       * The directory that config files should be resolved against
+       */
+      configFilePath: Path): XsdReaderConfig {
+      return this.copy(
+         xsdImportOverrides = xsdImportOverrides.mapValues { (_,path) ->
+            configFilePath.resolve(path)
+         }
+      )
+   }
+
+   companion object {
+      val EMPTY = XsdReaderConfig(emptyMap())
+   }
+
+   val entityResolver: EntityResolver = EntityResolver { publicId, systemId ->
+      val inputSource = xsdImportOverrides.get(publicId)
+         ?.let { path ->
+            InputSource(path.inputStream())
+         }
+      inputSource
+   }
+}
 
 //data class GeneratorOptions(val defaultNamespace: String)
 class TaxiGenerator(
-   private val schemaWriter: SchemaWriter = SchemaWriter()
+   private val schemaWriter: SchemaWriter = SchemaWriter(),
+   private val config: XsdReaderConfig = XsdReaderConfig.EMPTY
 ) {
 
    private val parsedModelGroups: MutableMap<QualifiedName, ParsedList> = mutableMapOf()
@@ -55,6 +106,7 @@ class TaxiGenerator(
    fun generateTaxiDocument(inputStream: InputStream): TaxiDocument {
       val parser = XSOMParser(SAXParserFactory.newDefaultInstance())
       parser.setAnnotationParser(XsdDocumentationParserFactory())
+      parser.entityResolver = config.entityResolver
       parser.errorHandler = SaxErrorHandler()
       parser.parse(inputStream)
       val parsed = parser.result
@@ -88,6 +140,8 @@ class TaxiGenerator(
          val fields = parseTypeBodyToFields(complexType)
          val allFields = fields + attributes
          val docs = getDocumentation(complexType)
+
+
          val baseType = complexType.baseType?.let { baseType ->
             val baseTypeName = getQualifiedName(baseType)
             if (baseTypeName == XsdPrimitives.ANY_TYPE) {
@@ -117,7 +171,7 @@ class TaxiGenerator(
                   compilationUnit = CompilationUnit.unspecified(),
                   inheritsFrom = INHERITS_FROM_ANY,
                   typeDoc = docs,
-                  modifiers = listOf(Modifier.CLOSED)
+                  modifiers = config.defaultModelModifiers,
                )
             }
 
@@ -127,7 +181,8 @@ class TaxiGenerator(
                   compilationUnit = CompilationUnit.unspecified(),
                   inheritsFrom = baseType,
                   typeDoc = docs,
-                  modifiers = listOf(Modifier.CLOSED)
+                  modifiers = listOf(Modifier.CLOSED),
+                  annotations = setOfNotNull(XsdAnnotations.xmlRoot, XsdAnnotations.xmlNamespaceOrNull(complexType.targetNamespace))
                )
             }
          }
@@ -149,7 +204,7 @@ class TaxiGenerator(
          enumFieldName,
          baseEnum,
          nullable = false,
-         annotations = listOf(XsdAnnotations.xmlBody()),
+         annotations = listOf(XsdAnnotations.xmlBody),
          compilationUnit = CompilationUnit.unspecified()
 
       )
@@ -210,7 +265,7 @@ class TaxiGenerator(
             name = attribute.decl.name,
             type = getOrParseType(attribute.decl.type),
             nullable = !attribute.isRequired,
-            annotations = listOf(XsdAnnotations.xmlAttribute()),
+            annotations = listOf(XsdAnnotations.xmlAttribute),
             typeDoc = typeDoc,
 //            defaultValue = attribute.defaultValue?.value ?: attribute.fixedValue?.value,
             compilationUnit = CompilationUnit.unspecified()
@@ -344,7 +399,8 @@ class TaxiGenerator(
             // on classes to output.
             // The output is still generated correctly.
 //            formattedInstanceOfType = if (restictions.isNotEmpty()) baseType else null,
-            compilationUnit = CompilationUnit.unspecified()
+            compilationUnit = CompilationUnit.unspecified(),
+            annotations = setOfNotNull(XsdAnnotations.xmlNamespaceOrNull(simpleType.targetNamespace))
          )
       }
       return type to builder
@@ -380,7 +436,7 @@ class TaxiGenerator(
          qualifiedName.fullyQualifiedName,
          EnumDefinition(
             valuesFromExtendedEnums + localEnumValues,
-            emptyList(),
+            listOfNotNull(XsdAnnotations.xmlNamespaceOrNull(simpleType.targetNamespace)),
             CompilationUnit.unspecified(),
             valueType = PrimitiveType.STRING,
             typeDoc = getDocumentation(simpleType)
@@ -435,7 +491,8 @@ class TaxiGenerator(
             enumValues,
             compilationUnit = CompilationUnit.unspecified(),
             valueType = PrimitiveType.STRING, // Possibly more flexible to pass this in from the xsd type
-            typeDoc = getDocumentation(simpleType)
+            typeDoc = getDocumentation(simpleType),
+            annotations = listOfNotNull(XsdAnnotations.xmlNamespaceOrNull(simpleType.targetNamespace)),
          )
       )
    }
