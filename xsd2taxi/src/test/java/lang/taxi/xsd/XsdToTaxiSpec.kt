@@ -66,7 +66,7 @@ class XsdToTaxiSpec : DescribeSpec({
          val expected = """
             namespace org.tempuri {
                closed type PurchaseOrderType {
-                  ShipTo : USAddress
+                  ShipTo : USAddress[]
                   BillTo : USAddress
                   @lang.taxi.xml.XmlAttribute OrderDate : Date?
                }
@@ -451,6 +451,100 @@ class XsdToTaxiSpec : DescribeSpec({
             """.trimIndent()
             TestHelpers.expectToCompileTheSame(schema.taxi, xsdTaxiSources(expected))
          }
+         it("correctly generates array types where minOccurs of 0 makes array nullable") {
+            val schema = xsd(
+               """
+  <xsd:complexType name="Pet">
+      <xsd:annotation>
+         <xsd:documentation>A pet in the pet store</xsd:documentation>
+      </xsd:annotation>
+      <xsd:sequence>
+         <xsd:element name="id" type="xsd:string" minOccurs="1" maxOccurs="1" taxi:createsType="petstore.PetId"/>
+         <xsd:element name="name" type="xsd:string" minOccurs="1" maxOccurs="1" taxi:createsType="petstore.Name"/>
+         <xsd:element name="tags" type="xsd:string" minOccurs="0" maxOccurs="unbounded" taxi:createsType="petstore.Tag"/>
+      </xsd:sequence>
+   </xsd:complexType>
+               """.trimIndent()
+            ).asTaxi()
+            val expected = """
+            namespace petstore {
+               type PetId inherits String
+               type Name inherits String
+               type Tag inherits String
+            }
+            namespace org.tempuri {
+               closed model Pet {
+                  id : petstore.PetId
+                  name : petstore.Name
+                  tags : petstore.Tag[]?
+               }
+            }
+            """.trimIndent()
+            TestHelpers.expectToCompileTheSame(schema.taxi, xsdTaxiSources(expected))
+         }
+         it("correctly generates array types where minOccurs of 1 makes array non-nullable") {
+            val schema = xsd(
+               """
+  <xsd:complexType name="Pet">
+      <xsd:annotation>
+         <xsd:documentation>A pet in the pet store</xsd:documentation>
+      </xsd:annotation>
+      <xsd:sequence>
+         <xsd:element name="id" type="xsd:string" minOccurs="1" maxOccurs="1" taxi:createsType="petstore.PetId"/>
+         <xsd:element name="name" type="xsd:string" minOccurs="1" maxOccurs="1" taxi:createsType="petstore.Name"/>
+         <xsd:element name="tags" type="xsd:string" minOccurs="1" maxOccurs="unbounded" taxi:createsType="petstore.Tag"/>
+      </xsd:sequence>
+   </xsd:complexType>
+               """.trimIndent()
+            ).asTaxi()
+            val expected = """
+            namespace petstore {
+               type PetId inherits String
+               type Name inherits String
+               type Tag inherits String
+            }
+            namespace org.tempuri {
+               closed model Pet {
+                  id : petstore.PetId
+                  name : petstore.Name
+                  tags : petstore.Tag[]
+               }
+            }
+            """.trimIndent()
+            TestHelpers.expectToCompileTheSame(schema.taxi, xsdTaxiSources(expected))
+         }
+         it("correctly generates array types where maxOccurs of a fixed value makes array non-nullable") {
+            val schema = xsd(
+               """
+  <xsd:complexType name="Pet">
+      <xsd:annotation>
+         <xsd:documentation>A pet in the pet store</xsd:documentation>
+      </xsd:annotation>
+      <xsd:sequence>
+         <xsd:element name="id" type="xsd:string" minOccurs="1" maxOccurs="1" taxi:createsType="petstore.PetId"/>
+         <xsd:element name="name" type="xsd:string" minOccurs="1" maxOccurs="1" taxi:createsType="petstore.Name"/>
+         <xsd:element name="tags" type="xsd:string" minOccurs="1" maxOccurs="4" taxi:createsType="petstore.Tag"/>
+      </xsd:sequence>
+   </xsd:complexType>
+               """.trimIndent()
+            ).asTaxi()
+            val expected = """
+            namespace petstore {
+               type PetId inherits String
+               type Name inherits String
+               type Tag inherits String
+            }
+            namespace org.tempuri {
+               closed model Pet {
+                  id : petstore.PetId
+                  name : petstore.Name
+                  tags : petstore.Tag[]
+               }
+            }
+            """.trimIndent()
+            TestHelpers.expectToCompileTheSame(schema.taxi, xsdTaxiSources(expected))
+         }
+
          it("uses existing declared taxi type") {
             val schema = xsd(
                """

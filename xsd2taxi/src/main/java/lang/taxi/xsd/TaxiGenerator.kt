@@ -187,10 +187,14 @@ class TaxiGenerator(
       val fields = parsedParticle.list
          .filterIsInstance<ParsedElement>()
          .map {
+            val isArray = it.maxOccurs == -1 || it.maxOccurs > 1
+            val typeOrArrayType = if (isArray) {
+               ArrayType.of(it.type)
+            } else it.type
             val nullable = it.minOccurs == 0 || parsedParticle.compositor == XSModelGroup.Compositor.CHOICE
             Field(
                it.name,
-               it.type,
+               typeOrArrayType,
                nullable = nullable,
                typeDoc = it.docs,
                compilationUnit = CompilationUnit.unspecified()
