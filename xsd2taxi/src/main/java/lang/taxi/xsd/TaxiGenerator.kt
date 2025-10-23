@@ -38,7 +38,7 @@ data class XsdReaderConfig(
     * )
     */
    val xsdImportOverrides:Map<String, Path>,
-   val defaultModelModifiers:List<Modifier> = listOf(Modifier.CLOSED, Modifier.PARAMETER_TYPE)
+   val defaultModelModifiers:List<Modifier> = listOf(Modifier.CLOSED)
 ) {
    fun makeFilePathsRelativeTo(
       /**
@@ -68,7 +68,7 @@ data class XsdReaderConfig(
 //data class GeneratorOptions(val defaultNamespace: String)
 class TaxiGenerator(
    private val schemaWriter: SchemaWriter = SchemaWriter(),
-   private val config: XsdReaderConfig = XsdReaderConfig.EMPTY
+   private val config: XsdReaderConfig = XsdReaderConfig.EMPTY,
 ) {
 
    private val parsedModelGroups: MutableMap<QualifiedName, ParsedList> = mutableMapOf()
@@ -181,7 +181,7 @@ class TaxiGenerator(
                   compilationUnit = CompilationUnit.unspecified(),
                   inheritsFrom = baseType,
                   typeDoc = docs,
-                  modifiers = listOf(Modifier.CLOSED),
+                  modifiers = config.defaultModelModifiers,
                   annotations = setOfNotNull(XsdAnnotations.xmlRoot, XsdAnnotations.xmlNamespaceOrNull(complexType.targetNamespace))
                )
             }
