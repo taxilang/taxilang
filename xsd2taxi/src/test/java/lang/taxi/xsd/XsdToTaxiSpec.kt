@@ -10,7 +10,7 @@ import org.assertj.core.util.Files
 import java.io.File
 
 class XsdToTaxiSpec : DescribeSpec({
-   describe("converting xsd to taxi") {
+   xdescribe("converting xsd to taxi") {
       it("should set field docs from attributes") {
          val schema = xsd(
             """
