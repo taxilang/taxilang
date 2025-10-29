@@ -118,10 +118,11 @@ class SoapServiceMapper(
       return QualifiedName(namespace, typeName.localPart)
    }
 
-   fun generateService(): Service {
+   fun generateService(importedXsds: List<SourceCode>): Service {
       serviceInfo.`interface`.operations.forEach { operationInfo ->
          operations.add(generateOperation(operationInfo))
       }
+      val importedXsdCompilationUnits = importedXsds.map { CompilationUnit(it) }
 
       val service = Service(
          qualifiedName = serviceName.fullyQualifiedName,
@@ -130,7 +131,7 @@ class SoapServiceMapper(
          compilationUnits = listOf(
             CompilationUnit.generatedFor(serviceInfo.name.toString()),
             CompilationUnit(wsdlSource)
-         )
+         ) + importedXsdCompilationUnits
       )
 
       return service

@@ -42,7 +42,7 @@ class TaxiGenerator(
          language = SoapLanguage.WSDL
       )
 
-      val parsedXsdSchema = soapTypeMapper.parseTypes(wsdlSourceUrl)
+      val (parsedXsdSchema, importedXsds) = soapTypeMapper.parseTypes(wsdlSourceUrl)
 
       val client = try {
          dcf.createClient(wsdlSourceUrl)
@@ -55,7 +55,7 @@ class TaxiGenerator(
       client.endpoint.service.serviceInfos
          .forEach { serviceInfo ->
             val serviceMapper = SoapServiceMapper(wsdlSourceUrl, serviceInfo, logger, parsedXsdSchema, wsdlSource)
-            services.add(serviceMapper.generateService())
+            services.add(serviceMapper.generateService(importedXsds))
             mutatedTypes.putAll(serviceMapper.modifiedTypes)
          }
 
