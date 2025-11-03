@@ -15,7 +15,7 @@ import lang.taxi.types.PrimitiveType
 class OperationsAsExpressionsSpec : DescribeSpec({
    describe("calling operations as expressions") {
       val taxiSrc = """
-          model Person {
+            model Person {
                name : PersonName inherits String
             }
             service PersonService {

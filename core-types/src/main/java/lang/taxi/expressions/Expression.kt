@@ -8,12 +8,15 @@ import lang.taxi.ImmutableEquality
 import lang.taxi.accessors.Accessor
 import lang.taxi.accessors.Argument
 import lang.taxi.accessors.LiteralAccessor
+import lang.taxi.functions.CallableInvocationExpression
 import lang.taxi.functions.FunctionAccessor
+import lang.taxi.services.Callable
 import lang.taxi.services.Operation
 import lang.taxi.services.Service
 import lang.taxi.services.ServiceMember
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.*
+import kotlin.system.measureTimeMillis
 
 // Note: Expression inheriting Accessor is tech debt,
 // and really around the wrong way.
@@ -211,11 +214,12 @@ data class FunctionExpression(val function: FunctionAccessor, override val compi
 data class OperationInvocationExpression(
    val service: Service,
    val member: ServiceMember,
-   val inputs: List<Accessor>,
+   override val inputs: List<Accessor>,
    override val compilationUnits: List<CompilationUnit>
 ) :
-   Expression() {
+   Expression(), CallableInvocationExpression {
    override val returnType: Type = member.returnType
+   override val callable: Callable = member
 }
 
 data class ExtensionFunctionExpression(
