@@ -13,15 +13,10 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
       val TypesAreAssignable:Either<String,Boolean> = true.right()
    }
 
-   fun isAssignableTo(valueType: Type, assignmentTargetType: Type, considerTypeParameters: Boolean = true): Boolean {
-     return isAssignableOrErrors(valueType,assignmentTargetType, considerTypeParameters)
+   fun isAssignableTo(valueType: Type, assignmentTargetType: Type, considerTypeParameters: Boolean = true, permitStructurallyCompatible: Boolean = true): Boolean {
+     return isAssignableOrErrors(valueType,assignmentTargetType, considerTypeParameters, permitStructurallyCompatible)
         .isRight()
    }
-
-   private fun isStructurallyCompatible(
-      valueTypeWithoutAliases: Type,
-      assignmentTargetTypeWithoutAliases: Type
-   ): Boolean = StructuralTypeChecker.isStructurallyCompatible(valueTypeWithoutAliases, assignmentTargetTypeWithoutAliases)
 
    /**
     * Type arguments are placeholders in expressions for types.
@@ -63,7 +58,8 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
    }
 
    fun isAssignableOrErrors(
-      valueType: Type, assignmentTargetType: Type, considerTypeParameters: Boolean = true
+      valueType: Type, assignmentTargetType: Type, considerTypeParameters: Boolean = true,
+      permitStructurallyCompatible: Boolean = true
    ): Either<String, Boolean> {
       fun failWithReason(reason: String): Either<String,Boolean> {
          return "Type ${valueType.toQualifiedName().shortDisplayName} is not assignable to ${assignmentTargetType.toQualifiedName().shortDisplayName}: reason".left()
@@ -78,6 +74,13 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
          return TypesAreAssignable
       }
       if (valueTypeWithoutAliases.resolvesSameAs(assignmentTargetTypeWithoutAliases, considerTypeParameters)) {
+         return TypesAreAssignable
+      }
+
+      // TypeArguments are expressions for types that aren't yet
+      // resolved. In future we could consider a smarter way to resolve these, but for now,
+      // can't work out how, so assume assignable.
+      if (containsTypeArgument(assignmentTargetType) || containsTypeArgument(valueType)) {
          return TypesAreAssignable
       }
 
@@ -100,12 +103,7 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
          return TypesAreAssignable
       }
 
-      // TypeArguments are expressions for types that aren't yet
-      // resolved. In future we could consider a smarter way to resolve these, but for now,
-      // can't work out how, so assume assignable.
-      if (containsTypeArgument(assignmentTargetType) || containsTypeArgument(valueType)) {
-         return TypesAreAssignable
-      }
+
 
       // Here, assignmentTargetType is something like (T) -> Boolean
       // and valueType is something that should return Boolean.
@@ -144,7 +142,7 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
       }
 
       // Check if valueType is structurally compatible with assignmentTargetType
-      if (structuralCompatibilityApplies(valueTypeWithoutAliases, assignmentTargetTypeWithoutAliases)) {
+      if (permitStructurallyCompatible && structuralCompatibilityApplies(valueTypeWithoutAliases, assignmentTargetTypeWithoutAliases)) {
          // Before applying structural checks, inheritance rules take precedence:
          if (valueTypeWithoutAliases.inheritsFrom(assignmentTargetTypeWithoutAliases, considerTypeParameters)) {
             return TypesAreAssignable
