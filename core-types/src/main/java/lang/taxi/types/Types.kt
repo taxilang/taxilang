@@ -201,6 +201,14 @@ interface Type : Formattable, Named, Compiled, ImportableToken, Documented, Anno
       return typeChecker.isAssignableTo(this, assignmentTargetType, considerTypeParameters)
    }
 
+   fun isAssignableOrErrors(
+      assignmentTargetType: Type,
+      considerTypeParameters: Boolean = true,
+      typeChecker: TypeChecker = TypeChecker.DEFAULT
+   ):Either<String,Boolean> {
+      return typeChecker.isAssignableOrErrors(this, assignmentTargetType, considerTypeParameters)
+   }
+
    fun resolveAliases(): Type {
       return TypeAlias.underlyingType(this)
    }
@@ -282,6 +290,13 @@ interface DefinableToken<TDef : TokenDefinition> : ImportableToken {
    val isDefined: Boolean
       get() {
          return this.definition != null
+      }
+
+   val isUnderConstruction: Boolean
+      get() {
+         if (this.definition == null) return true
+         val definition = this.definition
+         return definition is ObjectTypeDefinition && definition.definitionUnderConstruction
       }
 }
 
