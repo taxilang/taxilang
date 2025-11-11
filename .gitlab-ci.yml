@@ -329,7 +329,7 @@ build-intellij-plugin:
 
    script:
       # First build required Maven dependencies
-      - 'mvn clean install -pl :taxi-lang-service -am -DskipTests'
+      - 'mvn clean install -pl :taxi-lang-server-standalone -am -DskipTests'
       # Now build IntelliJ plugin
       - 'cd language-server/intellij-plugin'
       - './gradlew buildPlugin --no-daemon -DMAVEN_LOCAL_REPO="$CI_PROJECT_DIR/.m2/repository"'
