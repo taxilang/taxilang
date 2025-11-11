@@ -332,7 +332,7 @@ build-intellij-plugin:
       - 'mvn clean install -pl :taxi-lang-service -am -DskipTests'
       # Now build IntelliJ plugin
       - 'cd language-server/intellij-plugin'
-      - './gradlew buildPlugin --no-daemon'
+      - './gradlew buildPlugin --no-daemon -DMAVEN_LOCAL_REPO="$CI_PROJECT_DIR/.m2/repository"'
    except:
       - tags
       - master

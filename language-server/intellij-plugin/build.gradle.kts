@@ -37,7 +37,7 @@ repositories {
    mavenLocal()
 
    // Only in CI, add the Maven output as a local repo
-   val mavenLocalRepo = System.getenv("MAVEN_LOCAL_REPO")
+   val mavenLocalRepo = System.getProperty("MAVEN_LOCAL_REPO")
    if (mavenLocalRepo != null && file(mavenLocalRepo).exists()) {
       maven {
          url = uri(file(mavenLocalRepo))
