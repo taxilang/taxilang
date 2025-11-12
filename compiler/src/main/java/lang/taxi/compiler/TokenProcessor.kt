@@ -832,7 +832,8 @@ class TokenProcessor(
          typeDoc = "This type is currently under construction",
          typeKind = typeKind,
          expression = null, // We'll parse the expression in a bit...
-         compilationUnit = ctx.toCompilationUnit()
+         compilationUnit = ctx.toCompilationUnit(),
+         definitionUnderConstruction = true
       )
       val interimType = ObjectType(
          typeName, interimDefinition
@@ -850,8 +851,7 @@ class TokenProcessor(
       val expression = ctx.expressionTypeDeclaration()?.let {
          parseTypeExpression(it.expressionGroup(), activeScopes, interimType)
       }?.getOrElse { errors ->
-         this.errors.addAll(errors)
-         null
+         return errors.left()
       }
 
       val inherits = declaredInheritence.let { explicitInheritence ->
@@ -861,7 +861,6 @@ class TokenProcessor(
          } else {
             explicitInheritence
          }
-
       }
 
       checkForCircularTypeInheritance(typeName, ctx, inherits)?.let { compilationError ->
@@ -903,6 +902,16 @@ class TokenProcessor(
             typeName,
             definition.copy(formatAndOffset = format)
          )
+      }
+
+      // Now that the type is fully constructed, we need to make sure that any expressions
+      // that were defined are actually assignable.
+      // Prevously this wasn't possible, as the type was under construction
+      if (type.expression != null) {
+         val expressionError = typeChecker.assertIsAssignable(type.expression!!.returnType, type, ctx.expressionTypeDeclaration())
+         if (expressionError != null) {
+            return listOf(expressionError).left()
+         }
       }
 
       return this.typeSystem.register(
@@ -2114,6 +2123,38 @@ class TokenProcessor(
    private fun getOrCompileService(qualifiedName: String): Either<List<CompilationError>, Service> {
       return services.firstOrNull { it.qualifiedName == qualifiedName }?.right()
          ?: compileService(qualifiedName, tokens.unparsedServices[qualifiedName]!!)
+   }
+   /**
+    * Given a service + operation call reference in the form of
+    * ServiceName::OperationName or, just a service reference in the form of ServiceName,
+    * will resolve both service and operation, returning compilation errors if encountered
+    */
+   fun resolveServiceAndOperation(
+      serviceToken: TypeReferenceContext,
+      operationToken: TypeReferenceContext?,
+      operationTokenRequired: Boolean,
+      context: ParserRuleContext
+   ): Either<List<CompilationError>, Pair<Service, ServiceMember?>> {
+      return resolveImportableToken(
+         serviceToken.qualifiedName(),
+         context,
+         SymbolKind.SERVICE
+      )
+         .flatMap { service ->
+            fun compilationError(message: String): Either<List<CompilationError>, Nothing> {
+               return listOf(CompilationError(serviceToken.start, message)).left()
+            }
+
+            if (service !is Service) return@flatMap compilationError("Expected a reference to a service.  ${service.qualifiedName} is not a service")
+            if (operationToken == null && operationTokenRequired) {
+               return@flatMap compilationError("Mutations require a reference to services and operations in the form of ServiceName::operationName. No operation name was provided")
+            }
+            val operation = if (operationToken != null) {
+               if (!service.containsMember(operationToken.text)) return@flatMap compilationError("Service ${service.qualifiedName} does not declare an operation ${operationToken.text}")
+               service.member(operationToken.text)
+            } else null
+            (service to operation).right()
+         }
    }
 
    internal fun resolveImportableToken(
