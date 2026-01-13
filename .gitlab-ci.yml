@@ -477,7 +477,7 @@ publish-maven-central:
       - *setup-gpg
    script:
       # Don't run tests on tags, as already passed on develop
-      - 'mvn clean deploy -P maven-central -DskipTests'
+      - 'mvn clean deploy -P maven-central,loopback-gpg -DskipTests'
    services:
       - name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:20.10.23-dind
         alias: docker
