@@ -464,10 +464,9 @@ release-taxiql-codegen:
 .setup-gpg: &setup-gpg
    - apt-get update && apt-get install -y gnupg
    - echo "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
-   - export GPG_KEY_ID=$(gpg --list-secret-keys --keyid-format LONG | grep sec | awk '{print $2}' | cut -d'/' -f2)
-   - echo "allow-preset-passphrase" >> ~/.gnupg/gpg-agent.conf
+   - echo "allow-loopback-pinentry" >> ~/.gnupg/gpg-agent.conf
    - gpg-connect-agent reloadagent /bye
-   - /usr/lib/gnupg2/gpg-preset-passphrase --preset $(gpg --list-secret-keys --with-keygrip | grep Keygrip | head -1 | awk '{print $3}') <<< "$GPG_PASSPHRASE"
+   - echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign /dev/null
 
 
 # NEW JOB: Publish to Maven Central when tags are pushed
