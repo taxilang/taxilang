@@ -10,7 +10,6 @@ variables:
    MAJOR_RELEASE_DIGIT: 0
    MINOR_RELEASE_DIGIT: 1
    PATCH_RELEASE_DIGIT: 2
-   MAVEN_GPG_PASSPHRASE: $GPG_KEY
 
 .git_template: &git_setup |
    git remote set-url --push origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
@@ -48,6 +47,7 @@ default:
    - 'git restore package.json package-lock.json'
 
 stages:
+   - do-this-first
    - build
    - build-tools
    - trigger-release
@@ -464,7 +464,7 @@ release-taxiql-codegen:
 
 # NEW JOB: Publish to Maven Central when tags are pushed
 publish-maven-central:
-   stage: deploy
+   stage: do-this-first
    before_script:
       # Install GPG for signing
       - apt-get update && apt-get install -y gnupg
@@ -481,8 +481,8 @@ publish-maven-central:
       DOCKER_HOST: "tcp://docker:2375"
       DOCKER_TLS_CERTDIR: ""
       DOCKER_DRIVER: overlay2
-   only:
-      - tags
+#   only:
+#      - tags
    artifacts:
       paths:
          - "taxi-cli/target/*.zip"
