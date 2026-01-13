@@ -488,9 +488,6 @@
       <!-- configures loopback (ie., not prompting) for the GPG passphrase. Use this in the ci server -->
       <profile>
          <id>loopback-gpg</id>
-         <properties>
-            <gpg.passphrase>${env.GPG_PASSPHRASE}</gpg.passphrase>
-         </properties>
          <build>
             <pluginManagement>
                <plugins>
