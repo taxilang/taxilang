@@ -461,18 +461,23 @@ release-taxiql-codegen:
 #   rules:
 #      - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
 
+.setup-gpg: &setup-gpg
+   - apt-get update && apt-get install -y gnupg
+   - echo "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+   - export GPG_KEY_ID=$(gpg --list-secret-keys --keyid-format LONG | grep sec | awk '{print $2}' | cut -d'/' -f2)
+   - echo "allow-preset-passphrase" >> ~/.gnupg/gpg-agent.conf
+   - gpg-connect-agent reloadagent /bye
+   - /usr/lib/gnupg2/gpg-preset-passphrase --preset $(gpg --list-secret-keys --with-keygrip | grep Keygrip | head -1 | awk '{print $3}') <<< "$GPG_PASSPHRASE"
+
 
 # NEW JOB: Publish to Maven Central when tags are pushed
 publish-maven-central:
    stage: do-this-first
    before_script:
-      # Install GPG for signing
-      - apt-get update && apt-get install -y gnupg
-      # Import GPG private key
-      - echo "$GPG_PRIVATE_KEY" | base64 -d | gpg --batch --import
+      - *setup-gpg
    script:
       # Don't run tests on tags, as already passed on develop
-      - 'mvn clean deploy -P maven-central -DskipTests -Dgpg.passphrase=$GPG_PASSPHRASE'
+      - 'mvn clean deploy -P maven-central -DskipTests'
    services:
       - name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:20.10.23-dind
         alias: docker
