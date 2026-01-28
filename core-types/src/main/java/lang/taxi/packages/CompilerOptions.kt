@@ -28,5 +28,35 @@ data class CompilerOptions(
        * Default compiler options with standard settings.
        */
       val DEFAULT = CompilerOptions()
+
+      /**
+       * Returns the lowest (least severe) of two severity levels.
+       * Severity ordering: INFO < WARNING < ERROR
+       *
+       * @param a First severity level
+       * @param b Second severity level
+       * @return The lowest severity between a and b
+       */
+      fun lowestSeverityWins(a: Severity, b: Severity): Severity {
+         return if (a.ordinal < b.ordinal) a else b
+      }
+   }
+
+   /**
+    * Merges this CompilerOptions with another, taking the lowest severity for each option.
+    *
+    * When merging options from multiple sources (e.g., project config and imported packages),
+    * this method ensures the most permissive (lowest severity) setting wins for each option.
+    *
+    * @param other The other CompilerOptions to merge with
+    * @return A new CompilerOptions with the merged settings
+    */
+   fun merge(other: CompilerOptions): CompilerOptions {
+      return CompilerOptions(
+         duplicateDefinitionSeverity = lowestSeverityWins(
+            this.duplicateDefinitionSeverity,
+            other.duplicateDefinitionSeverity
+         )
+      )
    }
 }
