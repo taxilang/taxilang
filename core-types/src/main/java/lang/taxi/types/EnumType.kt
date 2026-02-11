@@ -154,7 +154,7 @@ data class EnumType(
 
    override val isScalar: Boolean = true
    private val members: Map<EnumValue, EnumMember> by lazy {
-      this.values.map { value -> value to EnumMember(this, value) }.toMap()
+      this.values.associate { value -> value to EnumMember(this, value) }
    }
 
    override fun getMember(name: String, permitImplicitResolution: Boolean): Either<String, EnumValue> {
@@ -332,8 +332,22 @@ data class EnumType(
          ?: error("Enum ${this.qualifiedName} does not contain either a name nor a value of $valueOrName")
 
    fun member(valueOrName: Any?): Either<String,EnumMember> {
-      return members[this.of(valueOrName)]?.right()
-         ?: "Enum ${this.qualifiedName} does not contain a member with either name or value of $valueOrName".left()
+      // MP 11-Feb-26
+      // Was: members[this.of(valueOrName)]?.right()
+      // But, key lookup is failing, as hashcode is different!!
+      val valueFromValueOrName = this.of(valueOrName)
+      return values.firstOrNull { it.name == valueFromValueOrName.name }?.let { matchedKey ->
+         val matchedValue = members[matchedKey]
+         if (matchedValue != null && valueFromValueOrName.hashCode() != matchedKey.hashCode()) {
+            println()
+         }
+
+         matchedValue?.right()
+      } ?:
+         "Enum ${this.qualifiedName} does not contain a member with either name or value of $valueOrName".left()
+//
+//      return members[this.of(valueOrName)]?.right()
+//         ?: "Enum ${this.qualifiedName} does not contain a member with either name or value of $valueOrName".left()
    }
 
    private fun valueExtensions(valueName: String): List<EnumValueExtension> {
