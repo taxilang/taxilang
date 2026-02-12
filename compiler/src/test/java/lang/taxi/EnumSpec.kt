@@ -280,6 +280,44 @@ enum English {
             Compiler(src).compile().enumType("French").value("Un").synonyms.should.have.size(1)
          }
 
+         it("should handle member() lookups correctly when synonyms are applied via extensions") {
+            // This test reproduces a bug where the members lazy cache is initialized
+            // before applySynonymsToEnums() runs, causing hashcode mismatches
+            val src = """
+annotation MyAnnotation {
+   value: English
+}
+enum English {
+   One
+}
+enum French {
+   Un synonym of English.One
+}
+// This annotation will trigger resolveEnumMember() during compilation,
+// which calls member() and initializes the lazy BEFORE synonyms are applied
+@MyAnnotation(English.One)
+type AnnotatedType inherits String
+            """.trimIndent()
+            val doc = Compiler(src).compile()
+            val englishEnum = doc.enumType("English")
+
+            // After compilation, synonyms should be fully resolved
+            // English.One should have French.Un as a transitive synonym
+            englishEnum.value("One").synonyms.should.contain("French.Un")
+
+            // Now test member() lookup - this should work without hashcode mismatches
+            val member = englishEnum.member("One")
+            member.isRight().should.be.`true`
+
+            // Verify the member has the correct value with all synonyms
+            val enumValue = member.getOrNull()!!.value
+            enumValue.synonyms.should.contain("French.Un")
+
+            // Also test that member lookup works by value
+            val memberByValue = englishEnum.member(englishEnum.of("One").value)
+            memberByValue.isRight().should.be.`true`
+         }
+
          describe("enum default values") {
             it("will match default if no other option matches") {
                val src = """
