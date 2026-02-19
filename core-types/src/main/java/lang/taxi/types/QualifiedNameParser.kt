@@ -3,6 +3,7 @@ package lang.taxi.types
 import com.google.common.cache.CacheBuilder
 import java.io.StreamTokenizer
 import java.io.StringReader
+import java.util.concurrent.ConcurrentHashMap
 
 private data class GenericTypeName(val baseType: String, val params: List<GenericTypeName>) {
    fun toQualifiedName(): QualifiedName {
@@ -17,10 +18,9 @@ private data class GenericTypeName(val baseType: String, val params: List<Generi
 // Note - tests for this are currently in Vyne, let's move them
 //
 object QualifiedNameParser {
-   private val nameCache = CacheBuilder.newBuilder()
-      .build<String,QualifiedName>()
+   private val nameCache = ConcurrentHashMap<String, QualifiedName>()
    fun parse(s: String): QualifiedName {
-      return nameCache.get(s) {
+      return nameCache.getOrPut(s) {
          // If there's a # reference (like for a field reference), we strip it
          // out before parsing
          val sanitized = s.split("#")[0]
