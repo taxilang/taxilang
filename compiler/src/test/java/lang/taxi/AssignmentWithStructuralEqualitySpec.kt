@@ -30,7 +30,8 @@ class AssignmentWithStructuralEqualitySpec : DescribeSpec({
             val notAPerson = schema.model("NotAPerson")
 
             // DogName is not assignable to PersonName, so structural compatibility fails
-            notAPerson.isAssignableOrErrors(person).shouldNotBeAssignable("NotAPerson is not structurally compatible with Person because Field 'name' is has incompatible types of DogName and PersonName")
+            notAPerson.isAssignableOrErrors(person)
+               .shouldNotBeAssignable("NotAPerson is not structurally compatible with Person because Field 'name' is has incompatible types of DogName and PersonName")
          }
 
          it("should allow structural compatibility when scalar fields are nominally compatible") {
@@ -101,7 +102,8 @@ class AssignmentWithStructuralEqualitySpec : DescribeSpec({
             val partialPerson = schema.model("PartialPerson")
 
             // PartialPerson is missing lastName
-            partialPerson.isAssignableOrErrors(person).shouldNotBeAssignable("PartialPerson is not structurally compatible with Person because Missing required field 'lastName': LastName'")
+            partialPerson.isAssignableOrErrors(person)
+               .shouldNotBeAssignable("PartialPerson is not structurally compatible with Person because Missing required field 'lastName': LastName'")
          }
       }
 
@@ -138,6 +140,43 @@ class AssignmentWithStructuralEqualitySpec : DescribeSpec({
             enrichedPerson.isAssignableOrErrors(person).shouldBeAssignable()
          }
 
+         it("should not permit structural assignment when fields have different accessors") {
+            val schema = """
+               type Street inherits String
+               type City inherits String
+
+               model Address {
+                  street: Street
+                  city: City
+               }
+               model FixedStreetAddress {
+                  street: Street = "This is a street"
+                  city : City
+               }
+            """.compiled()
+            schema.model("Address").isAssignableTo(schema.model("FixedStreetAddress")).shouldBeFalse()
+         }
+
+
+         it("types with different expressions are not structurally assignable") {
+            val schema = """
+         model Person {
+            contactDetails: ContactDetails
+         }
+         model ContactDetails {
+            addresses : Address[]
+         }
+         model Address {
+            streetName : StreetName inherits String
+            isPrimary : IsPrimaryAddress inherits Boolean
+         }
+
+         type PrimaryAddress inherits Address = Address[].single((IsPrimaryAddress) -> IsPrimaryAddress)
+            """.compiled()
+            //schema.model("PrimaryAddress").isAssignableTo(schema.model("ContactDetails")).shouldBeFalse()
+            schema.model("ContactDetails").isAssignableTo(schema.model("PrimaryAddress")).shouldBeFalse()
+
+         }
          it("should fail when nested object is missing required field") {
             val source = """
                type Street inherits String
@@ -164,7 +203,8 @@ class AssignmentWithStructuralEqualitySpec : DescribeSpec({
             val incompletePerson = schema.model("IncompletePerson")
 
             // IncompletePerson.address is missing city
-            incompletePerson.isAssignableOrErrors(person).shouldNotBeAssignable("IncompletePerson is not structurally compatible with Person because Field 'address' is has incompatible types of IncompletePerson\$Address and Address")
+            incompletePerson.isAssignableOrErrors(person)
+               .shouldNotBeAssignable("IncompletePerson is not structurally compatible with Person because Field 'address' is has incompatible types of IncompletePerson\$Address and Address")
          }
 
          it("should handle deeply nested structural compatibility") {
@@ -287,7 +327,22 @@ class AssignmentWithStructuralEqualitySpec : DescribeSpec({
             val dogs = schema.model("Dogs")
 
             // DogName[] is not compatible with PersonName[]
-            dogs.isAssignableOrErrors(person).shouldNotBeAssignable("Dogs is not structurally compatible with Person because Field 'names' is has incompatible types of DogName[] and PersonName[]")
+            dogs.isAssignableOrErrors(person)
+               .shouldNotBeAssignable("Dogs is not structurally compatible with Person because Field 'names' is has incompatible types of DogName[] and PersonName[]")
+         }
+      }
+
+      describe("array type compatibility") {
+         it("should not permit structural assignability between arrays of unrelated types") {
+            val schema = """
+               model Person {
+                  name : Name inherits String
+               }
+               model Film {
+                  title : Title inherits String
+               }
+            """.compiled()
+            schema.type("Person[]").isAssignableTo(schema.type("Film[]")).shouldBeFalse()
          }
       }
 
@@ -386,7 +441,8 @@ class AssignmentWithStructuralEqualitySpec : DescribeSpec({
             val notCompatible = schema.model("NotCompatible")
 
             // Even though address is compatible, firstName is not
-            notCompatible.isAssignableOrErrors(person).shouldNotBeAssignable("NotCompatible is not structurally compatible with Person because Field 'firstName' is has incompatible types of DogName and FirstName")
+            notCompatible.isAssignableOrErrors(person)
+               .shouldNotBeAssignable("NotCompatible is not structurally compatible with Person because Field 'firstName' is has incompatible types of DogName and FirstName")
          }
       }
 

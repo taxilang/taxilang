@@ -4,7 +4,9 @@ import com.winterbe.expekt.should
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import lang.taxi.types.IntersectionType
 import lang.taxi.types.PrimitiveType
+import lang.taxi.types.UnionType
 import org.spekframework.spek2.Spek
 import org.spekframework.spek2.style.specification.describe
 
@@ -52,6 +54,15 @@ class AssignmentSpec : DescribeSpec({
       it("if types are declared as primitives they are assignable") {
          PrimitiveType.STRING.isAssignableTo(schema.type("FirstName")).should.be.`true`
          PrimitiveType.INTEGER.isAssignableTo(schema.type("FirstName")).should.be.`false`
+      }
+
+      it("Any is not assignable to stricter type") {
+         schema.type("FirstName").isAssignableTo(schema.type("Any")).should.be.`true`
+         schema.type("Any").isAssignableTo(schema.type("FirstName")).should.be.`false`
+
+
+         schema.type("Any").isAssignableTo(schema.type("Person")).should.be.`false`
+         schema.type("Person").isAssignableTo(schema.type("Any")).should.be.`true`
       }
 
       it("is valid to assign a string to an enum") {
@@ -103,7 +114,8 @@ class AssignmentSpec : DescribeSpec({
       """.compiled()
          schema.type("EventDate").resolveAliases().qualifiedName.should.equal("EventDate")
          schema.objectType("Source").field("eventDate").type.resolveAliases().qualifiedName.should.equal("EventDate")
-         schema.objectType("ThingWithInlineInstant").field("eventDate").type.resolveAliases().qualifiedName.should.equal("lang.taxi.Instant")
+         schema.objectType("ThingWithInlineInstant")
+            .field("eventDate").type.resolveAliases().qualifiedName.should.equal("lang.taxi.Instant")
       }
 
       it("is possible to assign nothing to everything") {
@@ -116,6 +128,68 @@ class AssignmentSpec : DescribeSpec({
          nothing.isAssignableTo(schema.type("Person")).shouldBeTrue()
          nothing.isAssignableTo(schema.type("lang.taxi.Array<Person>")).shouldBeTrue()
          nothing.isAssignableTo(PrimitiveType.VOID).shouldBeTrue()
+      }
+
+      describe("Sum types") {
+         val schema = """
+         model FeedAEvent {
+            id : FeedAEventId inherits Int
+            message : MessageText inherits String
+         }
+         model FeedBEvent {
+            key : FeedBEventId inherits String
+            text : MessageText
+         }
+
+         model FeedAEnrichedEvent inherits FeedAEvent {
+            timestamp : Timestamp inherits Instant
+         }
+      """.compiled()
+         it("individual types of a union types not assignable") {
+            val unionTypeName = UnionType.unionTypeNameFromStrings(listOf("FeedAEvent", "FeedBEvent"))
+            val unionType = schema.type(unionTypeName)
+            val feedAEventType = schema.type("FeedAEvent")
+            val feedAEnrichedEventType = schema.type("FeedAEnrichedEvent")
+            val feedBEventType = schema.type("FeedBEvent")
+
+
+            // The parts of a union type CANNOT be assigned to a union type
+            feedAEventType.isAssignableTo(unionType).shouldBeFalse()
+            feedAEnrichedEventType.isAssignableTo(unionType).shouldBeFalse()
+            feedBEventType.isAssignableTo(unionType).shouldBeFalse()
+
+            // But the inverse is true, as A&B is an "A" and a "B"
+            unionType.isAssignableTo(feedAEventType).shouldBeTrue()
+            unionType.isAssignableTo(feedBEventType).shouldBeTrue()
+            // But A&B does not satisfy a subtype of A
+            unionType.isAssignableTo(feedAEnrichedEventType).shouldBeFalse()
+
+
+            unionType.isAssignableTo(unionType).shouldBeTrue()
+         }
+         it("individual types of an intersection type are assignable") {
+            val intersectionTypeName = IntersectionType.intersectionTypeNameFromStrings(listOf("FeedAEvent", "FeedBEvent"))
+            val unionTypeName = UnionType.unionTypeNameFromStrings(listOf("FeedAEvent", "FeedBEvent"))
+            val intersectionType = schema.type(intersectionTypeName)
+            val feedAEventType = schema.type("FeedAEvent")
+            val feedAEnrichedEventType = schema.type("FeedAEnrichedEvent")
+            val feedBEventType = schema.type("FeedBEvent")
+
+
+            // The parts of an intersection type can be assigned to an intersection type
+            feedAEventType.isAssignableTo(intersectionType).shouldBeTrue()
+            feedAEnrichedEventType.isAssignableTo(intersectionType).shouldBeTrue()
+            feedBEventType.isAssignableTo(intersectionType).shouldBeTrue()
+
+            // But not vice-verse
+            intersectionType.isAssignableTo(feedAEventType).shouldBeFalse()
+            intersectionType.isAssignableTo(feedAEnrichedEventType).shouldBeFalse()
+            intersectionType.isAssignableTo(feedBEventType).shouldBeFalse()
+
+            intersectionType.isAssignableTo(intersectionType).shouldBeTrue()
+            schema.type(unionTypeName).isAssignableTo(intersectionType).shouldBeTrue()
+            intersectionType.isAssignableTo(schema.type(unionTypeName)).shouldBeFalse()
+         }
       }
    }
 })
