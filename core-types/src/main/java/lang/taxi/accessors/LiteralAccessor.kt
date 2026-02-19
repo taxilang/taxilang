@@ -18,6 +18,18 @@ data class LiteralAccessor(val value: Any, override val returnType:Type = return
       fun isNullLiteral(accessor: LiteralAccessor) = accessor.value == NullValue
       fun typedNull(type:Type) = LiteralAccessor(NullValue, returnType = type)
 
+      // value is intentionally not nullable, as it's expected that NullValue will be passed
+      // rather than an actual null
+      // nullType is nullable because in some scenarios, it's not guaranteed (eg., it isn't know yet).
+      // if nullType is passed as null, any is used
+      fun valueOrTypedNull(value: Any, nullType: Type?): LiteralAccessor {
+         return if (value == NullValue) {
+            val nullTypeOrAny = nullType ?: PrimitiveType.ANY
+            typedNull(nullTypeOrAny)
+         } else {
+            LiteralAccessor(value)
+         }
+      }
       fun returnTypeOf(value:Any): PrimitiveType {
          return when (value) {
             is String -> PrimitiveType.STRING
