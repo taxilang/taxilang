@@ -31,7 +31,8 @@ data class UnionType(
    companion object {
       private const val PREFIX = "UnionType$"
       private const val SEPARATOR = "$$"
-      fun unionTypeName(types: List<Type>) = "$PREFIX${types.joinToString(SEPARATOR) { it.qualifiedName }}"
+      fun unionTypeName(types: List<Type>) = unionTypeNameFromStrings(types.map { it.toQualifiedName().parameterizedName })
+      fun unionTypeNameFromStrings(types: List<String>) = "$PREFIX${types.joinToString(SEPARATOR) { it }}"
       fun isUnionType(type: Type): Boolean = type is UnionType
       fun isUnionType(name: QualifiedName): Boolean = name.parameterizedName.startsWith(PREFIX)
       fun getTypeNames(qualifiedName: QualifiedName): List<QualifiedName> {
@@ -67,8 +68,9 @@ data class IntersectionType(
    companion object {
       private const val PREFIX = "Intersection$"
       private const val SEPARATOR = "$$"
-      fun intersectionTypeName(types: List<Type>) = "$PREFIX${types.joinToString(SEPARATOR) { it.qualifiedName }}"
-      fun isIntersectionType(type: Type): Boolean = type is UnionType
+      fun intersectionTypeName(types: List<Type>) = intersectionTypeNameFromStrings(types.map { it.toQualifiedName().parameterizedName })
+      fun intersectionTypeNameFromStrings(types: List<String>) = "$PREFIX${types.joinToString(SEPARATOR) { it }}"
+      fun isIntersectionType(type: Type): Boolean = type is IntersectionType
       fun isIntersectionType(name: QualifiedName): Boolean = name.parameterizedName.startsWith(PREFIX)
       fun getTypeNames(qualifiedName: QualifiedName): List<QualifiedName> {
          // I wish we could do this without string manipulation.

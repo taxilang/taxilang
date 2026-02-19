@@ -1,6 +1,7 @@
 package lang.taxi.types
 
 import arrow.core.Either
+import arrow.core.flatMap
 import arrow.core.left
 import arrow.core.right
 
@@ -66,6 +67,10 @@ object StructuralTypeChecker {
          return failWithReason("a mismatch of scalar types")
       }
 
+      if (valueType.expression != receiverType.expression) {
+         return failWithReason("types contain different expressions")
+      }
+
       // Duck typing: valueType must have all fields that receiverType requires
       // (valueType can have additional fields)
       val missingOrIncompatibleFields = receiverType.fields.mapNotNull { requiredField ->
@@ -77,7 +82,14 @@ object StructuralTypeChecker {
                   .left()
 
             else -> {
-               isFieldTypeCompatible(requiredField.name, matchingField.type, requiredField.type)
+               isFieldTypeCompatible(requiredField.name, matchingField.type, requiredField.type).flatMap { isTypeCompatible ->
+                  if (!isTypeCompatible) { // This shouldn't happen, as if false, should've been a Left with the reason.
+                     "Is not type compatible".left()
+                  } else {
+                     isFieldAssignmentCompatible(matchingField,requiredField)
+                  }
+               }
+
             }
          }
       }.filter { it.isLeft() }
@@ -89,6 +101,24 @@ object StructuralTypeChecker {
             (it as Either.Left).value
          }
          failWithReason(problems.joinToString(", "))
+      }
+   }
+
+   /**
+    * Indicates if the two fields are assignment compatible, beyond type checks (which are handled
+    * elsewhere).
+    * For now, just considers if the two fields have the same accessors.
+    * However, this could be expanded in future (with use-cases and tests)
+    */
+   fun isFieldAssignmentCompatible(
+      matchingField: Field,
+      requiredField: Field
+   ): Either<String, Boolean> {
+      return when {
+         matchingField.accessor != requiredField.accessor -> "Fields have different accessor rules".left()
+         matchingField.fieldFormat != requiredField.fieldFormat -> "Fields have different format rules".left()
+         matchingField.projection != requiredField.projection -> "Fields have different projections defined".left()
+         else -> true.right()
       }
    }
 
