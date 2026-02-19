@@ -34,6 +34,47 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
       }
    }
 
+   /**
+    * Logic for determining if two types are sum types (either intersection or union),
+    * and if they are assignable.
+    *
+    * Factored into it's own function to allow calling from Orbital, until
+    * Orbital migrates entirely to Taxi type assignment rules.
+    */
+   fun areSumTypesAssignable(
+      valueType: Type,
+      assignmentTargetType: Type
+   ): Boolean {
+      // For intersection types,
+      // A and B (or even subtypes of them) are assignable to A | B
+      if (IntersectionType.isIntersectionType(assignmentTargetType)) {
+         // This value is assignable IF it's assignable to any of the individual types within the intersection type.
+         // This rule ONLY applies to intersection types, and NOT Union types
+         val intersectionType = assignmentTargetType as IntersectionType
+         val anyMemberTypesAssignable =  intersectionType.types.any { memberType ->
+            valueType.isAssignableTo(memberType)
+         }
+         if (anyMemberTypesAssignable) {
+            return true
+         }
+      }
+
+      // For union types,
+      // the A & B is assignable to A or B
+      // But not to their subtypes
+      if (UnionType.isUnionType(valueType)) {
+         val unionType = valueType as UnionType
+         val anyMemberTypesAssignable = unionType.types.any { memberType ->
+            memberType.isAssignableTo(assignmentTargetType)
+         }
+         if (anyMemberTypesAssignable) {
+            return true
+         }
+      }
+
+      return false
+   }
+
    fun resolvesSameAs(typeA: Type, typeB: Type, considerTypeParameters: Boolean = true): Boolean {
       val unaliasedTypeA = TypeAlias.underlyingType(typeA.resolveAliases())
       val unaliasedTypeB = TypeAlias.underlyingType(typeB.resolveAliases())
@@ -59,10 +100,10 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
 
    fun isAssignableOrErrors(
       valueType: Type, assignmentTargetType: Type, considerTypeParameters: Boolean = true,
-      permitStructurallyCompatible: Boolean = true
+      permitStructurallyCompatible: Boolean = false
    ): Either<String, Boolean> {
       fun failWithReason(reason: String): Either<String,Boolean> {
-         return "Type ${valueType.toQualifiedName().shortDisplayName} is not assignable to ${assignmentTargetType.toQualifiedName().shortDisplayName}: reason".left()
+         return "Type ${valueType.toQualifiedName().shortDisplayName} is not assignable to ${assignmentTargetType.toQualifiedName().shortDisplayName}: $reason".left()
       }
       val valueTypeWithoutAliases = valueType.resolveAliases()
       val assignmentTargetTypeWithoutAliases = assignmentTargetType.resolveAliases()
@@ -74,6 +115,10 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
          return TypesAreAssignable
       }
       if (valueTypeWithoutAliases.resolvesSameAs(assignmentTargetTypeWithoutAliases, considerTypeParameters)) {
+         return TypesAreAssignable
+      }
+
+      if (areSumTypesAssignable(valueTypeWithoutAliases,assignmentTargetTypeWithoutAliases)) {
          return TypesAreAssignable
       }
 
@@ -98,6 +143,12 @@ class TypeChecker(val enabled: FeatureToggle = FeatureToggle.DISABLED) {
       // We allow naked primitives to be assigned to compatible
       // subtypes.  This allows assignments like xpath() and jsonPath() to work
       if (valueTypeWithoutAliases is PrimitiveType &&
+         // MP 18-Feb-26:
+         // We weren't checking if the assignmentType is a primitive.
+         // However, we need to ensure this, otherwise Any.isAssignableTo(Person), which is false.
+         // The legacy type checker in Vyne asserted this already.
+         assignmentTargetTypeWithoutAliases.isScalar &&
+         assignmentTargetTypeWithoutAliases.basePrimitive != PrimitiveType.ANY &&
          assignmentTargetTypeWithoutAliases.basePrimitive == valueTypeWithoutAliases
       ) {
          return TypesAreAssignable
