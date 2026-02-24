@@ -32,7 +32,7 @@ class FieldCompiler(
 
    private val fieldNamesToDefinitions: Map<String, TaxiParser.TypeMemberDeclarationContext> by lazy {
       fun getFieldNameAndDeclarationContext(memberDeclaration: TaxiParser.TypeMemberDeclarationContext): Pair<String, TaxiParser.TypeMemberDeclarationContext> {
-         return TokenProcessor.unescape(memberDeclaration.fieldDeclaration().identifier().text) to memberDeclaration
+         return memberDeclaration.fieldDeclaration().identifier().text to memberDeclaration
       }
 
       val fields = typeBody.memberDeclarations
@@ -78,15 +78,6 @@ class FieldCompiler(
    }
 
    fun compileAllFields(): List<Field> {
-      // SPIKE: Removing Conditional Fields
-//      val namespace = typeBody.findNamespace()
-//      val conditionalFieldStructures = typeBody.conditionalTypeDeclarations.mapNotNull { conditionalFieldBlock ->
-//         conditionalFieldSetProcessor.compileConditionalFieldStructure(conditionalFieldBlock, namespace)
-//            .collectErrors(errors).getOrElse { null }
-//      }
-
-//      val fieldsWithConditions = conditionalFieldStructures.flatMap { it.fields }
-
       val fields = buildObjectFields(typeBody.memberDeclarations)
 
       val spreadFields = buildSpreadFieldsIfEnabled()

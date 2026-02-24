@@ -19,6 +19,7 @@ import lang.taxi.linter.LinterRules
 import lang.taxi.types.ArgumentSelector
 import lang.taxi.types.FormulaOperator
 import lang.taxi.types.LambdaExpressionType
+import lang.taxi.types.MemberTypeReferenceExpression
 import lang.taxi.types.ObjectType
 import lang.taxi.types.PrimitiveType
 import lang.taxi.types.TypeReferenceSelector
@@ -566,6 +567,25 @@ namespace pkgB {
             .typeDoc.should.equal("Is a foo")
       }
 
+      it("is valid to reference a function parameter by name") {
+         val function = """
+            model Person {
+                name : Name inherits String
+            }
+            model Company {
+                employees: Person[]
+            }
+            function upperCaseName(person:Person):Name -> person::Name.upperCase()
+         """.compiled()
+            .function("upperCaseName")
+         function.definition!!.parameters.shouldHaveSize(1)
+         val body = function.definition!!.body!!
+            .shouldBeInstanceOf<ExtensionFunctionExpression>()
+         body.receiverValue.shouldBeInstanceOf<MemberTypeReferenceExpression>()
+            .argumentSelector!!.scopeWithPath.shouldBe("person")
+
+      }
+
 
       it("is possible to declare functions in expression types") {
          val expression = """
@@ -613,6 +633,35 @@ namespace pkgB {
                .objectType("reduce")
             TODO()
          }
+
+         it("reports an error if the arguments are of the wrong collection type") {
+            val error = """
+               model Film {}
+               model Actor {}
+               function onlyFilm(films:Film[]):Film -> films.getAtIndex(0)
+            """.compiledWithQueryProducingCompilationException("""
+               given { actors: Actor[] = [{}] }
+               find {
+                  // actors is not assignable to films
+                  one: Film = onlyFilm(actors)
+               }
+            """.trimIndent())
+            error.errors.shouldContainMessage("Type mismatch. Type of lang.taxi.Array<Actor> is not assignable to type lang.taxi.Array<Film>")
+         }
+         it("reports an error if the argument parameter is assigned primitive type") {
+            val error = """
+               model Film {}
+               function onlyFilm(films:Film[]):Film -> films.getAtIndex(0)
+//               function onlyFilm(films:Int):Int -> films
+            """.compiledWithQueryProducingCompilationException("""
+               find {
+                  // String is not assignable to films
+                  one: Film = onlyFilm("films")
+               }
+            """.trimIndent())
+            error.errors.shouldContainMessage("Type mismatch. Type of lang.taxi.String is not assignable to type lang.taxi.Array<Film>")
+         }
+
          // orb-715
          it("reports error if a lambda argument is supplied with an arg of the wrong type") {
             val f = """

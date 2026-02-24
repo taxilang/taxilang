@@ -17,6 +17,7 @@ import org.eclipse.aether.graph.DependencyNode
 import org.eclipse.aether.installation.InstallRequest
 import org.eclipse.aether.repository.LocalRepository
 import org.eclipse.aether.repository.RemoteRepository
+import org.eclipse.aether.repository.WorkspaceReader
 import org.eclipse.aether.resolution.ArtifactRequest
 import org.eclipse.aether.resolution.ArtifactResolutionException
 import org.taxilang.packagemanager.layout.TaxiArtifactType
@@ -31,12 +32,28 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
+interface DependencyFetcher {
+   fun fetchDependencies(projectConfig: TaxiPackageProject): List<TaxiPackageProject>
+}
+
+typealias DependencyFetcherProvider = (TaxiPackageProject) -> DependencyFetcher
+
+val NoOpDependencyFetcherProvider: DependencyFetcherProvider = { NoOpDependencyFetcher }
+
+val DefaultDependencyFetcherProvider: DependencyFetcherProvider = { project ->
+   PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(project))
+}
+
+object NoOpDependencyFetcher : DependencyFetcher {
+   override fun fetchDependencies(projectConfig: TaxiPackageProject): List<TaxiPackageProject> = emptyList()
+}
+
 class PackageManager(
    private val importerConfig: ImporterConfig,
    private val repositorySystem: RepositorySystem,
    private val repositorySystemSession: RepositorySystemSession,
    private val defaultRepositories: List<RemoteRepository> = listOf(GitRepositorySupport.GIT_REMOTE_REPOSITORY)
-) {
+) : DependencyFetcher {
    init {
       configureLocalRepository()
    }
@@ -49,8 +66,9 @@ class PackageManager(
    }
 
    companion object {
-      fun withDefaultRepositorySystem(config: ImporterConfig): PackageManager {
-         val (system, session) = RepositorySystemProvider.build()
+      fun withDefaultRepositorySystem(config: ImporterConfig, workspaceReader: WorkspaceReader? = null): PackageManager {
+         val (system, session) = RepositorySystemProvider
+            .build(workspaceReader)
          val packageManager = PackageManager(config, system, session)
          return packageManager
       }
@@ -86,15 +104,14 @@ class PackageManager(
       return artifactPath.toPath().parent
    }
 
-   fun fetchDependencies(projectConfig: TaxiPackageProject): List<TaxiPackageProject> {
+   override fun fetchDependencies(projectConfig: TaxiPackageProject): List<TaxiPackageProject> {
       log().info("Fetching dependencies for ${projectConfig.identifier.id}")
       val request = buildDependencyRequest(projectConfig)
       val result = try {
          repositorySystem.collectDependencies(repositorySystemSession, request)
       } catch (e: DependencyCollectionException) {
          log().error("Failed to collect dependencies: ${e.message}")
-         throw e
-//         return emptyList()
+         throw TaxiDependencyCollectionException(projectConfig, e)
       }
 
       val artifactRequests = collectArtifactRequests(result.root.children)
@@ -106,8 +123,7 @@ class PackageManager(
          )
       } catch (e: ArtifactResolutionException) {
          log().error("Failed to resolve artifacts: ${e.message}")
-         throw e
-//         return emptyList()
+         throw TaxiArtifactResolutionException(projectConfig, e)
       }
 
       return resolved.map { processArchive(it.artifact.file) }
@@ -225,3 +241,15 @@ fun PackageIdentifier.asDependency(file: Path? = null, extension: String? = null
       "compile"
    )
 }
+
+/**
+ * A base class for configuration exceptions - covers things that happen after the
+ * project file has been read. eg., issues with dependency resolutions, etc.
+ * This extends the underlying exceptions to add access to the TaxiPackageProject
+ */
+interface TaxiConfigurationException  {
+   val project: TaxiPackageProject
+   val message: String?
+}
+class TaxiArtifactResolutionException(override val project: TaxiPackageProject, e: ArtifactResolutionException) : ArtifactResolutionException(e.results, e.message, e), TaxiConfigurationException
+class TaxiDependencyCollectionException(override val project: TaxiPackageProject, e: DependencyCollectionException) : DependencyCollectionException(e.result, e.message, e), TaxiConfigurationException

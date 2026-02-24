@@ -6,6 +6,8 @@ import lang.taxi.types.QualifiedName
 object Collections {
    val functions: List<FunctionApi> = listOf(
       Contains,
+      ContainsAll,
+      ContainsAny,
       AllOf,
       AnyOf,
       NoneOf,
@@ -23,7 +25,14 @@ object Collections {
       Intersection,
       ListOf,
       JoinToString,
-      IfEmpty
+      IfEmpty,
+      OrEmpty,
+      Append,
+      Size,
+      IsNullOrEmpty,
+      CollectAllInstances,
+      IndexOfItem
+
    )
 }
 
@@ -195,6 +204,25 @@ object AllOf : FunctionApi, HasRunnableExamples {
    )
 }
 
+object CollectAllInstances : FunctionApi {
+   override val taxi: String =
+      """[[ Collects all the instances of the provided type that are currently available in the data context.
+
+          Normally, searches for an instance of a type will return null if the search leads to ambiguous results.
+          Specifically - when not using this function:
+           - searching for instance of T will return T if exactly one item is present, or null if >1
+           - searching for an instance of T[] will return:
+              - All T instances if there are no collections present
+              - However, if there is a collection of T present (T[]), then will return it
+              - If there are multiple collections of T present (T[][]), then the search is ambiguous, and returns null
+
+
+          This  method disables ambiguity checks, and returns all known instances, including merging all collections
+          ]]
+         declare extension function <T> collectAllInstances(collection: lang.taxi.Type<T>): T""".trimIndent()
+   override val name: QualifiedName = stdLibName("collectAllInstances")
+}
+
 object All : FunctionApi {
    override val taxi: String =
       """[[ Returns true if all of the items in the collection satisfy the predicate ]]
@@ -254,6 +282,40 @@ find {
 
       )
    )
+}
+
+object ContainsAll : FunctionApi {
+   override val taxi: String = """
+      [[
+      Returns `true` if the collection contains all the specified search targets.
+
+      ```taxi
+      // Check if a user's roles include admin privileges
+      find { user: User } as {
+         hasAdminAccess: user.roles.containsAll("ADMIN", "HR")
+      }
+      ```
+      ]]
+      declare extension function <T> containsAll(collection: T[], searchTarget:T[]): Boolean""".trimIndent()
+   override val name: QualifiedName = stdLibName("containsAll")
+
+}
+
+object ContainsAny : FunctionApi {
+   override val taxi: String = """
+      [[
+      Returns `true` if the collection contains all the specified search targets.
+
+      ```taxi
+      // Check if a user's roles include admin privileges
+      find { user: User } as {
+         hasAdminAccess: user.roles.containsAny("ADMIN", "HR")
+      }
+      ```
+      ]]
+      declare extension function <T> containsAny(collection: T[], searchTarget:T[]): Boolean""".trimIndent()
+   override val name: QualifiedName = stdLibName("containsAny")
+
 }
 
 object ExactlyOne : FunctionApi, HasRunnableExamples {
@@ -568,6 +630,32 @@ find {
    )
 }
 
+object Size : FunctionApi {
+   override val taxi: String = """
+      [[ Returns the number of elements in the collection ]]
+      declare extension function <T> size(collection:T[]):Int
+      """
+   override val name: QualifiedName = stdLibName("size")
+}
+
+object IsNullOrEmpty : FunctionApi {
+   override val taxi: String = """
+      [[ Returns true if the provided collection is either null, or contains zero elements ]]
+      declare extension function <T> isNullOrEmpty(collection:T[]):Boolean
+      """
+   override val name: QualifiedName = stdLibName("isNullOrEmpty")
+
+}
+
+// Named to disambiguate between String.IndexOf and Array.IndexOf
+object IndexOfItem : FunctionApi {
+   override val taxi: String = """
+      [[ Returns the index of an item within a collection, or -1 if the item was not found ]]
+      declare extension function <T> indexOfItem(collection:T[], searchItem: T):Int
+      """
+   override val name: QualifiedName = stdLibName("indexOfItem")
+}
+
 object GetAtIndex : FunctionApi, HasRunnableExamples {
    override val taxi: String = """
       [[
@@ -677,9 +765,9 @@ object Filter : FunctionApi, HasRunnableExamples {
                }
                find {
                   // Names of seniors (over 70)
-                  seniorFriends: Friend[] = friends.filter((friend:Friend) -> friend.age > 70) as Name[]
+                  seniorFriends: Name[] = friends.filter((friend:Friend) -> friend.age > 70) as Name[]
                   // Names of young adults (under 30)
-                  youngFriends: Friend[] = friends.filter((friend:Friend) -> friend.age < 30) as Name[]
+                  youngFriends: Name[] = friends.filter((friend:Friend) -> friend.age < 30) as Name[]
                }
             """.trimIndent(),
             expectedJson = """{
@@ -855,4 +943,22 @@ object IfEmpty : FunctionApi {
    """.trimIndent()
 
    override val name: QualifiedName = stdLibName("ifEmpty")
+}
+
+object OrEmpty : FunctionApi {
+   override val taxi: String = """
+   [[ If the provided source array is null, returns an empty collection ]]
+   declare extension function <T> orEmpty(source:T[]): T[]
+   """.trimIndent()
+
+   override val name: QualifiedName = stdLibName("orEmpty")
+}
+
+
+object Append : FunctionApi {
+   override val taxi: String = """
+   [[ Returns a new collection, containing the elements of array1, then the elements of array2 ]]
+   declare extension function <T> append(array1: T[], array2: T[]):T[]
+   """
+   override val name: QualifiedName = stdLibName("append")
 }

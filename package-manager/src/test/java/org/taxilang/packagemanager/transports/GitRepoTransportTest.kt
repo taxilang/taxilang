@@ -44,6 +44,21 @@ class GitRepoTransportTest {
    }
 
    @Test
+   fun `resolves uris to git workspace directories correctly`() {
+      GitRepoTransport.uriToGitWorkspaceDirectory(tempWorkdir.toPath(),"https://github.com/taxi-lang/test-project-a.git")
+         .relativeFrom(tempWorkdir)
+         .shouldBe("github.com/taxi-lang/test-project-a/@default")
+
+      GitRepoTransport.uriToGitWorkspaceDirectory(tempWorkdir.toPath(),"https://github.com/taxi-lang/test-project-a.git#0.34.0")
+         .relativeFrom(tempWorkdir)
+         .shouldBe("github.com/taxi-lang/test-project-a/0.34.0")
+
+      GitRepoTransport.uriToGitWorkspaceDirectory(tempWorkdir.toPath(),"https://github.com/taxi-lang/test-project-a.git#feature/my-branch")
+         .relativeFrom(tempWorkdir)
+         .shouldBe("github.com/taxi-lang/test-project-a/feature/my-branch")
+   }
+
+   @Test
    fun `will load dependencies from remote git repo`() {
       // Base Project
       val (packageIdentifier, baseProjectPath) = PackageManagerTest.createTaxiProject(
@@ -154,6 +169,10 @@ class GitRepoTransportTest {
 
    }
 
+}
+
+private fun Path.relativeFrom(tempWorkdir: File): String {
+   return tempWorkdir.toPath().relativize(this).toString()
 }
 
 fun buildPackageManager(cacheDir:Path): PackageManager {

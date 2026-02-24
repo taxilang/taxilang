@@ -1,15 +1,24 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2025-05-13
+releaseDate: 2026-02-17
 title: next release notes
 ---
 ## next
-2025-05-13
+2026-02-17
+
+### Bug Fixes
+
+* **assignability:** fix isAssignable() for arrays when not using structural compatibility ([0b3270c](https://gitlab.com/taxi-lang/taxi-lang/commit/0b3270c184208900fbfb907d423fb18c5d06e5bd))
+* **core:** move unescaping of reserved words to the grammar ([6f9bffb](https://gitlab.com/taxi-lang/taxi-lang/commit/6f9bffb4e923268ab19ad6a9b40ccb6ef9d5b6dd))
+* **http:** added missing verbs OPTIONS and HEAD ([2167efb](https://gitlab.com/taxi-lang/taxi-lang/commit/2167efb7cdb71a005b903dcc08686a292a6f1325))
+
 
 ### Features
 
-* **openapi:** improve operation kind detection based on HTTP methods ([8b223e3](https://gitlab.com/taxi-lang/taxi-lang/commit/8b223e33bedd4b220b6f1a0a49fe78bc434c710d))
+* **compiler:** restore duplicate type and service error detection ([b8015d9](https://gitlab.com/taxi-lang/taxi-lang/commit/b8015d92c273981fb9e5a98ca5f4edf8c1ea723f))
+* **language-server:** add context help and diagnostics for taxi.conf files ([1de0eab](https://gitlab.com/taxi-lang/taxi-lang/commit/1de0eaba91ecebe29027caeed3369d55c601e643))
+* support filtering of imports in the compiler ([5027557](https://gitlab.com/taxi-lang/taxi-lang/commit/5027557f8a9ffda5f67d9c8467ea4f7442529abc))
 
 
 

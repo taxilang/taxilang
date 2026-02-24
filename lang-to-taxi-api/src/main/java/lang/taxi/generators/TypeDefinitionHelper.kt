@@ -22,6 +22,15 @@ data class TypeDefinitionHelper private constructor(private val hints: List<Type
       }
    }
 
+   val isDefiningField = hints.any { it is FieldName }
+   val hasExplicitName = hints.any { it is SchemaMetadataTaxiDefinition }
+
+   /**
+    * When parsing a type, indicates if we should consider creating a sepearte
+    * semantic subtype of this type
+    */
+   val considerCreatingSemanticSubtype = isDefiningField && !hasExplicitName
+
    fun declaresNewType(declarationLocation: SchemaTypeDeclaration.DeclarationLocation): Boolean {
       // We take the most recently appended TypeDeclarationHint
       val mostRecentDefinition = this.hints.reversed()
@@ -80,6 +89,7 @@ interface TypeNameHint : TypeDefinitionHint{
 }
 
 data class NamespacedType(val namespace: String, val typeName: String) : TypeNameHint {
+   constructor(qualifiedName: QualifiedName) : this(qualifiedName.namespace, qualifiedName.typeName)
    override fun decorateName(name: QualifiedName?): QualifiedName? {
       if (name == null) return QualifiedName(namespace, typeName)
       TODO("How does NamespacedType decorate?")
@@ -92,7 +102,7 @@ data class FieldName(val fieldName: String) : TypeNameHint {
          .toCapitalizedWords()
 
       val nameParts = listOfNotNull(
-         name?.parameterizedName?.toLowerCase(),
+         name?.parameterizedName?.lowercase(),
          thisNamePart
       )
       return QualifiedName.from(nameParts.joinToString("."))

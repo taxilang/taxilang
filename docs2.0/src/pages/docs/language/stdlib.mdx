@@ -314,6 +314,39 @@ This example demonstrates how to use `anyOf()` to verify if a user meets any of 
 
 ------
 
+### append
+`taxi.stdlib.append`
+
+```taxi
+declare extension function <T> append(array1: T[], array2: T[]):T[]
+```
+
+Returns a new collection, containing the elements of array1, then the elements of array2
+
+------
+
+### collectAllInstances
+`taxi.stdlib.collectAllInstances`
+
+```taxi
+declare extension function <T> collectAllInstances(collection: lang.taxi.Type<T>): T
+```
+
+Collects all the instances of the provided type that are currently available in the data context.
+
+         Normally, searches for an instance of a type will return null if the search leads to ambiguous results.
+         Specifically - when not using this function:
+          - searching for instance of T will return T if exactly one item is present, or null if >1
+          - searching for an instance of T[] will return:
+             - All T instances if there are no collections present
+             - However, if there is a collection of T present (T[]), then will return it
+             - If there are multiple collections of T present (T[][]), then the search is ambiguous, and returns null
+
+
+         This  method disables ambiguity checks, and returns all known instances, including merging all collections
+
+------
+
 ### contains
 `taxi.stdlib.contains`
 
@@ -344,6 +377,42 @@ undefined
   "stackId" : null
 }
 }></PlaygroundSnippet>
+
+------
+
+### containsAll
+`taxi.stdlib.containsAll`
+
+```taxi
+declare extension function <T> containsAll(collection: T[], searchTarget:T[]): Boolean
+```
+
+Returns `true` if the collection contains all the specified search targets.
+
+```taxi
+// Check if a user's roles include admin privileges
+find { user: User } as {
+   hasAdminAccess: user.roles.containsAll("ADMIN", "HR")
+}
+```
+
+------
+
+### containsAny
+`taxi.stdlib.containsAny`
+
+```taxi
+declare extension function <T> containsAny(collection: T[], searchTarget:T[]): Boolean
+```
+
+Returns `true` if the collection contains all the specified search targets.
+
+```taxi
+// Check if a user's roles include admin privileges
+find { user: User } as {
+   hasAdminAccess: user.roles.containsAny("ADMIN", "HR")
+}
+```
 
 ------
 
@@ -404,7 +473,7 @@ This example demonstrates how to use `filter()` to find friends who meet a certa
 
 <PlaygroundSnippet scenario={{
   "schema" : "model Friend {\n   name: Name inherits String\n   age: Age inherits Int\n}",
-  "query" : "given {\n   friends: Friend[] = [\n      { name: 'Jim', age: 20 },\n      { name: 'Jack', age: 80 },\n      { name: 'Alice', age: 75 },\n      { name: 'Bob', age: 30 }\n   ]\n}\nfind {\n   // Names of seniors (over 70)\n   seniorFriends: Friend[] = friends.filter((friend:Friend) -> friend.age > 70) as Name[]\n   // Names of young adults (under 30)\n   youngFriends: Friend[] = friends.filter((friend:Friend) -> friend.age < 30) as Name[]\n}",
+  "query" : "given {\n   friends: Friend[] = [\n      { name: 'Jim', age: 20 },\n      { name: 'Jack', age: 80 },\n      { name: 'Alice', age: 75 },\n      { name: 'Bob', age: 30 }\n   ]\n}\nfind {\n   // Names of seniors (over 70)\n   seniorFriends: Name[] = friends.filter((friend:Friend) -> friend.age > 70) as Name[]\n   // Names of young adults (under 30)\n   youngFriends: Name[] = friends.filter((friend:Friend) -> friend.age < 30) as Name[]\n}",
   "parameters" : { },
   "stubs" : [ ],
   "expectedJson" : "{\n               \"seniorFriends\": [\n                  \"Jack\",\n                  \"Alice\"\n               ],\n               \"youngFriends\": [\n                  \"Jim\"\n               ]\n            }",
@@ -511,6 +580,17 @@ If the provided source array is empty, returns the value from the default
 
 ------
 
+### indexOfItem
+`taxi.stdlib.indexOfItem`
+
+```taxi
+declare extension function <T> indexOfItem(collection:T[], searchItem: T):Int
+```
+
+Returns the index of an item within a collection, or -1 if the item was not found
+
+------
+
 ### intersection
 `taxi.stdlib.intersection`
 
@@ -541,6 +621,17 @@ This example demonstrates how to use `intersection()` to find common elements be
   "stackId" : null
 }
 }></PlaygroundSnippet>
+
+------
+
+### isNullOrEmpty
+`taxi.stdlib.isNullOrEmpty`
+
+```taxi
+declare extension function <T> isNullOrEmpty(collection:T[]):Boolean
+```
+
+Returns true if the provided collection is either null, or contains zero elements
 
 ------
 
@@ -663,6 +754,17 @@ This example demonstrates how to use `noneOf()` to verify if a user lacks all sp
 
 ------
 
+### orEmpty
+`taxi.stdlib.orEmpty`
+
+```taxi
+declare extension function <T> orEmpty(source:T[]): T[]
+```
+
+If the provided source array is null, returns an empty collection
+
+------
+
 ### single
 `taxi.stdlib.single`
 
@@ -727,6 +829,17 @@ undefined
   "stackId" : null
 }
 }></PlaygroundSnippet>
+
+------
+
+### size
+`taxi.stdlib.size`
+
+```taxi
+declare extension function <T> size(collection:T[]):Int
+```
+
+Returns the number of elements in the collection
 
 ## Dates
 
@@ -806,6 +919,19 @@ declare function <T> parseDate(String):T
 
 Numbers 'n' such. Maths for the brits.
 
+### average
+`taxi.stdlib.average`
+
+```taxi
+declare extension function average(values: Any[]):Decimal
+```
+
+Returns an average value of elements in the collection.
+Function is defined as Any[], but only because of a lack of overloads in the
+language currently. Passing non-numeric values will cause exceptions
+
+------
+
 ### max
 `taxi.stdlib.max`
 
@@ -850,7 +976,7 @@ Utilities for dealing with equality, etc
 `taxi.stdlib.emptyInstance`
 
 ```taxi
-declare extension function <A> emptyInstance(instanceType:Type<A>): A
+declare extension function <A> emptyInstance(instanceType:lang.taxi.Type<A>): A
 ```
 
 Returns an instance of the requested type, with all properties empty.

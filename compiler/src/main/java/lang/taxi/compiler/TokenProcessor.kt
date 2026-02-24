@@ -44,16 +44,16 @@ import kotlin.collections.set
 
 class TokenProcessor(
    val tokens: Tokens,
-   importSources: List<TaxiDocument> = emptyList(),
+   private val importSources: List<TaxiDocument> = emptyList(),
    collectImports: Boolean = true,
    val typeChecker: TypeChecker,
-   private val linter: Linter
+   private val linter: Linter,
+   private val importFilter: ImportSymbolFilter
 ) {
 
    companion object {
-      fun unescape(text: String): String {
-         return text.removeSurrounding("`")
-      }
+      @Deprecated("Unescaping reserved words is handled at the grammar level now, and is not neccessary")
+      fun unescape(text: String): String = text.unescaped()
 
    }
 
@@ -67,7 +67,8 @@ class TokenProcessor(
       emptyList(),
       collectImports,
       typeChecker,
-      linter
+      linter,
+      ImportSymbolFilters.IncludeEverything
    )
 
    private var createEmptyTypesPerformed: Boolean = false
@@ -77,6 +78,7 @@ class TokenProcessor(
    private val policies = mutableListOf<Policy>()
    private val functions = mutableListOf<Function>()
    private val annotations = mutableListOf<Annotation>()
+   @Deprecated("views are deprecated")
    private val views = mutableListOf<View>()
 
    val errors = mutableListOf<CompilationError>()
@@ -95,7 +97,7 @@ class TokenProcessor(
          types
       } else {
          emptyList()
-      }
+      }.filter { token -> importFilter(token.qualifiedName) }
 
       typeSystem = TypeSystem(importedTypes)
       synonymRegistry = SynonymRegistry(typeSystem)
@@ -103,17 +105,26 @@ class TokenProcessor(
 
    fun buildTaxiDocument(): Pair<List<CompilationError>, TaxiDocument> {
       compile()
-      // TODO: Unsure if including the imported types here is a good iddea or not.
       val types = typeSystem.typeList(includeImportedTypes = true).toSet()
+
+      fun <T: Named> List<T>.applyImportFiltering():List<T> {
+         return this.filter { item ->
+            importFilter(item.qualifiedName)
+         }
+      }
+
+      // MP: 27-Jan-26: Previously we did not include imported services / functions / policies etc
+      // here. This was likely wrong, and broke things when we started fixing duplicate imports.
+      // However, this may have knock-on effects (targeted for Taxi 1.71)
       return errors to TaxiDocument(
-         types,
-         services.toSet(),
-         policies.toSet(),
-         functions.toSet(),
-         annotations.toSet(),
-         views.toSet(),
-         queries.toSet(),
-         topLevelExpressions.toSet()
+         types = types,
+         services = (importSources.flatMap { it.services }.applyImportFiltering() + services).toSet(),
+         policies = (importSources.flatMap { it.policies }.applyImportFiltering() + policies).toSet(),
+         functions = (importSources.flatMap { it.functions }.applyImportFiltering() + functions).toSet(),
+         annotations = (importSources.flatMap { it.annotations }.applyImportFiltering() + annotations).toSet(),
+         views = (importSources.flatMap { it.views }.applyImportFiltering() + views).toSet(),
+         queries = (importSources.flatMap { it.queries }.applyImportFiltering() + queries).toSet(),
+         expressions = topLevelExpressions.toSet(),
       )
    }
 
@@ -137,7 +148,7 @@ class TokenProcessor(
    }
 
    fun findDeclaredServiceNames(): List<QualifiedName> {
-      return tokens.unparsedServices.map { (name, _) ->
+      return tokens.unparsedServices.map { (name, _, _) ->
          QualifiedName.from(name)
       }
    }
@@ -146,11 +157,9 @@ class TokenProcessor(
       createEmptyTypes()
 
       // We need to check all the ObjectTypes, to see if they declare any inline type aliases
-      val inlineTypeAliases = tokens.unparsedTypes.toList().filter { (_, tokenPair) ->
-         val (_, ctx) = tokenPair
+      val inlineTypeAliases = tokens.unparsedTypes.filter { (_, _, ctx) ->
          ctx is TypeDeclarationContext
-      }.flatMap { (_, tokenPair) ->
-         val (namespace, ctx) = tokenPair
+      }.flatMap { (_, namespace, ctx) ->
          val typeCtx = ctx as TypeDeclarationContext
          val typeAliasNames = typeCtx.typeBody()?.typeMemberDeclaration()
             ?.filter { memberDeclaration ->
@@ -244,16 +253,16 @@ class TokenProcessor(
       tokensCurrentlyCompiling.add(named.qualifiedName)
       val result = when {
          named is EnumType -> {
-            val token = tokens.unparsedTypes[named.qualifiedName]
+            val token = tokens.unparsedTypes.find { (name, _, _) -> name == named.qualifiedName }
                ?: return context.createCompilationError("An internal error occurred: Cannot compile requsted token ${named.qualifiedName} as it was not found")
-            compileEnum(namespace, named.qualifiedName, token.second as EnumDeclarationContext)
+            compileEnum(namespace, named.qualifiedName, token.third as EnumDeclarationContext)
                .map { it as T }
          }
 
          named is Type -> {
-            val token = tokens.unparsedTypes[named.qualifiedName]
+            val token = tokens.unparsedTypes.find { (name, _, _) -> name == named.qualifiedName }
                ?: return context.createCompilationError("An internal error occurred: Cannot compile requsted token ${named.qualifiedName} as it was not found")
-            compileType(namespace, named.qualifiedName, token.second as TypeDeclarationContext)
+            compileType(namespace, named.qualifiedName, token.third as TypeDeclarationContext)
                .map { it as T }
          }
 
@@ -308,9 +317,8 @@ class TokenProcessor(
             }
       }
 
-      this.tokens.namedQueries.forEach { (namespace, namedQueryContext) ->
-         val queryName = namedQueryContext.queryName().identifier().text
-         val queryQualifiedName = QualifiedName(namespace, queryName)
+      this.tokens.namedQueries.forEach { (qualifiedName, namespace, namedQueryContext) ->
+         val queryQualifiedName = QualifiedName.from(qualifiedName)
          val annotations = collateAnnotations(namedQueryContext.annotation())
          val docs = parseTypeDoc(namedQueryContext.typeDoc())
          val parametersOrErrors =
@@ -400,10 +408,10 @@ class TokenProcessor(
 
    fun findDefinition(qualifiedName: String): ParserRuleContext? {
       createEmptyTypes()
-      val definitions = this.tokens.unparsedTypes.filter { it.key == qualifiedName }
+      val definitions = this.tokens.unparsedTypes.filter { (name, _, _) -> name == qualifiedName }
       return when {
          definitions.isEmpty() -> null
-         definitions.size == 1 -> definitions.values.first().second
+         definitions.size == 1 -> definitions.first().third
          else -> {
             error("Found multiple definitions for $qualifiedName - this shouldn't happen")
          }
@@ -414,10 +422,10 @@ class TokenProcessor(
       if (createEmptyTypesPerformed) {
          return
       }
-      tokens.unparsedFunctions.forEach { tokenName, (_, token) ->
+      tokens.unparsedFunctions.forEach { (tokenName, _, token) ->
          typeSystem.register(Function.undefined(tokenName))
       }
-      tokens.unparsedTypes.forEach { tokenName, (_, token) ->
+      tokens.unparsedTypes.forEach { (tokenName, _, token) ->
          when (token) {
             is AnnotationTypeDeclarationContext -> typeSystem.register(AnnotationType.undefined(tokenName))
             is EnumDeclarationContext -> typeSystem.register(EnumType.undefined(tokenName))
@@ -425,9 +433,8 @@ class TokenProcessor(
             is TypeAliasDeclarationContext -> typeSystem.register(TypeAlias.undefined(tokenName))
          }
       }
-      val serviceDefinitions = tokens.unparsedServices.map { entry ->
-         val qualifiedName = entry.key
-         val serviceBody = entry.value.second.serviceBody()
+      val serviceDefinitions = tokens.unparsedServices.map { (qualifiedName, _, context) ->
+         val serviceBody = context.serviceBody()
          val operations = serviceBody?.serviceBodyMember()
             ?.mapNotNull { it.serviceOperationDeclaration() }
             ?.map { operationDeclaration -> operationDeclaration.operationSignature().identifier().text }
@@ -441,25 +448,25 @@ class TokenProcessor(
    private fun compileTokens() {
       val enumUnparsedTypes = tokens
          .unparsedTypes
-         .filter { it.value.second is EnumDeclarationContext }
+         .filter { (_, _, context) -> context is EnumDeclarationContext }
 
       val nonEnumParsedTypes = tokens
          .unparsedTypes
-         .filter { it.value.second !is EnumDeclarationContext }
+         .filter { (_, _, context) -> context !is EnumDeclarationContext }
 
       enumUnparsedTypes
          .plus(nonEnumParsedTypes)
-         .forEach { (tokenName, namespaceTokenPair) ->
-            val (_, token) = namespaceTokenPair
+         .forEach { (tokenName, _, token) ->
             compileToken(tokenName, token)
          }
    }
 
    private fun compileToken(tokenName: String, token: ParserRuleContext) {
-      if (tokens.unparsedInlineTypes.containsKey(tokenName)) {
+      val inlineTypeEntry = tokens.unparsedInlineTypes.find { (name, _) -> name == tokenName }
+      if (inlineTypeEntry != null) {
          // The requested type is defined inline.
          // Rather than compile the requested type, compile the type that declares it.
-         val inlineTypeDeclarationType = tokens.unparsedInlineTypes.get(tokenName)!!
+         val inlineTypeDeclarationType = inlineTypeEntry.second
          if (inlineTypeDeclarationType == tokenName) {
             errors.add(
                CompilationError(
@@ -472,7 +479,7 @@ class TokenProcessor(
          compileToken(inlineTypeDeclarationType, token)
          return
       }
-      val (namespace, tokenRule) = tokens.unparsedTypes[tokenName]!!
+      val (_, namespace, tokenRule) = tokens.unparsedTypes.find { (name, _, _) -> name == tokenName }!!
       if (typeSystem.isDefined(tokenName) && typeSystem.getType(tokenName) is TypeAlias) {
          // As type aliases can be defined inline, it's perfectly acceptable for
          // this to already exist
@@ -703,19 +710,28 @@ class TokenProcessor(
       )
       val fieldsOrErrors = fieldCompiler
          .compileAllFields()
-         .map { field ->
-            if (Arrays.unwrapPossibleArrayType(field.type).isScalar || field.type is AnnotationType) {
-               // Validate that annotation fields use primitive types, primitive arrays or another Annotation Type.
-               field.right()
+         .right()
+//         .map { field ->
+//            if (Arrays.unwrapPossibleArrayType(field.type).isScalar || field.type is AnnotationType) {
+//               // Validate that annotation fields use primitive types, primitive arrays or another Annotation Type.
+//               field.right()
+//
+//            } else {
+//               CompilationError(
+//                  token.start,
+//                  "Field ${field.name} declares an invalid type (${field.type.qualifiedName}). Only Strings, Numbers, Booleans or Enums are supported for annotation properties"
+//               ).left()
+//
+//            }
+//         }.invertEitherList()
 
-            } else {
-               CompilationError(
-                  token.start,
-                  "Field ${field.name} declares an invalid type (${field.type.qualifiedName}). Only Strings, Numbers, Booleans or Enums are supported for annotation properties"
-               ).left()
+      // Parse inheritance
+      val declaredInheritance = parseAnnotationTypeInheritance(namespace, token.listOfInheritedTypes())
+      val inheritanceErrors = validateAnnotationInheritance(name, token, declaredInheritance)
 
-            }
-         }.invertEitherList()
+      if (inheritanceErrors.isNotEmpty()) {
+         return inheritanceErrors.left()
+      }
 
       return fieldsOrErrors.map { fields ->
          val annotations = collateAnnotations(token.annotation())
@@ -723,6 +739,7 @@ class TokenProcessor(
          val definition = AnnotationTypeDefinition(
             fields,
             annotations,
+            declaredInheritance,
             typeDoc,
             token.toCompilationUnit()
          )
@@ -734,6 +751,52 @@ class TokenProcessor(
          )
       }
 
+   }
+
+   private fun parseAnnotationTypeInheritance(
+      namespace: Namespace,
+      listOfInheritedTypes: ListOfInheritedTypesContext?
+   ): List<Type> {
+      if (listOfInheritedTypes == null) return emptyList()
+      return listOfInheritedTypes.typeReference().mapNotNull { typeTypeContext ->
+         parseInheritedType(namespace, typeTypeContext) { it.right() }
+      }.distinct()
+   }
+
+   private fun validateAnnotationInheritance(
+      annotationName: String,
+      token: AnnotationTypeDeclarationContext,
+      inheritedTypes: List<Type>
+   ): List<CompilationError> {
+      val errors = mutableListOf<CompilationError>()
+
+      // Check that all inherited types are annotations
+      inheritedTypes.forEach { inheritedType ->
+         if (inheritedType !is AnnotationType) {
+            errors.add(
+               CompilationError(
+                  token.start,
+                  "$annotationName cannot inherits from ${inheritedType.qualifiedName} as ${inheritedType.qualifiedName} is not an annotation",
+                  token.source().normalizedSourceName
+               )
+            )
+         }
+      }
+
+      // Check for circular inheritance (similar to checkForCircularTypeInheritance)
+      inheritedTypes.forEach { inheritedType ->
+         if (inheritedType.allInheritedTypes.any { it.toQualifiedName().parameterizedName == annotationName }) {
+            errors.add(
+               CompilationError(
+                  token.start,
+                  "$annotationName contains a loop in its inheritance chain",
+                  token.source().normalizedSourceName
+               )
+            )
+         }
+      }
+
+      return errors
    }
 
    private fun compilePartialModel(tokenName: String, tokenRule: PartialModelDeclarationContext): Either<List<CompilationError>, ObjectType> {
@@ -777,7 +840,8 @@ class TokenProcessor(
          typeDoc = "This type is currently under construction",
          typeKind = typeKind,
          expression = null, // We'll parse the expression in a bit...
-         compilationUnit = ctx.toCompilationUnit()
+         compilationUnit = ctx.toCompilationUnit(),
+         definitionUnderConstruction = true
       )
       val interimType = ObjectType(
          typeName, interimDefinition
@@ -795,8 +859,7 @@ class TokenProcessor(
       val expression = ctx.expressionTypeDeclaration()?.let {
          parseTypeExpression(it.expressionGroup(), activeScopes, interimType)
       }?.getOrElse { errors ->
-         this.errors.addAll(errors)
-         null
+         return errors.left()
       }
 
       val inherits = declaredInheritence.let { explicitInheritence ->
@@ -806,7 +869,6 @@ class TokenProcessor(
          } else {
             explicitInheritence
          }
-
       }
 
       checkForCircularTypeInheritance(typeName, ctx, inherits)?.let { compilationError ->
@@ -848,6 +910,16 @@ class TokenProcessor(
             typeName,
             definition.copy(formatAndOffset = format)
          )
+      }
+
+      // Now that the type is fully constructed, we need to make sure that any expressions
+      // that were defined are actually assignable.
+      // Prevously this wasn't possible, as the type was under construction
+      if (type.expression != null) {
+         val expressionError = typeChecker.assertIsAssignable(type.expression!!.returnType, type, ctx.expressionTypeDeclaration())
+         if (expressionError != null) {
+            return listOf(expressionError).left()
+         }
       }
 
       return this.typeSystem.register(
@@ -1026,7 +1098,9 @@ class TokenProcessor(
 
          parseInheritedType(namespace, typeTypeContext) {
             when (it) {
-               is EnumType -> CompilationError(typeTypeContext.start, "A Type cannot inherit from an Enum").asList()
+               is EnumType -> CompilationError(typeTypeContext.start, "A type cannot inherit from an enum").asList()
+                  .left()
+               is AnnotationType -> CompilationError(typeTypeContext.start, "A type cannot inherit from an annotation").asList()
                   .left()
 
                else -> it.right()
@@ -1140,10 +1214,11 @@ class TokenProcessor(
    ): Either<List<CompilationError>, Map<String, Any>> {
       return when {
          annotation.elementValue() != null -> {
-            parseElementValue(annotation.elementValue()).map { mapOf("value" to it) }
+            val type = annotationType?.fieldOrNull("value")?.type ?: PrimitiveType.ANY
+            parseElementValue(annotation.elementValue(), type).map { mapOf("value" to it) }
          }
 
-         annotation.elementValuePairs() != null -> mapElementValuePairs(annotation.elementValuePairs())
+         annotation.elementValuePairs() != null -> mapElementValuePairs(annotation.elementValuePairs(), annotationType)
          else -> emptyMap<String, Any>().right()// No params specified
       }.flatMap { annotationParams ->
          if (annotationType != null) {
@@ -1160,7 +1235,7 @@ class TokenProcessor(
       annotationParameters: Map<String, Any>
    ): Either<List<CompilationError>, Map<String, Any>> {
       val mutableParams = annotationParameters.toMutableMap()
-      val fieldErrors = type.fields.mapNotNull { field ->
+      val fieldErrors = type.allFields.mapNotNull { field ->
          // Apply defaults if value not provided
          if (!annotationParameters.containsKey(field.name) && !field.nullable) {
             if (field.accessor is LiteralExpression) {
@@ -1208,7 +1283,7 @@ class TokenProcessor(
 
       // Were there any parameters passed that we didn't expect?
       val unexpectedParamErrors =
-         annotationParameters.filter { (parameterName, _) -> type.fields.none { field -> field.name == parameterName } }
+         annotationParameters.filter { (parameterName, _) -> type.allFields.none { field -> field.name == parameterName } }
             .map { (parameterName, _) ->
                CompilationError(
                   annotation.start,
@@ -1251,39 +1326,71 @@ class TokenProcessor(
             }
          }
 
-
          is AnnotationType -> {
             // an annotation type parameter has already been verified at this point.
             null
          }
-
          // Assuming
          else -> {
-            var compilationError: CompilationError? = null
-            val valueType = PrimitiveValues.getTaxiPrimitive(paramValue)
-            val errorOrValidParam =
-               typeChecker.ifAssignable(unwrappedFieldType, valueType, annotationCtx) { paramValue }
-            errorOrValidParam.onLeft { compilationError = it }
-            compilationError
+            if (!unwrappedFieldType.isScalar) {
+               // we do type checks on objects when they're instatiated,
+               // as after that we lose type information.
+               // So, at this point, type checking has already passed
+               null
+            } else {
+               var compilationError: CompilationError? = null
+               val valueType = PrimitiveValues.getTaxiPrimitive(paramValue)
+               val errorOrValidParam =
+                  typeChecker.ifAssignable(unwrappedFieldType, valueType, annotationCtx) { paramValue }
+               errorOrValidParam.onLeft { compilationError = it }
+               compilationError
+            }
+
          }
       }
 
    }
 
-   private fun mapElementValuePairs(tokenRule: ElementValuePairsContext): Either<List<CompilationError>, Map<String, Any>> {
+   private fun mapElementValuePairs(tokenRule: ElementValuePairsContext, annotationType: AnnotationType?): Either<List<CompilationError>, Map<String, Any>> {
       val pairs = tokenRule.elementValuePair() ?: return emptyMap<String, Any>().right()
       return pairs.map { keyValuePair ->
-         parseElementValue(keyValuePair.elementValue()).map { parsedValue ->
+         val fieldName = keyValuePair.identifier().text.unescaped()
+         // Note: a reference to a field on an annotation that isn't defined will result in a compilation error
+         // but that's handled elsewhere.
+         val type = annotationType?.fieldOrNull(fieldName)?.type ?: PrimitiveType.ANY
+         parseElementValue(keyValuePair.elementValue(), type).map { parsedValue ->
             keyValuePair.identifier().text to parsedValue
          }
       }.invertEitherList().flattenErrors()
          .map { parsedAnnotationPropertyPairs: List<Pair<String, Any>> -> parsedAnnotationPropertyPairs.toMap() }
    }
 
-   private fun parseElementValue(elementValue: ElementValueContext): Either<List<CompilationError>, Any> {
+   private fun parseElementValue(elementValue: ElementValueContext, elementType: Type): Either<List<CompilationError>, Any> {
       return when {
          elementValue.literal() != null -> elementValue.literal().value().right()
          elementValue.qualifiedName() != null -> resolveEnumMember(elementValue.qualifiedName())
+         elementValue.objectValue() != null -> {
+            ValueExpressionCompiler(expressionCompiler()).objectValueAsExpression(
+               elementValue.objectValue(),
+               elementType
+            ).flatMap { expression ->
+               when (expression) {
+                  is ObjectLiteralExpression -> {
+                     // MP : 13-Aug-=25
+                     // As below, preferrable to use a typedValue here, but
+                     // to be consistent with the current implementaiton, just returning the value.
+
+                     // However, run the type checker before we lose type information
+                     typeChecker.ifAssignableOrErrorList(expression.returnType, elementType, elementValue) {
+                        expression.asTypedValue().value
+                     }.flatMap { value ->
+                        value?.right() ?: elementValue.createInternalError("Expected a value to be present here, but was null")
+                     }
+                  }
+                  else -> elementValue.createInternalError("Expected an object literal expression, but found ${expression::class.simpleName}")
+               }
+            }
+         }
          elementValue.valueArray() != null -> {
             expressionCompiler().parseValueArray(elementValue.valueArray(), null)
                .map { value ->
@@ -1316,7 +1423,6 @@ class TokenProcessor(
                      .map { Pair(annotationType, it) }
                }.wrapErrorsInList().flattenErrors()
          }
-
          else -> error("Unhandled element value: ${elementValue.text}")
       }
    }
@@ -1659,7 +1765,7 @@ class TokenProcessor(
    ): Either<List<CompilationError>, FormatsAndZoneOffset?> {
 
       val formatAnnotations =
-         annotations.filter { it.type?.qualifiedName == BuiltIns.FormatAnnotation.name.fullyQualifiedName }
+         annotations.filter { it.type?.qualifiedName == BuiltInTypes.FormatAnnotation.name.fullyQualifiedName }
       if (formatAnnotations.isEmpty()) {
          return (null as? FormatsAndZoneOffset?).right()
       }
@@ -1856,7 +1962,7 @@ class TokenProcessor(
       return type.handleErrorWith { errors ->
          val tokenName = typeArgumentCtx.typeReference()?.qualifiedName()
          if (tokenName == null) {
-            TODO("Expected a token name here")
+            context.createInternalError("Expected a token name")
          }
          when {
             // If the only issue is that we couldn't find the type, check to see if it's a function
@@ -1943,7 +2049,7 @@ class TokenProcessor(
          symbols.map { symbol ->
             if (symbol.value is ObjectType && !symbol.value.isDefined && compileIfRequired) {
                val typeName = symbol.value.toQualifiedName()
-               val uncompiledToken = tokens.unparsedTypes[typeName.fullyQualifiedName]
+               val uncompiledToken = tokens.unparsedTypes.find { (name, _, _) -> name == typeName.fullyQualifiedName }
                val tokenToCompile = when {
                   uncompiledToken == null -> {
                      listOf(
@@ -1955,18 +2061,18 @@ class TokenProcessor(
                         .left()
                   }
 
-                  uncompiledToken.second !is TypeDeclarationContext -> {
+                  uncompiledToken.third !is TypeDeclarationContext -> {
                      listOf(
                         CompilationError(
                            context.toCompilationUnit(),
-                           "An internal error occurred: Cannot compile $tokenName as it's token is not of the expected type - expected a TypeDeclarationContext, but got ${uncompiledToken.second::class.simpleName}"
+                           "An internal error occurred: Cannot compile $tokenName as it's token is not of the expected type - expected a TypeDeclarationContext, but got ${uncompiledToken.third::class.simpleName}"
                         )
                      )
                         .left()
                   }
 
                   else -> {
-                     (uncompiledToken.second as TypeDeclarationContext).right()
+                     (uncompiledToken.third as TypeDeclarationContext).right()
                   }
                }
 
@@ -2008,8 +2114,9 @@ class TokenProcessor(
          context,
          symbolKind
       ) { qualifiedName ->
-         if (tokens.unparsedFunctions.contains(qualifiedName)) {
-            compileFunction(tokens.unparsedFunctions[qualifiedName]!!, qualifiedName)
+         val functionEntry = tokens.unparsedFunctions.find { (name, _, _) -> name == qualifiedName }
+         if (functionEntry != null) {
+            compileFunction(Pair(functionEntry.second, functionEntry.third), qualifiedName)
          } else if (tokens.containsUnparsedType(qualifiedName, SymbolKind.TYPE)) {
             compileToken(qualifiedName, context)
             typeSystem.getTypeOrError(qualifiedName, context).wrapErrorsInList()
@@ -2024,7 +2131,42 @@ class TokenProcessor(
 
    private fun getOrCompileService(qualifiedName: String): Either<List<CompilationError>, Service> {
       return services.firstOrNull { it.qualifiedName == qualifiedName }?.right()
-         ?: compileService(qualifiedName, tokens.unparsedServices[qualifiedName]!!)
+         ?: run {
+            val (_, namespace, context) = tokens.unparsedServices.find { (name, _, _) -> name == qualifiedName }!!
+            compileService(qualifiedName, Pair(namespace, context))
+         }
+   }
+   /**
+    * Given a service + operation call reference in the form of
+    * ServiceName::OperationName or, just a service reference in the form of ServiceName,
+    * will resolve both service and operation, returning compilation errors if encountered
+    */
+   fun resolveServiceAndOperation(
+      serviceToken: TypeReferenceContext,
+      operationToken: TypeReferenceContext?,
+      operationTokenRequired: Boolean,
+      context: ParserRuleContext
+   ): Either<List<CompilationError>, Pair<Service, ServiceMember?>> {
+      return resolveImportableToken(
+         serviceToken.qualifiedName(),
+         context,
+         SymbolKind.SERVICE
+      )
+         .flatMap { service ->
+            fun compilationError(message: String): Either<List<CompilationError>, Nothing> {
+               return listOf(CompilationError(serviceToken.start, message)).left()
+            }
+
+            if (service !is Service) return@flatMap compilationError("Expected a reference to a service.  ${service.qualifiedName} is not a service")
+            if (operationToken == null && operationTokenRequired) {
+               return@flatMap compilationError("Mutations require a reference to services and operations in the form of ServiceName::operationName. No operation name was provided")
+            }
+            val operation = if (operationToken != null) {
+               if (!service.containsMember(operationToken.text)) return@flatMap compilationError("Service ${service.qualifiedName} does not declare an operation ${operationToken.text}")
+               service.member(operationToken.text)
+            } else null
+            (service to operation).right()
+         }
    }
 
    internal fun resolveImportableToken(
@@ -2277,7 +2419,8 @@ class TokenProcessor(
                "${enumType.qualifiedName} does not have a member $enumValueName"
             ).asList().left()
 
-            else -> enumType.member(enumValueName).right()
+            else -> enumType.member(enumValueName)
+               .mapLeft { listOf(CompilationError(token.start, it)) }
          }
       }
    }
@@ -2356,8 +2499,8 @@ class TokenProcessor(
    }
 
    private fun compileFunctions() {
-      val compiledFunctions = this.tokens.unparsedFunctions.map { (qualifiedName, namespaceAndParserContext) ->
-         compileFunction(namespaceAndParserContext, qualifiedName)
+      val compiledFunctions = this.tokens.unparsedFunctions.map { (qualifiedName, namespace, context) ->
+         compileFunction(Pair(namespace, context), qualifiedName)
       }.invertEitherList()
          .flattenErrors()
          .collectErrors(errors)
@@ -2463,7 +2606,7 @@ class TokenProcessor(
 
 
    private fun compileServices() {
-      val services = this.tokens.unparsedServices.map { (qualifiedName, serviceTokenPair) ->
+      val services = this.tokens.unparsedServices.map { (qualifiedName, _, _) ->
          getOrCompileService(qualifiedName)
       }
 
@@ -2767,9 +2910,7 @@ class TokenProcessor(
 
    private fun compilePolicies() {
       val policyCompiler = PolicyCompiler(this)
-      this.tokens.unparsedPolicies.map { (name, namespaceTokenPair) ->
-         val (namespace, token) = namespaceTokenPair
-
+      this.tokens.unparsedPolicies.map { (name, namespace, token) ->
          parseType(namespace, token.typeReference()).flatMap { targetType ->
             policyCompiler.compilerPolicy(name, token, targetType)
          }

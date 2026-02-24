@@ -15,8 +15,8 @@ import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.expressions.*
 import lang.taxi.functions.Function
 import lang.taxi.query.ConstraintBuilder
-import lang.taxi.services.Service
 import lang.taxi.query.DiscoveryType
+import lang.taxi.services.ServiceMember
 import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.types.*
 import lang.taxi.utils.*
@@ -71,6 +71,7 @@ class ExpressionCompiler(
          typedExpressionBuilder = typedExpressionBuilder
       )
    }
+
    fun forDiscoveryType(source: DiscoveryType): ExpressionCompiler {
       return ExpressionCompiler(
          tokenProcessor, typeChecker, errors, fieldCompiler, scopes, typedExpressionBuilder,
@@ -98,7 +99,8 @@ class ExpressionCompiler(
          // Top-level projections
          // find { Foo } as (Thing[]) -> Bar[] as {
          // }[]
-         expressionGroup.children.size ==1 && expressionGroup.expressionAtom()?.typeProjection() != null && discoveryType != null -> {
+         expressionGroup.children.size == 1 && expressionGroup.expressionAtom()
+            ?.typeProjection() != null && discoveryType != null -> {
             val anonymousTypeName = NameGenerator.generate()
             val fieldTypeSpec = FieldTypeSpec.forDiscoveryTypes(discoveryType)
             compileExpressionProjectionWithoutField(
@@ -111,6 +113,7 @@ class ExpressionCompiler(
                ProjectingExpression(discoveryType.expression, projection)
             }
          }
+
          expressionGroup.children.size == 2 && expressionGroup.children.last() is TypeProjectionContext && expressionGroup.children.first() is ExpressionGroupContext -> {
             // This is an expression with a projection.
             // Compile the expression first.
@@ -173,11 +176,13 @@ class ExpressionCompiler(
          }
 
          expressionGroup.children.size == 3 -> parseOperatorExpression(expressionGroup)
-
+         expressionGroup.negated() != null && expressionGroup.expressionGroup().size == 1 -> compileNegatedExpression(
+            expressionGroup.expressionGroup().single(),
+            targetType
+         )
          // lhs operator rhs
          expressionGroup.expressionGroup().isEmpty() -> compileSingleExpression(expressionGroup, targetType)
-
-         else -> error("Unhandled expression group scenario: ${expressionGroup.text}")
+         else -> expressionGroup.createInternalError("Unhandled expression group scenario: ${expressionGroup.text}")
       }.flatMap { expression ->
          when (targetType) {
             null -> expression.right() // we weren't given a type, so can't do type checking
@@ -193,6 +198,19 @@ class ExpressionCompiler(
                   expression.right()
                }
             }
+         }
+      }
+   }
+
+   private fun compileNegatedExpression(
+      expressionGroup: ExpressionGroupContext,
+      targetType: Type?
+   ): Either<List<CompilationError>, Expression> {
+      return compile(expressionGroup, targetType).flatMap { expression ->
+         if (expression.returnType.basePrimitive !== PrimitiveType.BOOLEAN) {
+            expressionGroup.createCompilationError("Cannot use ! operator against type ${expression.returnType.qualifiedName} - ! is supported against Boolean types only")
+         } else {
+            NegatedExpression(expression, expressionGroup.toCompilationUnits()).right()
          }
       }
    }
@@ -344,9 +362,17 @@ class ExpressionCompiler(
       return when {
          expression.expressionAtom() != null -> compileExpressionAtom(expression.expressionAtom(), assignmentType)
          expression.whenBlock() != null -> {
-            require(assignmentType != null) { "Cannot compile a When Block as no assignment type has been provided" }
+// MP - 9-Aug-25
+            // In order to improve type inference in expressions (ie., if a type isn't provided, look at the return
+            // type of the expression, and infer it)
+            // we need to relax this requirement.,
+            // If the assignment type wasn't provided, it becomes Any.
+            // In future, we might like to expand this to compile the when block, and
+            // infer the return type if not provided.
+            // However, that's beyond the current scope
+//            require(assignmentType != null) { "Cannot compile a When Block as no assignment type has been provided" }
             val whenCompiler = WhenBlockCompiler(this)
-            whenCompiler.compileWhenCondition(expression.whenBlock(), assignmentType)
+            whenCompiler.compileWhenCondition(expression.whenBlock(), assignmentType ?: PrimitiveType.ANY)
          }
 
          else -> TODO("Unhandled single expression: ${expression.text}")
@@ -371,12 +397,20 @@ class ExpressionCompiler(
             expressionAtom.objectValue(),
             assignmentType
          )
-         expressionAtom.typeProjection() != null -> parseTypeProjectionExpression(expressionAtom.typeProjection(), assignmentType)
+
+         expressionAtom.typeProjection() != null -> parseTypeProjectionExpression(
+            expressionAtom.typeProjection(),
+            assignmentType
+         )
+
+         expressionAtom.operationInvocation() != null -> parseOperationInvocationExpression(
+            expressionAtom.operationInvocation(),
+            assignmentType
+         )
 
          else -> expressionAtom.createInternalError("Unhandled atom in expression: ${expressionAtom.text}")
       }
    }
-
 
    private fun parseAttributeSelector(fieldReferenceSelector: TaxiParser.FieldReferenceSelectorContext): Either<List<CompilationError>, Expression> {
       return when {
@@ -482,14 +516,20 @@ class ExpressionCompiler(
          compile(expression, memberType)
       }.invertEitherList().flattenErrors()
          .map { compiledExpressions ->
+            val inferredAssignmentType = assignmentType ?: findCommonType(compiledExpressions.map { it.returnType })
+
             val arrayType = if (assignmentType != null && assignmentType != PrimitiveType.ANY) {
                assignmentType
             } else {
-               Arrays.arrayOf(memberType)
+               Arrays.arrayOf(inferredAssignmentType)
             }
             LiteralArray(arrayType, compiledExpressions, literalArray.toCompilationUnits())
          }
 //      return LiteralExpression(LiteralAccessor(literalArray.value()), literalArray.toCompilationUnits()).right()
+   }
+
+   private fun findCommonType(types: List<Type>): Type {
+      return TypeResolver.findLowestCommonType(types)
    }
 
    private fun parseLiteralExpression(
@@ -564,8 +604,20 @@ class ExpressionCompiler(
             return listOf(CompilationError(expressionGroup.toCompilationUnit(), error)).left()
          }
 
-         val lhsType = coercedLhs.returnType.basePrimitive ?: PrimitiveType.ANY
-         val rhsType = coercedRhs.returnType.basePrimitive ?: PrimitiveType.ANY
+         // MP 9-Aug-25:
+         // We used to coalesce this to any if there was no primitive type
+         // However, we need to support checks against array types
+         // for 'in' and 'not in' types - so if there isn't a base primitive type, use the actual type.
+         fun underlyingType(type: Type): Type {
+            return if (type.isScalar) {
+               type.basePrimitive ?: PrimitiveType.ANY
+            } else {
+               type
+            }
+         }
+
+         val lhsType = underlyingType(coercedLhs.returnType)
+         val rhsType = underlyingType(coercedRhs.returnType)
 
          return when {
             isNullCheck && !operator.supportsNullComparison() -> {
@@ -581,7 +633,7 @@ class ExpressionCompiler(
                listOf(
                   CompilationError(
                      expressionGroup.toCompilationUnit(),
-                     "Operations with symbol '${operator.symbol}' is not supported on types ${lhsType.declaration} and ${rhsType.declaration}"
+                     "Operations with symbol '${operator.symbol}' is not supported on types ${lhsType.toQualifiedName().shortDisplayName} and ${rhsType.toQualifiedName().shortDisplayName}"
                   )
                ).left()
             }
@@ -601,8 +653,47 @@ class ExpressionCompiler(
             .leftOr(emptyList())
             .left()
       }
-
    }
+
+   private fun parseOperationInvocationExpression(
+      operationInvocation: TaxiParser.OperationInvocationContext,
+      assignmentType: Type?
+   ): Either<List<CompilationError>, OperationInvocationExpression> {
+      return tokenProcessor.resolveServiceAndOperation(
+         operationInvocation.typeReference(),
+         operationInvocation.memberReference()?.typeReference(),
+         true,
+         operationInvocation
+      ).flatMap { (service, member: ServiceMember?) ->
+         if (member == null) {
+            return operationInvocation.createCompilationError("An operation reference is require here")
+         }
+         if (assignmentType != null) {
+            val typeError = typeChecker.assertIsAssignable(member.returnType, assignmentType, operationInvocation)
+            if (typeError != null) {
+               return listOf(typeError).left()
+            }
+         }
+
+         val argumentContexts = operationInvocation.argumentList()?.argument() ?: emptyList()
+         functionCompiler.compileParameters(
+            member,
+            null,
+            argumentContexts,
+            operationInvocation,
+            member.qualifiedName,
+            operationInvocation.findNamespace()
+         ).map { parameters ->
+            OperationInvocationExpression(
+               service,
+               member,
+               parameters,
+               operationInvocation.toCompilationUnits()
+            )
+         }
+      }
+   }
+
 
    /**
     * Sometimes, the grammar gets it wrong, and parses a TypeExpression
@@ -817,9 +908,13 @@ class ExpressionCompiler(
          return TypeExpression(forceCompiledType, emptyList(), functionCall.toCompilationUnits())
             .right()
       }
-      require(size == 1) { "Expected an argumentList with size of 1, but found $size: ${functionCall.source().content}" }
+      if (size != 1) {
+         return functionCall.createInternalError("Expected an argumentList with size of 1, but found $size: ${functionCall.source().content}")
+      }
       val argument = functionCall.argumentList().argument().single()
-      require(argument.scalarAccessorExpression() != null) { "Expected a scalar expression, but did not find one" }
+      if (argument.scalarAccessorExpression() == null) {
+         return argument.createInternalError("Expected a scalar expression, but did not find one")
+      }
       return compileScalarAccessor(argument.scalarAccessorExpression()).map { accessor ->
          require(accessor is Expression) { "Expected to receive an expression when parsing functionExpression" }
          // Note: We're intentionally not deferring to the typeExpressionBuilder here.
@@ -947,9 +1042,13 @@ class ExpressionCompiler(
    }
 
 
-   private fun parseTypeProjectionExpression(typeProjection: TypeProjectionContext, assignmentType: Type?): Either<List<CompilationError>, Expression> {
+   private fun parseTypeProjectionExpression(
+      typeProjection: TypeProjectionContext,
+      assignmentType: Type?
+   ): Either<List<CompilationError>, Expression> {
       TODO()
    }
+
    private fun parseTypeExpression(typeExpression: TaxiParser.TypeExpressionContext): Either<List<CompilationError>, Expression> {
       val typeReference = typeExpression.nullableTypeReference().typeReference()
       if (typeReference != null && canResolveAsScopePath(typeReference.qualifiedName())) {
@@ -979,37 +1078,45 @@ class ExpressionCompiler(
                errors.left()
             }
          }
-         .handleErrorWith { errors ->
-            // This is possibly a reference to a service
-            if (typeReference != null) {
-               // TODO: MP 26-Mar-25: It'd be cleaner if we didn't have to specify the symbol kind here.
-               tokenProcessor.attemptToLookupSymbolByName(
-                  typeReference.findNamespace(),
-                  typeReference.qualifiedName().identifier().text(),
-                  typeReference,
-                  SymbolKind.SERVICE
-               ).wrapErrorsInList()
-                  // If this wasn't a service, stick with the previous set of errors, as they;re more relevant
-                  .mapLeft { errors }
-                  .flatMap {
-                     tokenProcessor.typeSystem.getTokenOrError(it, typeReference, SymbolKind.SERVICE).wrapErrorsInList()
-                        // If this wasn't a service, stick with the previous set of errors, as they;re more relevant
-                        .mapLeft { errors }
-                        .flatMap { importableToken ->
-                           when (importableToken) {
-                              is Service -> ServiceExpression(
-                                 importableToken,
-                                 typeReference.toCompilationUnits()
-                              ).right()
-
-                              else -> typeReference.createCompilationError("Expected a service reference here")
-                           }
-                        }
-                  }
-            } else {
-               errors.left()
-            }
-         }
+      // MP: 15-Sep-25: The error handling here seems messed up.
+      // If we restore it, we at least need to check that the error we're getting related
+      // to services.
+      // Otherwise, we are bascially swallowing real errors.
+      // See test in ExpressionsSpec "should show a meaningful error when using the wrong operator for an array check",
+      // which shows an error we were swallowing.
+      // NOte: After commenting this block out, zero tests failed, which suggest it was doing more harm than good...
+//         .handleErrorWith { errors ->
+//            // This is possibly a reference to a service
+//            if (typeReference != null) {
+//               // TODO: MP 26-Mar-25: It'd be cleaner if we didn't have to specify the symbol kind here.
+//               tokenProcessor.attemptToLookupSymbolByName(
+//                  typeReference.findNamespace(),
+//                  typeReference.qualifiedName().identifier().text(),
+//                  typeReference,
+//                  SymbolKind.SERVICE
+//               ).wrapErrorsInList()
+//                  // If this wasn't a service, stick with the previous set of errors, as they;re more relevant
+//                  .mapLeft { errors }
+//                  .flatMap {
+//                     tokenProcessor.typeSystem.getTokenOrError(it, typeReference, SymbolKind.SERVICE).wrapErrorsInList()
+//                        // If this wasn't a service, stick with the previous set of errors, as they;re more relevant
+//                        .mapLeft { errors }
+//                        .flatMap { importableToken ->
+//                           when (importableToken) {
+//                              is Service -> ServiceExpression(
+//                                 importableToken,
+//                                 typeReference.toCompilationUnits()
+//                              ).right()
+//
+//
+//                              else -> typeReference.createCompilationError("Expected a service reference here")
+//                           }
+//                        }
+//                  }
+//            } else {
+//               errors.left()
+//            }
+//         }
    }
 
    fun canResolveAsScopePath(qualifiedName: QualifiedNameContext): Boolean {
@@ -1160,7 +1267,6 @@ class ExpressionCompiler(
    }
 
    override fun compileFieldReferenceAccessor(
-      function: Function,
       parameterContext: TaxiParser.ArgumentContext
    ): Either<List<CompilationError>, FieldReferenceSelector> {
       return requireFieldCompilerIsPresent(parameterContext).flatMap {
