@@ -32,13 +32,17 @@ object Strings {
 }
 
 object Concat : FunctionApi {
-   override val taxi: String = "declare function concat(Any...):String"
+   override val taxi: String = """
+      [[ Concatenates multiple string values. If a value passed is not a string, then it's stringified first ]]
+      declare function concat(Any...):String""".trimIndent()
    override val name: QualifiedName = stdLibName("concat")
 
 }
 
 object Trim : FunctionApi {
-   override val taxi: String = "declare extension function trim(String):String"
+   override val taxi: String = """
+      [[ Removes empty space from both ends of a string ]]
+      declare extension function trim(String):String""".trimIndent()
    override val name: QualifiedName = stdLibName("trim")
 }
 
