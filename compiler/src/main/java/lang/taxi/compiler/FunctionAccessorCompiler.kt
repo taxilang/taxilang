@@ -183,7 +183,7 @@ class FunctionAccessorCompiler(
          val varargParam = function.parameters.lastOrNull()?.let { if (it.isVarArg) it else null }
          val varArgAccessorsOrErrors = if (varargParam != null) {
             val varArgIndex = function.parameters.indexOf(varargParam).let {
-               if (receiver != null) it - 1 else it
+               if (receiver != null) maxOf(0,it - 1) else it
             }
             val varArgInputs = arguments.drop(varArgIndex)
             varArgInputs.map { argumentInputContext ->

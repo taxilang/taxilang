@@ -207,20 +207,22 @@ find {
 }
 """.trimIndent())
       }
-      it("???") {
-         val (schema, query) = """
+      // ORB-992
+      it("should handle varargs with single value") {
+         val error = """
             model Person {
                name : Name inherits String
             }
-         """.compiledWithQuery("""
+         """.compiledWithQueryProducingCompilationException("""
             given {
                some : Person[] = [{name: "Jim"}],
                other: Person = { name : "Jack"}
             }
             find {
-               people : Person[] = some.concat([other])
+               people : Person[] = some.concat([other]) // <--- this was causing an exception to be thrown, because of incorrect index handling
             }
          """.trimIndent())
+         error.errors.shouldContainMessage("Type mismatch. Type of lang.taxi.String is not assignable to type lang.taxi.Array<Person>")
       }
 
    }
