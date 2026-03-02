@@ -19,6 +19,7 @@ object StdLib {
          Errors.functions +
          EnumFunctions.functions +
          Math.functions +
+         Parsers.functions +
          listOf(Coalesce)
    val taxi = functions.namespacedTaxi() + BuiltIns.taxi
 }
