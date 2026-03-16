@@ -1,0 +1,230 @@
+---
+title: Java / Kotlin SDK
+description: Execute TaxiQL queries from Java and Kotlin applications using the taxiql-jvm client libraries
+---
+
+import {Callout} from "../../../components/docs/Callout";
+
+The `taxiql-jvm` library lets you execute TaxiQL queries from Java and Kotlin applications. It provides a transport-agnostic core interface with ready-made implementations for Ktor, Java's native `HttpClient`, and Spring's `WebClient`.
+
+## Installation
+
+All modules are published to Maven Central under the `org.taxilang` group. Add the core module plus whichever transport suits your stack.
+
+### Maven
+
+```xml
+<!-- Core interfaces (required) -->
+<dependency>
+  <groupId>org.taxilang</groupId>
+  <artifactId>taxiql-jvm-core</artifactId>
+  <version>VERSION</version>
+</dependency>
+
+<!-- Pick one transport (see below) -->
+<dependency>
+  <groupId>org.taxilang</groupId>
+  <artifactId>taxiql-transport-ktor</artifactId>
+  <version>VERSION</version>
+</dependency>
+```
+
+### Gradle
+
+```kotlin
+// Core interfaces (required)
+implementation("org.taxilang:taxiql-jvm-core:VERSION")
+
+// Pick one transport (see below)
+implementation("org.taxilang:taxiql-transport-ktor:VERSION")
+```
+
+Replace `VERSION` with the [latest release](https://search.maven.org/search?q=g:org.taxilang).
+
+---
+
+## Defining queries
+
+Queries are expressed as plain objects implementing `UnaryTaxiQlQuery<T>` (single response) or `StreamableTaxiQlQuery<T>` (streaming).
+
+```kotlin
+import com.fasterxml.jackson.core.type.TypeReference
+import lang.taxilang.jvm.core.UnaryTaxiQlQuery
+import lang.taxilang.jvm.core.StreamableTaxiQlQuery
+
+data class Flight(val flightNumber: String, val origin: String, val destination: String)
+
+// A single-response query
+val findFlight = object : UnaryTaxiQlQuery<Flight> {
+    override val taxiQl = "find { Flight( FlightNumber == 'BA123' ) }"
+    override val responseType = object : TypeReference<Flight>() {}
+}
+
+// A streaming query
+val liveFlights = object : StreamableTaxiQlQuery<Flight> {
+    override val taxiQl = "stream { Flight[] }"
+    override val streamType = object : TypeReference<Flight>() {}
+}
+```
+
+---
+
+## Transports
+
+### Ktor (`taxiql-transport-ktor`)
+
+Best for Kotlin-first projects and applications already using Ktor.
+
+```xml
+<dependency>
+  <groupId>org.taxilang</groupId>
+  <artifactId>taxiql-transport-ktor</artifactId>
+  <version>VERSION</version>
+</dependency>
+```
+
+```kotlin
+import lang.taxilang.jvm.transport.ktor.KtorTaxiTransport
+
+val transport = KtorTaxiTransport(
+    baseUrl = "https://my-taxiql-server.example.com",
+    authHeaderProvider = { mapOf("Authorization" to "Bearer $token") }
+)
+```
+
+In addition to the standard `TaxiTransport` interface, `KtorTaxiTransport` exposes a `flow()` method that returns a Kotlin `Flow<T>` for idiomatic coroutine-based streaming:
+
+```kotlin
+import kotlinx.coroutines.flow.collect
+
+transport.flow(liveFlights).collect { flight ->
+    println("${flight.flightNumber}: ${flight.origin} → ${flight.destination}")
+}
+```
+
+`KtorTaxiTransport` implements `AutoCloseable`. Use it in a `use` block or call `close()` when done to release the underlying HTTP client.
+
+---
+
+### Java HttpClient (`taxiql-transport-http-client`)
+
+Zero additional dependencies — uses the `java.net.http.HttpClient` built into Java 11+. Ideal for Java applications or anywhere you want to minimise the dependency footprint.
+
+```xml
+<dependency>
+  <groupId>org.taxilang</groupId>
+  <artifactId>taxiql-transport-http-client</artifactId>
+  <version>VERSION</version>
+</dependency>
+```
+
+```java
+import lang.taxilang.jvm.transport.httpclient.JavaHttpClientTaxiTransport;
+
+JavaHttpClientTaxiTransport transport = new JavaHttpClientTaxiTransport(
+    "https://my-taxiql-server.example.com",
+    () -> Map.of("Authorization", "Bearer " + token)
+);
+```
+
+```kotlin
+val transport = JavaHttpClientTaxiTransport(
+    baseUrl = "https://my-taxiql-server.example.com",
+    authHeaderProvider = { mapOf("Authorization" to "Bearer $token") }
+)
+```
+
+---
+
+### Spring WebClient (`taxiql-transport-webclient`)
+
+Integrates with Spring's reactive `WebClient`. `stream()` returns a `Flux<T>` and an additional `mono()` method provides a `Mono<T>` for unary queries, making it a natural fit for Spring WebFlux applications.
+
+```xml
+<dependency>
+  <groupId>org.taxilang</groupId>
+  <artifactId>taxiql-transport-webclient</artifactId>
+  <version>VERSION</version>
+</dependency>
+```
+
+Configure a `WebClient` bean with the server base URL and pass it to the transport:
+
+```kotlin
+import lang.taxilang.jvm.transport.webclient.WebClientTaxiTransport
+import org.springframework.web.reactive.function.client.WebClient
+
+val webClient = WebClient.builder()
+    .baseUrl("https://my-taxiql-server.example.com")
+    .defaultHeader("Authorization", "Bearer $token")
+    .build()
+
+val transport = WebClientTaxiTransport(webClient)
+```
+
+---
+
+## Executing queries
+
+### Unary queries
+
+`execute()` is a blocking call that returns the deserialized result directly:
+
+```kotlin
+val flight: Flight = transport.execute(findFlight)
+println(flight.flightNumber)
+```
+
+With the Spring WebClient transport, prefer the non-blocking `mono()` in reactive code:
+
+```kotlin
+transport.mono(findFlight)
+    .doOnNext { flight -> println(flight.flightNumber) }
+    .subscribe()
+```
+
+### Streaming queries
+
+`stream()` returns an `org.reactivestreams.Publisher<T>`, which is compatible with Project Reactor, RxJava, and any other Reactive Streams library:
+
+```kotlin
+transport.stream(liveFlights).subscribe(object : org.reactivestreams.Subscriber<Flight> {
+    override fun onSubscribe(s: org.reactivestreams.Subscription) = s.request(Long.MAX_VALUE)
+    override fun onNext(flight: Flight) = println(flight.flightNumber)
+    override fun onError(t: Throwable) = t.printStackTrace()
+    override fun onComplete() = println("Stream ended")
+})
+```
+
+With the Spring WebClient transport, `stream()` returns a `Flux<T>` directly:
+
+```kotlin
+transport.stream(liveFlights)
+    .doOnNext { flight -> println(flight.flightNumber) }
+    .subscribe()
+```
+
+With the Ktor transport in Kotlin, use the `flow()` convenience method instead:
+
+```kotlin
+transport.flow(liveFlights).collect { flight ->
+    println(flight.flightNumber)
+}
+```
+
+### Providing auth headers
+
+All transports accept an `authHeaderProvider` — a function called before each request that returns a `Map<String, String>` of headers to add. This makes it straightforward to inject tokens that may be refreshed at runtime:
+
+```kotlin
+val transport = KtorTaxiTransport(
+    baseUrl = "https://my-taxiql-server.example.com",
+    authHeaderProvider = { mapOf("Authorization" to "Bearer ${tokenStore.currentToken()}") }
+)
+```
+
+<Callout type="note" title="Jackson configuration">
+All transports use Jackson for JSON deserialization. The default `ObjectMapper` is Kotlin-aware (via `jackson-module-kotlin`). Pass a custom `objectMapper` to the constructor if you need specific serialization settings such as custom date formats or naming strategies.
+
+The Spring WebClient transport delegates serialization entirely to WebClient's configured codecs — configure Jackson there via `WebClient.builder().codecs { ... }`.
+</Callout>

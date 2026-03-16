@@ -56,6 +56,12 @@ export const SidebarLinks = [
     ],
   },
   {
+    title: 'SDKs',
+    links: [
+      {title: 'Java / Kotlin', href: '/docs/sdks/java-kotlin'},
+    ],
+  },
+  {
     title: 'Guides',
     links: [
       /*{title: 'Introduction to Semantic Integration', href: '/docs/background/intro-to-semantic-integration'},*/
