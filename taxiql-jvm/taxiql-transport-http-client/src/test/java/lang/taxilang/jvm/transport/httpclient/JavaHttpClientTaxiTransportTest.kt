@@ -1,0 +1,147 @@
+package lang.taxilang.jvm.transport.httpclient
+
+import com.sun.net.httpserver.HttpServer
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.shouldBe
+import com.fasterxml.jackson.core.type.TypeReference
+import lang.taxilang.jvm.core.StreamableTaxiQlQuery
+import lang.taxilang.jvm.core.UnaryTaxiQlQuery
+import java.net.InetSocketAddress
+import org.reactivestreams.Subscriber
+import org.reactivestreams.Subscription
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+private data class Person(val name: String, val age: Int)
+
+private fun unaryQuery(taxiQl: String = "find { Person[] }") = object : UnaryTaxiQlQuery<Person> {
+   override val taxiQl = taxiQl
+   override val responseType = object : TypeReference<Person>() {}
+}
+
+private fun streamQuery(taxiQl: String = "stream { Person[] }") = object : StreamableTaxiQlQuery<Person> {
+   override val taxiQl = taxiQl
+   override val streamType = object : TypeReference<Person>() {}
+}
+
+/** Minimal embedded HTTP server that captures the incoming request and returns a fixed response. */
+private class TestServer(responseBody: String, contentType: String) : AutoCloseable {
+   var capturedPath: String? = null
+   var capturedRequestBody: String? = null
+   var capturedAccept: String? = null
+   var capturedAuthorization: String? = null
+
+   private val server = HttpServer.create(InetSocketAddress(0), 0).also { srv ->
+      srv.createContext("/") { exchange ->
+         capturedPath = exchange.requestURI.path
+         capturedRequestBody = exchange.requestBody.readBytes().decodeToString()
+         capturedAccept = exchange.requestHeaders.getFirst("Accept")
+         capturedAuthorization = exchange.requestHeaders.getFirst("Authorization")
+
+         val bytes = responseBody.toByteArray()
+         exchange.responseHeaders.set("Content-Type", contentType)
+         exchange.sendResponseHeaders(200, bytes.size.toLong())
+         exchange.responseBody.use { it.write(bytes) }
+      }
+      srv.start()
+   }
+
+   val baseUrl: String get() = "http://localhost:${server.address.port}"
+
+   override fun close() = server.stop(0)
+}
+
+class JavaHttpClientTaxiTransportTest : StringSpec({
+
+   "execute POSTs taxiQl to /api/taxiql" {
+      TestServer("""{"name":"Alice","age":30}""", "application/json").use { server ->
+         JavaHttpClientTaxiTransport(server.baseUrl).execute(unaryQuery("find { Person[] }"))
+
+         server.capturedPath shouldBe "/api/taxiql"
+         server.capturedRequestBody shouldBe "find { Person[] }"
+      }
+   }
+
+   "execute deserializes JSON response to the expected type" {
+      TestServer("""{"name":"Bob","age":42}""", "application/json").use { server ->
+         val result = JavaHttpClientTaxiTransport(server.baseUrl).execute(unaryQuery())
+
+         result.name shouldBe "Bob"
+         result.age shouldBe 42
+      }
+   }
+
+   "execute sends auth headers" {
+      TestServer("""{"name":"Alice","age":30}""", "application/json").use { server ->
+         JavaHttpClientTaxiTransport(
+            baseUrl = server.baseUrl,
+            authHeaderProvider = { mapOf("Authorization" to "Bearer secret-token") },
+         ).execute(unaryQuery())
+
+         server.capturedAuthorization shouldBe "Bearer secret-token"
+      }
+   }
+
+   "stream POSTs taxiQl to /api/taxiql with SSE accept header" {
+      val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\n"
+      TestServer(sseBody, "text/event-stream").use { server ->
+         val latch = CountDownLatch(1)
+         JavaHttpClientTaxiTransport(server.baseUrl)
+            .stream(streamQuery("stream { Person[] }"))
+            .subscribe(discardingSubscriber(latch))
+         latch.await(5, TimeUnit.SECONDS)
+
+         server.capturedPath shouldBe "/api/taxiql"
+         server.capturedRequestBody shouldBe "stream { Person[] }"
+         server.capturedAccept shouldBe "text/event-stream"
+      }
+   }
+
+   "stream deserializes each SSE data event to the expected type" {
+      val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\ndata: {\"name\":\"Bob\",\"age\":25}\n\n"
+      TestServer(sseBody, "text/event-stream").use { server ->
+         val results = mutableListOf<Person>()
+         val latch = CountDownLatch(1)
+
+         JavaHttpClientTaxiTransport(server.baseUrl)
+            .stream(streamQuery())
+            .subscribe(collectingSubscriber(results, latch))
+         latch.await(5, TimeUnit.SECONDS)
+
+         results shouldHaveSize 2
+         results[0].name shouldBe "Alice"
+         results[0].age shouldBe 30
+         results[1].name shouldBe "Bob"
+         results[1].age shouldBe 25
+      }
+   }
+
+   "stream sends auth headers" {
+      val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\n"
+      TestServer(sseBody, "text/event-stream").use { server ->
+         val latch = CountDownLatch(1)
+         JavaHttpClientTaxiTransport(
+            baseUrl = server.baseUrl,
+            authHeaderProvider = { mapOf("Authorization" to "Bearer stream-token") },
+         ).stream(streamQuery()).subscribe(discardingSubscriber(latch))
+         latch.await(5, TimeUnit.SECONDS)
+
+         server.capturedAuthorization shouldBe "Bearer stream-token"
+      }
+   }
+})
+
+private fun <T> discardingSubscriber(latch: CountDownLatch) = object : Subscriber<T> {
+   override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
+   override fun onNext(item: T) {}
+   override fun onError(t: Throwable) = latch.countDown()
+   override fun onComplete() = latch.countDown()
+}
+
+private fun <T> collectingSubscriber(target: MutableList<T>, latch: CountDownLatch) = object : Subscriber<T> {
+   override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
+   override fun onNext(item: T) = target.add(item).let {}
+   override fun onError(t: Throwable) = latch.countDown()
+   override fun onComplete() = latch.countDown()
+}

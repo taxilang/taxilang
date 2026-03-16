@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+   <modelVersion>4.0.0</modelVersion>
+   <parent>
+      <groupId>org.taxilang</groupId>
+      <artifactId>parent</artifactId>
+      <version>1.71.0-SNAPSHOT</version>
+   </parent>
+   <packaging>pom</packaging>
+   <modules>
+      <module>taxiql-jvm-core</module>
+      <module>taxiql-maven-plugin</module>
+      <module>taxiql-transport-ktor</module>
+      <module>taxiql-transport-http-client</module>
+      <module>taxiql-transport-webclient</module>
+   </modules>
+   <artifactId>taxiql-jvm</artifactId>
+
+</project>

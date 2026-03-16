@@ -75,6 +75,8 @@
       <module>package-manager</module>
       <module>avro-to-taxi</module>
       <module>taxiql-codegen</module>
+       <module>taxi2java</module>
+      <module>taxiql-jvm</module>
    </modules>
 
    <properties>

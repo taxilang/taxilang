@@ -1,0 +1,129 @@
+package lang.taxilang.jvm.transport.ktor
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import io.ktor.client.*
+import io.ktor.client.engine.cio.*
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import io.ktor.utils.io.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import lang.taxilang.jvm.core.StreamableTaxiQlQuery
+import lang.taxilang.jvm.core.TaxiTransport
+import lang.taxilang.jvm.core.UnaryTaxiQlQuery
+import org.reactivestreams.FlowAdapters
+import org.reactivestreams.Publisher
+import java.util.concurrent.SubmissionPublisher
+
+/**
+ * A [TaxiTransport] implementation backed by a Ktor HTTP client.
+ *
+ * @param baseUrl Base URL of the TaxiQL server (e.g. `https://my-server.example.com`)
+ * @param authHeaderProvider Called before each request to supply auth headers
+ *        (e.g. `{ mapOf("Authorization" to "Bearer $token") }`). Defaults to no headers.
+ * @param objectMapper Jackson mapper used for JSON deserialization. Defaults to a
+ *        Kotlin-aware mapper.
+ * @param httpClient Optional pre-configured [HttpClient]. When supplied the caller is
+ *        responsible for closing it. When omitted a CIO-backed client is created and
+ *        closed together with this instance.
+ */
+class KtorTaxiTransport(
+   private val baseUrl: String,
+   private val authHeaderProvider: () -> Map<String, String> = { emptyMap() },
+   private val objectMapper: ObjectMapper = jacksonObjectMapper(),
+   httpClient: HttpClient? = null,
+) : TaxiTransport, AutoCloseable {
+
+   private val ownsClient = httpClient == null
+   private val client: HttpClient = httpClient ?: HttpClient(CIO)
+
+   /**
+    * Executes a unary (single-response) TaxiQL query by POSTing to `{baseUrl}/api/taxiql`.
+    *
+    * The response body is expected to be a single JSON payload deserialized to [T].
+    */
+   override fun <T> execute(query: UnaryTaxiQlQuery<T>): T {
+      return runBlocking {
+         val response = client.post("$baseUrl/api/taxiql") {
+            contentType(ContentType.Text.Plain)
+            authHeaderProvider().forEach { (key, value) -> header(key, value) }
+            setBody(query.taxiQl)
+         }
+         objectMapper.readValue(response.bodyAsText(), query.responseType)
+      }
+   }
+
+   /**
+    * Executes a streaming TaxiQL query by POSTing to `{baseUrl}/api/taxiql` with an
+    * `Accept: text/event-stream` header.
+    *
+    * The response is read as a Server-Sent Events stream. Each `data:` line is
+    * expected to contain a JSON payload that is deserialized to [T].
+    *
+    * The returned [Publisher] completes when the SSE stream closes, or signals
+    * an error if the connection fails.
+    */
+   override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> {
+      val publisher = SubmissionPublisher<T>()
+
+      CoroutineScope(Dispatchers.IO).launch {
+         try {
+            client.preparePost("$baseUrl/api/taxiql") {
+               contentType(ContentType.Text.Plain)
+               accept(ContentType.parse("text/event-stream"))
+               authHeaderProvider().forEach { (key, value) -> header(key, value) }
+               setBody(query.taxiQl)
+            }.execute { response ->
+               val channel = response.bodyAsChannel()
+               while (!channel.isClosedForRead) {
+                  val line = channel.readUTF8Line() ?: break
+                  if (line.startsWith("data:")) {
+                     val data = line.removePrefix("data:").trim()
+                     if (data.isNotEmpty()) {
+                        publisher.submit(objectMapper.readValue(data, query.streamType))
+                     }
+                  }
+               }
+            }
+            publisher.close()
+         } catch (e: Exception) {
+            publisher.closeExceptionally(e)
+         }
+      }
+
+      return FlowAdapters.toPublisher(publisher)
+   }
+
+   /**
+    * Executes a streaming TaxiQL query and returns a Kotlin [Flow] of deserialized results.
+    *
+    * Prefer this over [stream] in Kotlin code — it participates in structured concurrency,
+    * supports cancellation, and composes naturally with other Flow operators.
+    */
+   fun <T> flow(query: StreamableTaxiQlQuery<T>): Flow<T> = flow {
+      client.preparePost("$baseUrl/api/taxiql") {
+         contentType(ContentType.Text.Plain)
+         accept(ContentType.parse("text/event-stream"))
+         authHeaderProvider().forEach { (key, value) -> header(key, value) }
+         setBody(query.taxiQl)
+      }.execute { response ->
+         val channel = response.bodyAsChannel()
+         while (!channel.isClosedForRead) {
+            val line = channel.readUTF8Line() ?: break
+            if (line.startsWith("data:")) {
+               val data = line.removePrefix("data:").trim()
+               if (data.isNotEmpty()) {
+                  emit(objectMapper.readValue(data, query.streamType))
+               }
+            }
+         }
+      }
+   }
+
+   override fun close() {
+      if (ownsClient) client.close()
+   }
+}

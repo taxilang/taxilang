@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+   <modelVersion>4.0.0</modelVersion>
+   <parent>
+      <groupId>org.taxilang</groupId>
+      <artifactId>taxiql-jvm</artifactId>
+      <version>1.71.0-SNAPSHOT</version>
+   </parent>
+
+   <artifactId>taxiql-maven-plugin</artifactId>
+   <properties>
+      <maven-plugin-api.version>3.9.6</maven-plugin-api.version>
+      <maven-resolver.version>1.9.18</maven-resolver.version>
+   </properties>
+
+   <dependencies>
+      <!-- Maven plugin APIs -->
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-plugin-api</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-core</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven.plugin-tools</groupId>
+         <artifactId>maven-plugin-annotations</artifactId>
+         <version>3.13.1</version>
+         <scope>provided</scope>
+      </dependency>
+
+      <!-- Kotlin stdlib -->
+      <dependency>
+         <groupId>org.jetbrains.kotlin</groupId>
+         <artifactId>kotlin-stdlib</artifactId>
+      </dependency>
+
+      <!-- TaxiQL JVM interfaces (UnaryTaxiQlQuery, StreamableTaxiQlQuery) -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>taxiql-jvm-core</artifactId>
+         <version>${project.version}</version>
+      </dependency>
+
+      <!-- Taxi compiler: Compiler, TaxiSourcesLoader, TaxiDocument, TaxiQlQuery, etc. -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>compiler</artifactId>
+         <version>${project.version}</version>
+      </dependency>
+
+      <!-- Java source generator -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>taxi2java</artifactId>
+         <version>${project.version}</version>
+      </dependency>
+
+      <!-- JavaPoet for generating the TaxiQlQuery implementation classes -->
+      <dependency>
+         <groupId>com.palantir.javapoet</groupId>
+         <artifactId>javapoet</artifactId>
+         <version>0.6.0</version>
+      </dependency>
+
+      <!--
+         maven-resolver-connector-basic is declared optional in maven-resolver-supplier's POM,
+         so it is dropped from transitive resolution. Declare it explicitly so it lands in the
+         plugin's classloader, where TaxiSourcesLoader needs it at runtime.
+      -->
+      <dependency>
+         <groupId>org.apache.maven.resolver</groupId>
+         <artifactId>maven-resolver-connector-basic</artifactId>
+         <version>${maven-resolver.version}</version>
+      </dependency>
+
+      <!-- Test -->
+      <dependency>
+         <groupId>io.kotest</groupId>
+         <artifactId>kotest-runner-junit5-jvm</artifactId>
+         <scope>test</scope>
+      </dependency>
+      <dependency>
+         <groupId>io.kotest</groupId>
+         <artifactId>kotest-assertions-core-jvm</artifactId>
+         <scope>test</scope>
+      </dependency>
+   </dependencies>
+
+   <build>
+      <plugins>
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-plugin-plugin</artifactId>
+            <version>3.13.1</version>
+            <configuration>
+               <goalPrefix>taxi</goalPrefix>
+               <skipErrorNoDescriptorsFound>true</skipErrorNoDescriptorsFound>
+            </configuration>
+            <executions>
+               <execution>
+                  <id>mojo-descriptor</id>
+                  <goals>
+                     <goal>descriptor</goal>
+                  </goals>
+               </execution>
+               <execution>
+                  <id>help-goal</id>
+                  <goals>
+                     <goal>helpmojo</goal>
+                  </goals>
+               </execution>
+            </executions>
+         </plugin>
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-invoker-plugin</artifactId>
+            <version>3.6.0</version>
+            <configuration>
+               <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
+               <localRepositoryPath>${project.build.directory}/local-repo</localRepositoryPath>
+               <settingsFile>src/it/settings.xml</settingsFile>
+               <filterProperties>
+                  <filterProperty.project.version>${project.version}</filterProperty.project.version>
+               </filterProperties>
+               <postBuildHookScript>verify</postBuildHookScript>
+               <goals>
+                  <goal>generate-sources</goal>
+               </goals>
+            </configuration>
+            <executions>
+               <execution>
+                  <id>integration-test</id>
+                  <goals>
+                     <goal>install</goal>
+                     <goal>run</goal>
+                  </goals>
+               </execution>
+            </executions>
+         </plugin>
+      </plugins>
+   </build>
+</project>

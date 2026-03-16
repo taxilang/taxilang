@@ -1,0 +1,69 @@
+package lang.taxilang.jvm.transport.webclient
+
+import lang.taxilang.jvm.core.StreamableTaxiQlQuery
+import lang.taxilang.jvm.core.TaxiTransport
+import lang.taxilang.jvm.core.UnaryTaxiQlQuery
+import org.springframework.core.ParameterizedTypeReference
+import org.springframework.http.MediaType
+import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.bodyToFlux
+import org.springframework.web.reactive.function.client.bodyToMono
+import reactor.core.publisher.Flux
+import reactor.core.publisher.Mono
+
+/**
+ * A [TaxiTransport] implementation backed by Spring's [WebClient].
+ *
+ * The supplied [webClient] is expected to have the base URL already configured
+ * (via [WebClient.Builder.baseUrl]). Auth headers and other defaults can be set
+ * on the builder, or supplied per-request via [authHeaderProvider].
+ *
+ * @param webClient Pre-configured WebClient with base URL set.
+ * @param authHeaderProvider Called before each request to supply auth headers
+ *        (e.g. `{ mapOf("Authorization" to "Bearer $token") }`). Defaults to no headers.
+ */
+class WebClientTaxiTransport(
+   private val webClient: WebClient,
+   private val authHeaderProvider: () -> Map<String, String> = { emptyMap() },
+) : TaxiTransport {
+
+   /**
+    * Executes a unary TaxiQL query, blocking until the single JSON response is received.
+    *
+    * Prefer [mono] in reactive code to avoid blocking a thread.
+    */
+   override fun <T> execute(query: UnaryTaxiQlQuery<T>): T {
+      return mono(query).block()!!
+   }
+
+   /**
+    * Executes a unary TaxiQL query and returns the result as a [Mono].
+    */
+   fun <T> mono(query: UnaryTaxiQlQuery<T>): Mono<T> {
+      return webClient.post()
+         .uri("/api/taxiql")
+         .contentType(MediaType.TEXT_PLAIN)
+         .headers { h -> authHeaderProvider().forEach { (k, v) -> h.set(k, v) } }
+         .bodyValue(query.taxiQl)
+         .retrieve()
+         .bodyToMono(ParameterizedTypeReference.forType(query.responseType.type))
+   }
+
+   /**
+    * Executes a streaming TaxiQL query and returns results as a [Flux].
+    *
+    * POSTs to `{baseUrl}/api/taxiql` with `Accept: text/event-stream`. Each SSE `data:`
+    * line is decoded by WebClient's configured Jackson codec into [T]. The [Flux]
+    * completes when the server closes the SSE stream.
+    */
+   override fun <T> stream(query: StreamableTaxiQlQuery<T>): Flux<T> {
+      return webClient.post()
+         .uri("/api/taxiql")
+         .contentType(MediaType.TEXT_PLAIN)
+         .accept(MediaType.TEXT_EVENT_STREAM)
+         .headers { h -> authHeaderProvider().forEach { (k, v) -> h.set(k, v) } }
+         .bodyValue(query.taxiQl)
+         .retrieve()
+         .bodyToFlux(ParameterizedTypeReference.forType(query.streamType.type))
+   }
+}
