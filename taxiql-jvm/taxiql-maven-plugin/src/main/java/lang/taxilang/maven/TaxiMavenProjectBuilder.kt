@@ -1,24 +1,22 @@
 package lang.taxilang.maven
 
+import lang.taxi.CompilationError
 import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
 import lang.taxi.errors
-import lang.taxi.packages.ImporterConfig
 import lang.taxi.packages.TaxiSourcesLoader
 import lang.taxi.query.TaxiQlQuery
+import lang.taxi.sources.SourceCode
 import org.apache.maven.plugin.MojoFailureException
 import org.apache.maven.plugin.logging.Log
 import org.apache.maven.plugin.logging.SystemStreamLog
-import org.eclipse.aether.RepositorySystem
-import org.eclipse.aether.RepositorySystemSession
-import org.taxilang.packagemanager.PackageManager
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.toPath
 
 class TaxiMavenProjectBuilder(
-   val pathToConfFile: Path,
+   val schemaLoader: OrbitalSchemaLoader,
    val log: Log = SystemStreamLog(),
 ) {
 
@@ -28,20 +26,25 @@ class TaxiMavenProjectBuilder(
     *
     * If queries were defined in import sources, they are not included.
     */
-   fun loadSchemaAndQueriesInSourceRoot(): Pair<TaxiDocument, List<TaxiQlQuery>> {
+   fun loadSchemaAndQueriesInSourceRoot(
+      pathToConfFile: Path,
+      remoteUrl: URI? = null,
+      remoteAuthHeaderName: String? = null,
+      remoteAuthHeaderValue: String? = null
+   ): Pair<TaxiDocument, List<TaxiQlQuery>> {
+      val importSources = if (remoteUrl != null) {
+         loadRemoteSchema(remoteUrl, remoteAuthHeaderName, remoteAuthHeaderValue)
+      } else emptyList()
+
       if (!Files.exists(pathToConfFile)) {
          throw MojoFailureException("Expected a taxi.conf file, but one was not found: $pathToConfFile")
       }
       log.info("Loading Taxi schema from $pathToConfFile")
       val taxiProject =
          TaxiSourcesLoader.loadPackageAndDependencies(pathToConfFile.toAbsolutePath())
-      val (messages, taxiSchema) = Compiler(taxiProject).compileWithMessages()
+      val (messages, taxiSchema) = Compiler(taxiProject, importSources = importSources).compileWithMessages()
 
-      val errors = messages.errors()
-      if (errors.isNotEmpty()) {
-         errors.forEach { log.error("Taxi schema error: ${it.detailMessage}") }
-         throw MojoFailureException("Taxi schema compilation failed with ${errors.size} error(s)")
-      }
+      failIfHasCompilationErrors(messages)
       if (taxiProject.project.sourceRootPath == null) {
          throw MojoFailureException("An internal configuration error occurred: taxiProject.project.sourceRootPath is null")
       }
@@ -62,4 +65,26 @@ class TaxiMavenProjectBuilder(
 
       return taxiSchema to queriesInSourceRoot
    }
+
+   private fun failIfHasCompilationErrors(messages: List<CompilationError>) {
+      val errors = messages.errors()
+      if (errors.isNotEmpty()) {
+         errors.forEach { log.error("Taxi schema error: ${it.detailMessage}") }
+         throw MojoFailureException("Taxi schema compilation failed with ${errors.size} error(s)")
+      }
+   }
+
+   private fun loadRemoteSchema(
+      remoteUrl: URI,
+      remoteAuthHeaderName: String?,
+      remoteAuthHeaderValue: String?
+   ): List<TaxiDocument> {
+      val versionedSources = schemaLoader.load(remoteUrl, remoteAuthHeaderName, remoteAuthHeaderValue)
+      val sourceCodes = versionedSources.map { SourceCode(it.name, it.content, language = it.language) }
+      val (messages, schema) = Compiler(sourceCodes)
+         .compileWithMessages()
+      failIfHasCompilationErrors(messages)
+      return listOf(schema)
+   }
 }
+

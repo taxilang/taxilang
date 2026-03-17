@@ -133,6 +133,31 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
       queryFile.content shouldContain "return new TypeReference<Flight>() {}"
    }
 
+   "fields of result types are generated correctly" {
+      val schema = schema("""
+         namespace com.acme
+         model Flight {
+            number : FlightNumber inherits String
+            capacity : Capacity inherits Int
+         }
+      """.trimIndent())
+      val sources = TaxiQueryCodeGenerator(schema).generate(
+         schema.compileQuery(
+            """
+            namespace com.acme
+
+            query FindFlight {
+               find { Flight[] } as {
+                  id : FlightNumber
+                  seats : Capacity
+               }[]
+            }
+      """
+         )
+      )
+      sources
+   }
+
    // -------------------------------------------------------------------------
    // Naming and packaging
    // -------------------------------------------------------------------------

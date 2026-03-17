@@ -23,7 +23,7 @@
                </execution>
             </executions>
             <configuration>
-               <schemaSource>${project.basedir}/taxi.conf</schemaSource>
+               <taxiConfPath>${project.basedir}/taxi.conf</taxiConfPath>
             </configuration>
          </plugin>
       </plugins>

@@ -322,8 +322,9 @@ class Compiler(
 
    constructor(
       project: TaxiPackageSources,
-      config: CompilerConfig = project.project.buildCompilerConfig()
-   ) : this(project.sources.map { CharStreams.fromString(it.content, it.sourceName) }, config = config)
+      config: CompilerConfig = project.project.buildCompilerConfig(),
+      importSources: List<TaxiDocument> = emptyList(),
+   ) : this(project.sources.map { CharStreams.fromString(it.content, it.sourceName) }, config = config, importSources = importSources)
 
    init {
       compileBuiltInsOnce()

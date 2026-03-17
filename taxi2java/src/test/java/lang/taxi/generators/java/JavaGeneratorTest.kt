@@ -3,6 +3,7 @@ package lang.taxi.generators.java
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import lang.taxi.Compiler
+import lang.taxi.compiled
 import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.packages.TaxiPackageProject
 import org.junit.jupiter.api.Test
@@ -338,6 +339,21 @@ namespace com.baz {
       output shouldContain "record Person"
       output shouldContain "record Company"
       output shouldNotContain "record Product"
+   }
+
+   @Test
+   fun `generates subset of types`() {
+      val taxi = """
+model Person {
+   name : Name inherits String
+}
+model Flight {
+   id : FlightId inherits String
+}
+      """.compiled()
+      val sources = JavaGenerator(listOf("Flight")).generate(taxi, emptyList(), MockEnvironment)
+TODO()
+
    }
 
    @Test
