@@ -237,9 +237,6 @@ fun buildPackageManager(
    val (repoSystem, session) = RepositorySystemProvider.build(
       mapOf("Transport" to TaxiFileSystemTransportFactory())
    )
-//         val (repoSystem, session) = RepositorySystemProvider.build(
-//            mapOf("Transport" to TaxiFileSystemTransportFactory())
-//         )
    val remoteRepositories = if (registerRemoteRepository) {
       listOf(
          RemoteRepository.Builder(
