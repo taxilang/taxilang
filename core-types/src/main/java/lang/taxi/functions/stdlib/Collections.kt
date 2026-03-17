@@ -57,12 +57,12 @@ object NoneOf : FunctionApi, HasRunnableExamples {
          query = StubQueryMessage(
             schema = """
                model User {
-                  username: String
-                  isAdmin: Boolean
-                  isEditor: Boolean
-                  isViewer: Boolean
+                  username: Name inherits String
+                  isAdmin: IsAdmin inherits Boolean
+                  isEditor: IsEditor inherits Boolean
+                  isViewer: IsViewer inherits Boolean
                }
-               type HasNoAccess inherits Boolean by noneOf(isAdmin, isEditor, isViewer)
+               type HasNoAccess inherits Boolean by noneOf(IsAdmin, IsEditor, IsViewer)
             """.trimIndent(),
             query = """
                given {
@@ -74,8 +74,8 @@ object NoneOf : FunctionApi, HasRunnableExamples {
                   }
                }
                find {
-                  username: user.username
-                  noAccess: noneOf(user.isAdmin, user.isEditor, user.isViewer)
+                  username: Name
+                  noAccess: HasNoAccess
                }
             """.trimIndent(),
             expectedJson = """{
@@ -108,12 +108,12 @@ object AnyOf : FunctionApi, HasRunnableExamples {
          query = StubQueryMessage(
             schema = """
                model User {
-                  name: String
-                  hasEmailVerification: Boolean
-                  hasPhoneVerification: Boolean
-                  hasIdVerification: Boolean
+                  name: Name inherits String
+                  hasEmailVerification: HasEmailVerification inherits Boolean
+                  hasPhoneVerification: HasPhoneVerification inherits Boolean
+                  hasIdVerification: HasIdVerification inherits Boolean
                }
-               type IsVerified inherits Boolean by anyOf(hasEmailVerification, hasPhoneVerification, hasIdVerification)
+               type IsVerified inherits Boolean by anyOf(HasEmailVerification, HasPhoneVerification, HasIdVerification)
             """.trimIndent(),
             query = """
                given {
@@ -125,8 +125,8 @@ object AnyOf : FunctionApi, HasRunnableExamples {
                   }
                }
                find {
-                  name: user.name
-                  isVerified: anyOf(user.hasEmailVerification, user.hasPhoneVerification, user.hasIdVerification)
+                  name: Name
+                  isVerified: IsVerified
                }
             """.trimIndent(),
             expectedJson = """{
