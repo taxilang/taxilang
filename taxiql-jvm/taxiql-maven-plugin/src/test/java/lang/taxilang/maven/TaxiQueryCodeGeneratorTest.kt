@@ -1,7 +1,6 @@
 package lang.taxilang.maven
 
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -9,7 +8,7 @@ import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
 import lang.taxi.errors
 import lang.taxi.generators.WritableSource
-import org.antlr.v4.runtime.CharStream
+import lang.taxi.query.TaxiQlQuery
 import org.antlr.v4.runtime.CharStreams
 
 class TaxiQueryCodeGeneratorTest : StringSpec({
@@ -26,8 +25,6 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
       }
       return doc
    }
-
-   fun queryInput(taxiQl: String): CharStream = CharStreams.fromString(taxiQl.trimIndent(), "query.taxiql")
 
    /** Finds the single source file whose filename matches [name], failing clearly if not found. */
    fun List<WritableSource>.withFileName(name: String): WritableSource =
@@ -52,12 +49,15 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
    "streaming query uses the element type, not the StreamType wrapper" {
       // Regression: stream { Flight } was generating StreamableTaxiQlQuery<Stream>
       // instead of StreamableTaxiQlQuery<Flight>
-      val sources = TaxiQueryCodeGenerator(flightSchema).generate(listOf(queryInput("""
+      val queries = flightSchema.compileQuery(
+         """
          namespace com.example
          query FindLiveFlights {
             stream { Flight }
          }
-      """)))
+      """
+      )
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(queries)
 
       val queryFile = sources.withFileName("FindLiveFlightsQuery.java")
       queryFile.content shouldContain "StreamableTaxiQlQuery<Flight>"
@@ -65,12 +65,16 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
    }
 
    "streaming query implements StreamableTaxiQlQuery but not UnaryTaxiQlQuery" {
-      val sources = TaxiQueryCodeGenerator(flightSchema).generate(listOf(queryInput("""
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(
+         flightSchema.compileQuery(
+            """
          namespace com.example
          query FindLiveFlights {
             stream { Flight }
          }
-      """)))
+      """
+         )
+      )
 
       val queryFile = sources.withFileName("FindLiveFlightsQuery.java")
       queryFile.content shouldContain "implements StreamableTaxiQlQuery<Flight>"
@@ -84,12 +88,16 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
    // -------------------------------------------------------------------------
 
    "find single-result query implements UnaryTaxiQlQuery but not StreamableTaxiQlQuery" {
-      val sources = TaxiQueryCodeGenerator(flightSchema).generate(listOf(queryInput("""
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(
+         flightSchema.compileQuery(
+            """
          namespace com.example
          query FindFlight {
             find { Flight }
          }
-      """)))
+      """
+         )
+      )
 
       val queryFile = sources.withFileName("FindFlightQuery.java")
       queryFile.content shouldContain "implements UnaryTaxiQlQuery<Flight>"
@@ -103,12 +111,16 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
    // -------------------------------------------------------------------------
 
    "find array query implements both UnaryTaxiQlQuery<List<T>> and StreamableTaxiQlQuery<T>" {
-      val sources = TaxiQueryCodeGenerator(flightSchema).generate(listOf(queryInput("""
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(
+         flightSchema.compileQuery(
+            """
          namespace com.example
          query FindAllFlights {
             find { Flight[] }
          }
-      """)))
+      """
+         )
+      )
 
       val queryFile = sources.withFileName("FindAllFlightsQuery.java")
       queryFile.content shouldContain "UnaryTaxiQlQuery<List<Flight>>"
@@ -126,12 +138,16 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
    // -------------------------------------------------------------------------
 
    "generated class name is <QueryName>Query in the query's namespace package" {
-      val sources = TaxiQueryCodeGenerator(flightSchema).generate(listOf(queryInput("""
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(
+         flightSchema.compileQuery(
+            """
          namespace com.example.aviation
          query SearchFlights {
             find { Flight }
          }
-      """)))
+      """
+         )
+      )
 
       val queryFile = sources.withFileName("SearchFlightsQuery.java")
       queryFile.content shouldContain "package com.example.aviation"
@@ -139,12 +155,16 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
    }
 
    "getTaxiQl() uses a Java text block containing the query source" {
-      val sources = TaxiQueryCodeGenerator(flightSchema).generate(listOf(queryInput("""
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(
+         flightSchema.compileQuery(
+            """
          namespace com.example
          query FindFlight {
             find { Flight }
          }
-      """)))
+      """
+         )
+      )
 
       val queryFile = sources.withFileName("FindFlightQuery.java")
       // Must use a text block (triple-quote), not string concatenation
@@ -159,18 +179,24 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
    // -------------------------------------------------------------------------
 
    "model class is generated for the query result type" {
-      val sources = TaxiQueryCodeGenerator(flightSchema).generate(listOf(queryInput("""
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(
+         flightSchema.compileQuery(
+            """
          namespace com.example
          query FindFlight {
             find { Flight }
          }
-      """)))
+      """
+         )
+      )
 
       sources.any { it.path.endsWith("Flight.java") } shouldBe true
    }
 
    "multiple queries produce one query class each" {
-      val sources = TaxiQueryCodeGenerator(flightSchema).generate(listOf(queryInput("""
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(
+         flightSchema.compileQuery(
+            """
          namespace com.example
          query FindFlight {
             find { Flight }
@@ -181,7 +207,9 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
          query StreamFlights {
             stream { Flight }
          }
-      """)))
+      """
+         )
+      )
 
       sources.count { it.path.toString().endsWith("Query.java") } shouldBe 3
       sources.any { it.path.toString().endsWith("FindFlightQuery.java") } shouldBe true
@@ -189,32 +217,9 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
       sources.any { it.path.toString().endsWith("StreamFlightsQuery.java") } shouldBe true
    }
 
-   // -------------------------------------------------------------------------
-   // compileQueries
-   // -------------------------------------------------------------------------
-
-   "compileQueries returns the named queries from the input" {
-      val codegen = TaxiQueryCodeGenerator(flightSchema)
-      val queries = codegen.compileQueries(listOf(queryInput("""
-         namespace com.example
-         query FindFlight {
-            find { Flight }
-         }
-         query StreamFlights {
-            stream { Flight }
-         }
-      """)))
-
-      queries shouldHaveSize 2
-      queries.map { it.name.typeName }.toSet() shouldBe setOf("FindFlight", "StreamFlights")
-   }
-
-   "compileQueries with invalid syntax throws TaxiCompilationException" {
-      val result = runCatching {
-         TaxiQueryCodeGenerator(flightSchema)
-            .compileQueries(listOf(queryInput("this is not valid taxiql")))
-      }
-      result.isFailure shouldBe true
-      result.exceptionOrNull()!!::class shouldBe TaxiCompilationException::class
-   }
 })
+
+private fun TaxiDocument.compileQuery(string: String): List<TaxiQlQuery> {
+   return Compiler(listOf(CharStreams.fromString(string, "test-query.taxi")), importSources = listOf(this))
+      .queries().filter { query -> query.compilationUnits.any { it.source.sourceName == "test-query.taxi" } }
+}

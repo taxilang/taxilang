@@ -1,11 +1,6 @@
 package lang.taxilang.maven
 
-import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
-import lang.taxi.errors
-import lang.taxi.packages.ImporterConfig
-import lang.taxi.packages.TaxiSourcesLoader
-import org.antlr.v4.runtime.CharStreams
 import org.apache.maven.plugin.AbstractMojo
 import org.apache.maven.plugin.MojoExecutionException
 import org.apache.maven.plugin.MojoFailureException
@@ -17,20 +12,19 @@ import org.apache.maven.project.MavenProject
 import org.eclipse.aether.RepositorySystem
 import org.eclipse.aether.RepositorySystemSession
 import org.eclipse.aether.repository.RemoteRepository
-import org.taxilang.packagemanager.PackageManager
 import java.io.File
-import java.nio.file.Files
 import java.nio.file.Paths
+import lang.taxi.query.TaxiQlQuery as CompilerQuery
 
 /**
  * Compiles `.taxiql` query files and generates strongly-typed Java sources.
  *
  * Schema is loaded from a local `taxi.conf` file (or an Orbital server URL — not yet implemented).
- * Query files are discovered recursively in [queryDirectory] and compiled against the schema.
+ * Queries found in the schema defined in [schemaSource] are generated
  * Generated sources are written to [outputDirectory] and registered as a Maven compile source root.
  */
 @Mojo(name = "generate-sources", defaultPhase = LifecyclePhase.GENERATE_SOURCES)
-class TaxiCompileMojo : AbstractMojo() {
+open class TaxiCompileMojo : AbstractMojo() {
 
    /**
     * Path to the `taxi.conf` file that defines the Taxi schema, or an Orbital server base URL
@@ -42,12 +36,6 @@ class TaxiCompileMojo : AbstractMojo() {
    lateinit var schemaSource: String
 
    /**
-    * Directory that is scanned recursively for `.taxiql` query files.
-    */
-   @Parameter(defaultValue = "\${project.basedir}/src/main/taxiql", property = "taxi.queryDirectory")
-   lateinit var queryDirectory: File
-
-   /**
     * Directory where generated Java sources will be written and registered as a compile source root.
     */
    @Parameter(defaultValue = "\${project.build.directory}/generated-sources/taxi", required = true)
@@ -56,42 +44,14 @@ class TaxiCompileMojo : AbstractMojo() {
    @Parameter(defaultValue = "\${project}", readonly = true, required = true)
    lateinit var project: MavenProject
 
-   // Use Maven's already-initialised aether components rather than bootstrapping
-   // a new RepositorySystem via RepositorySystemSupplier, which causes classloader
-   // conflicts between Maven's bundled aether and the one in the plugin realm.
-   @Component
-   lateinit var repositorySystem: RepositorySystem
-
-   @Parameter(defaultValue = "\${repositorySystemSession}", readonly = true)
-   lateinit var repoSession: RepositorySystemSession
-
-   @Parameter(defaultValue = "\${project.remoteProjectRepositories}", readonly = true)
-   lateinit var remoteRepos: List<RemoteRepository>
-
    override fun execute() {
-      val schema = loadSchema()
+      log.info("Starting TaxiQL query generation")
+      val (schema, queries) = loadSchema()
 
-      if (!queryDirectory.exists()) {
-         log.info("Query directory $queryDirectory does not exist, skipping generation")
-         return
-      }
-
-      val taxiqlFiles = queryDirectory.walkTopDown()
-         .filter { it.isFile && it.extension == "taxiql" }
-         .toList()
-
-      if (taxiqlFiles.isEmpty()) {
-         log.info("No .taxiql files found in $queryDirectory, skipping generation")
-         return
-      }
-
-      log.info("Found ${taxiqlFiles.size} .taxiql file(s) in $queryDirectory")
-
-      val inputs = taxiqlFiles.map { CharStreams.fromPath(it.toPath()) }
       val codegen = TaxiQueryCodeGenerator(schema)
 
       val generated = try {
-         codegen.generate(inputs)
+         codegen.generate(queries)
       } catch (e: TaxiCompilationException) {
          throw MojoFailureException(e.message)
       }
@@ -108,7 +68,7 @@ class TaxiCompileMojo : AbstractMojo() {
       log.info("Generation complete: ${generated.size} file(s) written to $outputDirectory")
    }
 
-   private fun loadSchema(): TaxiDocument {
+   private fun loadSchema(): Pair<TaxiDocument, List<CompilerQuery>> {
       if (schemaSource.startsWith("http")) {
          throw MojoExecutionException(
             "Remote schema loading from an Orbital server is not yet implemented. " +
@@ -117,28 +77,9 @@ class TaxiCompileMojo : AbstractMojo() {
       }
 
       val configPath = Paths.get(schemaSource)
-      if (!Files.exists(configPath)) {
-         throw MojoFailureException("Schema source not found: $schemaSource")
-      }
 
-      log.info("Loading Taxi schema from $configPath")
-      val taxiSources = TaxiSourcesLoader.loadPackageAndDependencies(configPath.toAbsolutePath()) { taxiPackageProject ->
-         // Construct PackageManager using Maven's provided RepositorySystem/Session,
-         // bypassing RepositorySystemProvider.build() / RepositorySystemSupplier entirely.
-         PackageManager(
-            ImporterConfig.forProject(taxiPackageProject),
-            repositorySystem,
-            repoSession
-         )
-      }
-      val (messages, doc) = Compiler(taxiSources).compileWithMessages()
-
-      val errors = messages.errors()
-      if (errors.isNotEmpty()) {
-         errors.forEach { log.error("Taxi schema error: ${it.detailMessage}") }
-         throw MojoFailureException("Taxi schema compilation failed with ${errors.size} error(s)")
-      }
-      return doc
+      return TaxiMavenProjectBuilder(configPath,log)
+         .loadSchemaAndQueriesInSourceRoot()
    }
 }
 

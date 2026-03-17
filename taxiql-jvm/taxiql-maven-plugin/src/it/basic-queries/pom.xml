@@ -24,8 +24,6 @@
             </executions>
             <configuration>
                <schemaSource>${project.basedir}/taxi.conf</schemaSource>
-               <queryDirectory>${project.basedir}/src/main/taxiql</queryDirectory>
-               <outputDirectory>${project.build.directory}/generated-sources/taxi</outputDirectory>
             </configuration>
          </plugin>
       </plugins>

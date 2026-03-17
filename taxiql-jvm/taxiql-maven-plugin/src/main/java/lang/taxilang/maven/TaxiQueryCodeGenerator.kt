@@ -42,35 +42,16 @@ private val TYPE_REFERENCE_CLASS = ClassName.get("com.fasterxml.jackson.core.typ
 class TaxiQueryCodeGenerator(private val schema: TaxiDocument) {
 
    /**
-    * Compiles [inputs] against [schema], then generates all Java sources (model classes +
-    * query implementation classes). Throws [TaxiCompilationException] if compilation fails.
+    * Generates a java TaxiQlQuery (for usage with the java sdk) for any
+    * queries provided in [queries]
     */
-   fun generate(inputs: List<CharStream>): List<WritableSource> {
-      val queries = compileQueries(inputs)
+   fun generate(queries: List<CompilerQuery>): List<WritableSource> {
       if (queries.isEmpty()) return emptyList()
 
       val allTypes = queries.flatMap { collectTypes(it) }.toSet()
       val typeFiles = generateTypeFiles(allTypes)
       val queryImplFiles = queries.flatMap { generateQueryImpl(it) }
       return typeFiles + queryImplFiles
-   }
-
-   /**
-    * Compiles the given [inputs] as TaxiQL query sources against [schema].
-    * Throws [TaxiCompilationException] if there are compilation errors.
-    */
-   fun compileQueries(inputs: List<CharStream>): List<CompilerQuery> {
-      val (messages, doc) = Compiler(inputs = inputs, importSources = listOf(schema))
-         .compileWithMessages()
-
-      val errors = messages.errors()
-      if (errors.isNotEmpty()) {
-         throw TaxiCompilationException(
-            "Query compilation failed with ${errors.size} error(s):\n" +
-               errors.joinToString("\n") { it.detailMessage }
-         )
-      }
-      return doc.queries.toList()
    }
 
    // -------------------------------------------------------------------------
