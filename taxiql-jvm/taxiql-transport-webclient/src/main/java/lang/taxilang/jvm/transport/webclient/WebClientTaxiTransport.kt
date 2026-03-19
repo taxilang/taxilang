@@ -1,5 +1,7 @@
 package lang.taxilang.jvm.transport.webclient
 
+import lang.taxilang.jvm.core.QueryFailure
+import lang.taxilang.jvm.core.QueryFailureException
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
@@ -10,6 +12,7 @@ import org.springframework.web.reactive.function.client.bodyToFlux
 import org.springframework.web.reactive.function.client.bodyToMono
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
+import java.util.concurrent.CompletableFuture
 
 /**
  * A [TaxiTransport] implementation backed by Spring's [WebClient].
@@ -28,16 +31,20 @@ class WebClientTaxiTransport(
 ) : TaxiTransport {
 
    /**
-    * Executes a unary TaxiQL query, blocking until the single JSON response is received.
+    * Executes a unary TaxiQL query asynchronously, returning a [CompletableFuture].
     *
-    * Prefer [mono] in reactive code to avoid blocking a thread.
+    * The future completes exceptionally with a [QueryFailureException] if the server
+    * returns a non-2xx response. Prefer [mono] in reactive code to compose directly
+    * in a reactive pipeline without materialising a future.
     */
-   override fun <T> execute(query: UnaryTaxiQlQuery<T>): T {
-      return mono(query).block()!!
+   override fun <T> execute(query: UnaryTaxiQlQuery<T>): CompletableFuture<T> {
+      return mono(query).toFuture()
    }
 
    /**
     * Executes a unary TaxiQL query and returns the result as a [Mono].
+    *
+    * Non-2xx responses are mapped to [QueryFailureException] and surfaced as [Mono.error].
     */
    fun <T> mono(query: UnaryTaxiQlQuery<T>): Mono<T> {
       return webClient.post()
@@ -46,6 +53,10 @@ class WebClientTaxiTransport(
          .headers { h -> authHeaderProvider().forEach { (k, v) -> h.set(k, v) } }
          .bodyValue(query.taxiQl)
          .retrieve()
+         .onStatus({ !it.is2xxSuccessful }) { response ->
+            response.bodyToMono(QueryFailure::class.java)
+               .map { QueryFailureException(it) }
+         }
          .bodyToMono(ParameterizedTypeReference.forType(query.responseType.type))
    }
 

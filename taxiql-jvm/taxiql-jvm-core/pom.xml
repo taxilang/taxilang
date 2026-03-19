@@ -12,6 +12,14 @@
    <artifactId>taxiql-jvm-core</artifactId>
 
    <dependencies>
+      <!-- add dependency on taxi-annotations, as you need it for the
+      generated classes from the maven plugin, which are typically
+      used alongside this library -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>taxi-annotations</artifactId>
+         <version>${project.version}</version>
+      </dependency>
       <dependency>
          <groupId>org.reactivestreams</groupId>
          <artifactId>reactive-streams</artifactId>

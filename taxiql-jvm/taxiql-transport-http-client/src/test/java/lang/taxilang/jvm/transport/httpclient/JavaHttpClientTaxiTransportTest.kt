@@ -56,7 +56,7 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
 
    "execute POSTs taxiQl to /api/taxiql" {
       TestServer("""{"name":"Alice","age":30}""", "application/json").use { server ->
-         JavaHttpClientTaxiTransport(server.baseUrl).execute(unaryQuery("find { Person[] }"))
+         JavaHttpClientTaxiTransport(server.baseUrl).execute(unaryQuery("find { Person[] }")).get()
 
          server.capturedPath shouldBe "/api/taxiql"
          server.capturedRequestBody shouldBe "find { Person[] }"
@@ -65,7 +65,7 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
 
    "execute deserializes JSON response to the expected type" {
       TestServer("""{"name":"Bob","age":42}""", "application/json").use { server ->
-         val result = JavaHttpClientTaxiTransport(server.baseUrl).execute(unaryQuery())
+         val result = JavaHttpClientTaxiTransport(server.baseUrl).execute(unaryQuery()).get()
 
          result.name shouldBe "Bob"
          result.age shouldBe 42
@@ -77,7 +77,7 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
          JavaHttpClientTaxiTransport(
             baseUrl = server.baseUrl,
             authHeaderProvider = { mapOf("Authorization" to "Bearer secret-token") },
-         ).execute(unaryQuery())
+         ).execute(unaryQuery()).get()
 
          server.capturedAuthorization shouldBe "Bearer secret-token"
       }

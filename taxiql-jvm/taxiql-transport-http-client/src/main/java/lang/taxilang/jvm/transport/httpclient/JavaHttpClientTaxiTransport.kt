@@ -6,12 +6,14 @@ import com.fasterxml.jackson.core.type.TypeReference
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
+import lang.taxilang.jvm.core.responseOrError
 import org.reactivestreams.FlowAdapters
 import org.reactivestreams.Publisher
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.SubmissionPublisher
 
 /**
@@ -32,14 +34,22 @@ class JavaHttpClientTaxiTransport(
 ) : TaxiTransport {
 
    /**
-    * Executes a unary (single-response) TaxiQL query by POSTing to `{baseUrl}/api/taxiql`.
+    * Executes a unary (single-response) TaxiQL query asynchronously.
     *
-    * The response body is expected to be a single JSON payload deserialized to [T].
+    * The returned [CompletableFuture] completes with the deserialized response, or
+    * completes exceptionally with a [lang.taxilang.jvm.core.QueryFailureException] if
+    * the server returns a non-200 response.
     */
-   override fun <T> execute(query: UnaryTaxiQlQuery<T>): T {
+   override fun <T> execute(query: UnaryTaxiQlQuery<T>): CompletableFuture<T> {
       val request = buildRequest(query.taxiQl, sseAccept = false)
-      val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-      return objectMapper.readValue(response.body(), query.responseType as TypeReference<T>)
+      return httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+         .thenCompose { response ->
+            val result = responseOrError(response.statusCode(), response.body(), query.responseType, objectMapper)
+            result.fold(
+               onSuccess = { CompletableFuture.completedFuture(it) },
+               onFailure = { CompletableFuture.failedFuture(it) }
+            )
+         }
    }
 
    /**

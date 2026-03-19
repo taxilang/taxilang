@@ -1,19 +1,23 @@
 package lang.taxilang.jvm.transport.ktor
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.*
 import io.ktor.client.engine.mock.*
 import io.ktor.http.*
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import com.fasterxml.jackson.core.type.TypeReference
+import lang.taxilang.jvm.core.QueryFailureException
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
 import org.reactivestreams.Subscriber
 import org.reactivestreams.Subscription
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
 private data class Person(val name: String, val age: Int)
@@ -48,7 +52,7 @@ class KtorTaxiTransportTest : StringSpec({
       }
 
       KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
-         transport.execute(unaryQuery("find { Person[] }"))
+         transport.execute(unaryQuery("find { Person[] }")).get()
       }
 
       capturedPath shouldBe "/api/taxiql"
@@ -65,7 +69,7 @@ class KtorTaxiTransportTest : StringSpec({
       }
 
       val result = KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
-         transport.execute(unaryQuery())
+         transport.execute(unaryQuery()).get()
       }
 
       result.name shouldBe "Bob"
@@ -89,10 +93,63 @@ class KtorTaxiTransportTest : StringSpec({
          authHeaderProvider = { mapOf("Authorization" to "Bearer secret-token") },
          httpClient = client,
       ).use { transport ->
-         transport.execute(unaryQuery())
+         transport.execute(unaryQuery()).get()
       }
 
       capturedAuth shouldBe "Bearer secret-token"
+   }
+
+   "execute completes exceptionally with QueryFailureException on non-200 response" {
+      val client = mockClient {
+         respond(
+            content = """{"message":"No data sources found"}""",
+            status = HttpStatusCode.BadRequest,
+            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+         )
+      }
+
+      val future = KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
+         transport.execute(unaryQuery())
+      }
+
+      val ex = shouldThrow<ExecutionException> { future.get() }
+      ex.cause.shouldBeInstanceOf<QueryFailureException>()
+         .failure.message shouldBe "No data sources found"
+   }
+
+   "executeForResult returns Result.failure on non-200 response" {
+      val client = mockClient {
+         respond(
+            content = """{"message":"No data sources found"}""",
+            status = HttpStatusCode.BadRequest,
+            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+         )
+      }
+
+      val result = KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
+         runBlocking { transport.executeForResult(unaryQuery()) }
+      }
+
+      result.isFailure shouldBe true
+      result.exceptionOrNull().shouldBeInstanceOf<QueryFailureException>()
+         .failure.message shouldBe "No data sources found"
+   }
+
+   "executeForResult returns Result.success on 200 response" {
+      val client = mockClient {
+         respond(
+            content = """{"name":"Alice","age":30}""",
+            status = HttpStatusCode.OK,
+            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+         )
+      }
+
+      val result = KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
+         runBlocking { transport.executeForResult(unaryQuery()) }
+      }
+
+      result.isSuccess shouldBe true
+      result.getOrThrow().name shouldBe "Alice"
    }
 
    "stream POSTs taxiQl to /api/taxiql with SSE accept header" {

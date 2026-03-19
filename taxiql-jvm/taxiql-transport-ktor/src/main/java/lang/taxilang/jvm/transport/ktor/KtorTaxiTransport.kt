@@ -14,8 +14,10 @@ import kotlinx.coroutines.flow.flow
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
+import lang.taxilang.jvm.core.responseOrError
 import org.reactivestreams.FlowAdapters
 import org.reactivestreams.Publisher
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.SubmissionPublisher
 
 /**
@@ -41,19 +43,39 @@ class KtorTaxiTransport(
    private val client: HttpClient = httpClient ?: HttpClient(CIO)
 
    /**
-    * Executes a unary (single-response) TaxiQL query by POSTing to `{baseUrl}/api/taxiql`.
+    * Executes a unary (single-response) TaxiQL query asynchronously.
     *
-    * The response body is expected to be a single JSON payload deserialized to [T].
+    * The returned [CompletableFuture] completes with the deserialized response, or
+    * completes exceptionally with a [lang.taxilang.jvm.core.QueryFailureException] if
+    * the server returns a non-200 response.
+    *
+    * Prefer [executeForResult] in coroutine code — it participates in structured
+    * concurrency and surfaces failures as a [Result] without throwing.
     */
-   override fun <T> execute(query: UnaryTaxiQlQuery<T>): T {
-      return runBlocking {
-         val response = client.post("$baseUrl/api/taxiql") {
-            contentType(ContentType.Text.Plain)
-            authHeaderProvider().forEach { (key, value) -> header(key, value) }
-            setBody(query.taxiQl)
-         }
-         objectMapper.readValue(response.bodyAsText(), query.responseType)
+   override fun <T> execute(query: UnaryTaxiQlQuery<T>): CompletableFuture<T> {
+      val future = CompletableFuture<T>()
+      CoroutineScope(Dispatchers.IO).launch {
+         executeForResult(query).fold(
+            onSuccess = { future.complete(it) },
+            onFailure = { future.completeExceptionally(it) }
+         )
       }
+      return future
+   }
+
+   /**
+    * Executes a unary (single-response) TaxiQL query and returns the outcome as a [Result].
+    *
+    * Prefer this over [execute] in coroutine code — it participates in structured concurrency,
+    * supports cancellation, and surfaces server-side failures without throwing.
+    */
+   suspend fun <T> executeForResult(query: UnaryTaxiQlQuery<T>): Result<T> {
+      val response = client.post("$baseUrl/api/taxiql") {
+         contentType(ContentType.Text.Plain)
+         authHeaderProvider().forEach { (key, value) -> header(key, value) }
+         setBody(query.taxiQl)
+      }
+      return responseOrError(response.status.value, response.bodyAsText(), query.responseType, objectMapper)
    }
 
    /**
