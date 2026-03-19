@@ -133,28 +133,66 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
       queryFile.content shouldContain "return new TypeReference<Flight>() {}"
    }
 
-   "fields of result types are generated correctly" {
-      val schema = schema("""
+   "fields of anonymous result types are generated correctly" {
+      val (schema, queries) = schema(
+         """
          namespace com.acme
          model Flight {
             number : FlightNumber inherits String
             capacity : Capacity inherits Int
          }
-      """.trimIndent())
-      val sources = TaxiQueryCodeGenerator(schema).generate(
-         schema.compileQuery(
+      """.trimIndent()
+      )
+         .queryAndSchema(
             """
             namespace com.acme
 
             query FindFlight {
                find { Flight[] } as {
-                  id : FlightNumber
-                  seats : Capacity
+                     id : FlightNumber
+                     seats : Capacity
                }[]
             }
-      """
+         """.trimIndent()
+
          )
+      val sources = TaxiQueryCodeGenerator(schema).generate(queries)
+      sources.withFileName("FindFlightResult.java")
+         .content
+         .shouldContain("""public record FindFlightResult(
+    @DataType(value = "com.acme.FlightNumber", imported = true) String id,
+    @DataType(value = "com.acme.Capacity", imported = true) Integer seats) {
+}""")
+   }
+
+   "fields of nested anonymous result types are generated correctly" {
+      val (schema, queries) = schema(
+         """
+         namespace com.acme
+         model Flight {
+            number : FlightNumber inherits String
+            capacity : Capacity inherits Int
+         }
+      """.trimIndent()
       )
+         .queryAndSchema(
+            """
+            namespace com.acme
+
+            query FindFlight {
+               find { Flight[] } as {
+                  identifiers: {
+                     id : FlightNumber
+                  }
+                  capacity: {
+                     seats : Capacity
+                  }
+               }[]
+            }
+         """.trimIndent()
+
+         )
+      val sources = TaxiQueryCodeGenerator(schema).generate(queries)
       sources
    }
 
@@ -247,4 +285,12 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
 private fun TaxiDocument.compileQuery(string: String): List<TaxiQlQuery> {
    return Compiler(listOf(CharStreams.fromString(string, "test-query.taxi")), importSources = listOf(this))
       .queries().filter { query -> query.compilationUnits.any { it.source.sourceName == "test-query.taxi" } }
+}
+
+private fun TaxiDocument.queryAndSchema(string: String): Pair<TaxiDocument, List<TaxiQlQuery>> {
+   val schema = Compiler(listOf(CharStreams.fromString(string, "test-query.taxi")), importSources = listOf(this))
+      .compile()
+   val queries = schema
+      .queries.filter { query -> query.compilationUnits.any { it.source.sourceName == "test-query.taxi" } }
+   return schema to queries
 }

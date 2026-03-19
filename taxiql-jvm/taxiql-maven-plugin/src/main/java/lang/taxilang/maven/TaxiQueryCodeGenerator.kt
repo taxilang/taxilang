@@ -5,9 +5,7 @@ import com.palantir.javapoet.JavaFile
 import com.palantir.javapoet.MethodSpec
 import com.palantir.javapoet.ParameterizedTypeName
 import com.palantir.javapoet.TypeSpec
-import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
-import lang.taxi.errors
 import lang.taxi.generators.WritableSource
 import lang.taxi.generators.java.JavaGenerator
 import lang.taxi.query.QueryMode
@@ -18,7 +16,6 @@ import lang.taxi.types.QualifiedName
 import lang.taxi.types.StreamType
 import lang.taxi.types.Type
 import lang.taxi.types.UserType
-import org.antlr.v4.runtime.CharStream
 import java.nio.file.Path
 import java.nio.file.Paths
 import javax.lang.model.element.Modifier
@@ -184,22 +181,14 @@ class TaxiQueryCodeGenerator(private val schema: TaxiDocument) {
    // Anonymous result class generation
    // -------------------------------------------------------------------------
 
-   private fun generateAnonymousResultClass(type: ObjectType, queryName: QualifiedName): WritableSource {
-      val resultTypeName = "${queryName.typeName}Result"
-      val constructorBuilder = MethodSpec.constructorBuilder()
-      type.allFields.forEach { field ->
-         constructorBuilder.addParameter(
-            com.palantir.javapoet.ParameterSpec.builder(
-               ClassName.bestGuess(field.type.qualifiedName), field.name
-            ).build()
-         )
-      }
-      val classSpec = TypeSpec.recordBuilder(resultTypeName)
-         .addModifiers(Modifier.PUBLIC)
-         .recordConstructor(constructorBuilder.build())
-         .build()
-      val javaFile = JavaFile.builder(queryName.namespace, classSpec).build()
-      return SimpleWritableSource(qualifiedNamePath(queryName.namespace, resultTypeName), javaFile.toString())
+   private fun generateAnonymousResultClass(type: ObjectType, queryName: QualifiedName): List<WritableSource> {
+      val resultName = QualifiedName(queryName.namespace, "${queryName.typeName}Result")
+      val generator = JavaGenerator(
+         typesOrNamespaces = listOf(type.qualifiedName),
+         nameOverrides = mapOf(type.qualifiedName to resultName),
+         includeAnonymousTypes = true
+      )
+      return generator.generate(schema, emptyList(), noopEnvironment)
    }
 
    // -------------------------------------------------------------------------

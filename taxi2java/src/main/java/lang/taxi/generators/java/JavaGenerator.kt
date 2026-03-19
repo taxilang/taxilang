@@ -45,7 +45,21 @@ import javax.lang.model.element.Modifier
  * All generated types and annotated parameters carry @DataType.
  */
 class JavaGenerator(
-   private val typesOrNamespaces: List<String> = emptyList()
+   private val typesOrNamespaces: List<String> = emptyList(),
+   /**
+    * Overrides the generated Java class name for specific Taxi types.
+    * Key: the type's fully-qualified Taxi name; Value: the desired target [QualifiedName].
+    *
+    * Useful for anonymous query-result types (which have no stable Taxi name) and for
+    * types whose natural name would clash with a Java reserved word.
+    */
+   private val nameOverrides: Map<String, QualifiedName> = emptyMap(),
+   /**
+    * When true, anonymous types are included in generation (subject to [typesOrNamespaces] filtering
+    * and [nameOverrides] for renaming). Defaults to false to preserve the standard behaviour of
+    * skipping anonymous types.
+    */
+   private val includeAnonymousTypes: Boolean = false
 ) : ModelGenerator {
 
    private val ignoredNamespaces = listOf(
@@ -80,41 +94,51 @@ class JavaGenerator(
             val namespace = type.toQualifiedName().namespace
             ignoredNamespaces.none { ignoredNamespace -> namespace.startsWith(ignoredNamespace) }
          }
-         .filter { !it.anonymous }
+         .filter { type -> !type.anonymous || includeAnonymousTypes }
          .filter { type -> matchesTypeFilter(type.qualifiedName, typesOrNamespaces) }
-         .mapNotNull { generateType(it) }
+         .flatMap { generateType(it) }
    }
 
-   private fun generateType(type: Type): WritableSource? {
+   private fun generateType(type: Type): List<WritableSource> {
       return when (type) {
          is ObjectType -> generateType(type)
-         is EnumType -> generateType(type)
-         is TypeAlias -> null  // TypeAlias has no Java equivalent; represented via @DataType on fields
-         is AnnotationType -> generateAnnotationType(type)
-         is IntersectionType -> null
-         else -> null
+         is EnumType -> listOfNotNull(generateEnum(type))
+         is TypeAlias -> emptyList()  // TypeAlias has no Java equivalent; represented via @DataType on fields
+         is AnnotationType -> listOf(generateAnnotationType(type))
+         is IntersectionType -> emptyList()
+         else -> emptyList()
       }
    }
 
-   private fun generateType(type: ObjectType): WritableSource? {
+   private fun generateType(type: ObjectType): List<WritableSource> {
       return when {
          type.allFields.isNotEmpty() -> generateRecord(type)
-         type.inheritsFromPrimitive -> null  // Scalar type — represented as @DataType on fields
-         else -> generateInterface(type)
+         type.inheritsFromPrimitive -> emptyList()  // Scalar type — represented as @DataType on fields
+         else -> listOf(generateInterface(type))
       }
    }
 
-   private fun generateRecord(type: ObjectType): WritableSource {
-      val qualifiedName = type.toQualifiedName()
+   /**
+    * Generates a Java record for [type], plus records for any anonymous field types encountered.
+    *
+    * When a field's type is itself anonymous (e.g. an inline projection in a query), a nested
+    * record is generated automatically and named `{parentTypeName}$${fieldName.capitalize()}`.
+    * This recurses so arbitrarily deep projections are fully materialised.
+    */
+   private fun generateRecord(type: ObjectType, overrideName: QualifiedName? = null): List<WritableSource> {
+      val qualifiedName = overrideName ?: nameOverrides[type.qualifiedName] ?: type.toQualifiedName()
       val constructorBuilder = MethodSpec.constructorBuilder()
+      val nestedSources = mutableListOf<WritableSource>()
 
       type.allFields.forEach { field ->
-         constructorBuilder.addParameter(buildRecordParameter(field))
+         val (param, nested) = buildRecordParameter(field, qualifiedName)
+         constructorBuilder.addParameter(param)
+         nestedSources += nested
       }
 
       val builder = TypeSpec.recordBuilder(qualifiedName.typeName)
          .addModifiers(Modifier.PUBLIC)
-         .addAnnotation(dataTypeAnnotation(type.qualifiedName))
+         .apply { if (!type.anonymous) addAnnotation(dataTypeAnnotation(type.qualifiedName)) }
          .recordConstructor(constructorBuilder.build())
 
       // Records can implement interfaces (for empty non-primitive parents)
@@ -127,26 +151,70 @@ class JavaGenerator(
             // Java records cannot extend other records/classes
          }
 
-      return javaFileSource(qualifiedName, builder.build())
+      return listOf(javaFileSource(qualifiedName, builder.build())) + nestedSources
    }
 
    /**
-    * Builds a record constructor parameter for a field.
-    * When the field type is a scalar (inherits from a primitive) or a TypeAlias,
-    * the parameter uses the underlying Java type and carries a @DataType annotation
-    * so that the semantic type information is preserved at runtime.
+    * Builds a record constructor parameter for [field].
+    *
+    * When the field type is a scalar (inherits from a primitive) or a TypeAlias, the parameter
+    * uses the underlying Java type and carries a @DataType annotation so that semantic type
+    * information is preserved at runtime.
+    *
+    * When the field type (or array element type) is anonymous, a new record source is generated
+    * and returned alongside the parameter so the caller can collect all produced files.
+    *
+    * [parentName] is the Java [QualifiedName] of the enclosing record; it is used to derive the
+    * name of any nested anonymous type: `{parentTypeName}$${fieldName.capitalize()}`.
     */
-   private fun buildRecordParameter(field: lang.taxi.types.Field): ParameterSpec {
+   private fun buildRecordParameter(
+      field: lang.taxi.types.Field,
+      parentName: QualifiedName
+   ): Pair<ParameterSpec, List<WritableSource>> {
       val fieldType = field.type
-      val javaType = effectiveJavaTypeName(fieldType)
+      val (javaType, nestedSources) = resolveFieldType(fieldType, field.name, parentName)
+
       val paramBuilder = ParameterSpec.builder(javaType, field.name)
 
-      // Annotate with @DataType when the field type itself won't generate a distinct Java type
-      if (requiresInlineDataTypeAnnotation(fieldType)) {
-         paramBuilder.addAnnotation(dataTypeAnnotation(fieldType.qualifiedName))
+      // Annotate with @DataType when the element type itself won't generate a distinct Java type,
+      // but not for anonymous types (which have no stable semantic identity to reference).
+      val elementType = fieldType.elementType()
+      if (!elementType.anonymous && requiresInlineDataTypeAnnotation(elementType)) {
+         paramBuilder.addAnnotation(dataTypeAnnotation(elementType.qualifiedName))
       }
 
-      return paramBuilder.build()
+      return paramBuilder.build() to nestedSources
+   }
+
+   /**
+    * Resolves the Java [TypeName] and any generated sources for [fieldType].
+    *
+    * - [ArrayType] wrapping an anonymous type → `List<NestedRecord>` + generates the nested record.
+    * - [ArrayType] wrapping a named type → delegates to [effectiveJavaTypeName].
+    * - Anonymous [ObjectType] → generates a nested record named `{parentTypeName}$${fieldName.capitalize()}`.
+    * - All other types → delegates to [effectiveJavaTypeName], no extra sources.
+    */
+   private fun resolveFieldType(
+      fieldType: Type,
+      fieldName: String,
+      parentName: QualifiedName
+   ): Pair<TypeName, List<WritableSource>> {
+      return when {
+         fieldType is ArrayType -> {
+            val innerType = fieldType.type
+            val (innerJavaType, nestedSources) = resolveFieldType(innerType, fieldName, parentName)
+            ParameterizedTypeName.get(ClassName.get(List::class.java), innerJavaType.box()) to nestedSources
+         }
+         fieldType is ObjectType && fieldType.anonymous -> {
+            val nestedName = QualifiedName(
+               parentName.namespace,
+               "${parentName.typeName}\$${fieldName.replaceFirstChar { it.uppercase() }}"
+            )
+            val nestedSources = generateRecord(fieldType, nestedName)
+            ClassName.get(nestedName.namespace, nestedName.typeName) to nestedSources
+         }
+         else -> effectiveJavaTypeName(fieldType) to emptyList()
+      }
    }
 
    /**
@@ -189,14 +257,16 @@ class JavaGenerator(
    }
 
    private fun generateInterface(type: ObjectType): WritableSource {
-      val qualifiedName = type.toQualifiedName()
+      val qualifiedName = nameOverrides[type.qualifiedName] ?: type.toQualifiedName()
       val builder = TypeSpec.interfaceBuilder(qualifiedName.typeName)
          .addModifiers(Modifier.PUBLIC)
-         .addAnnotation(dataTypeAnnotation(type.qualifiedName))
+      if (!type.anonymous) {
+         builder.addAnnotation(dataTypeAnnotation(type.qualifiedName))
+      }
       return javaFileSource(qualifiedName, builder.build())
    }
 
-   private fun generateType(type: EnumType): WritableSource? {
+   private fun generateEnum(type: EnumType): WritableSource? {
       // Java doesn't support enum inheritance — skip inherited enums
       if (type.baseEnum != type) {
          return null
@@ -295,6 +365,12 @@ data class JavaFileWritableSource(
 private fun QualifiedName.toJavaPath(): Path {
    val rawPath = this.toString().split(".").fold(Paths.get("")) { path, part -> path.resolve(part) }
    return rawPath.resolveSibling(rawPath.fileName.toString() + ".java")
+}
+
+/** Strips any number of [ArrayType] and [StreamType] wrappers to reach the element type. */
+private fun Type.elementType(): Type = when (this) {
+   is ArrayType -> this.type.elementType()
+   else -> this
 }
 
 class JavaCodeGenerationFailedException(message: String) : RuntimeException(message)

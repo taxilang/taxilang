@@ -1,11 +1,14 @@
 package lang.taxi.generators.java
 
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import lang.taxi.Compiler
-import lang.taxi.compiled
 import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.types.ArrayType
+import lang.taxi.types.ObjectType
+import lang.taxi.types.QualifiedName
 import org.junit.jupiter.api.Test
 import java.nio.file.Path
 
@@ -224,9 +227,35 @@ type Money inherits Instrument {
    }
 
    @Test
+   fun `generates object field properties`() {
+      val output =compileAndGenerate("""
+         model Address {
+            street : Street inherits String
+         }
+         model Person {
+            name : Name inherits String
+            address : Address
+         }
+      """.trimIndent())
+      output.shouldContain("""@DataType(
+    value = "Person",
+    imported = true
+)
+public record Person(@DataType(value = "Name", imported = true) String name, Address address) {
+}""")
+      output.shouldContain("""@DataType(
+    value = "Address",
+    imported = true
+)
+public record Address(@DataType(value = "Street", imported = true) String street) {
+}""")
+
+   }
+
+   @Test
    fun `record inheriting another record includes all fields`() {
       val taxi = """
-type Money {
+model Money {
     currency : CurrencySymbol inherits String
     amount : MoneyAmount inherits Decimal
 }
@@ -342,18 +371,147 @@ namespace com.baz {
    }
 
    @Test
-   fun `generates subset of types`() {
-      val taxi = """
-model Person {
-   name : Name inherits String
-}
-model Flight {
-   id : FlightId inherits String
-}
-      """.compiled()
-      val sources = JavaGenerator(listOf("Flight")).generate(taxi, emptyList(), MockEnvironment)
-TODO()
+   fun `anonymous type record has no DataType annotation on the class`() {
+      // Anonymous types have no stable Taxi identity, so @DataType would reference a
+      // generated internal name that callers cannot depend on.
+      val taxiDoc = Compiler.forStrings(
+         """
+         namespace com.example
+         model Flight { number: FlightNumber inherits String }
+         query FindFlight { find { Flight[] } as { id: FlightNumber }[] }
+         """.trimIndent()
+      ).compile()
 
+      val anonymousType = taxiDoc.types.filterIsInstance<ObjectType>().first { it.anonymous }
+
+      val output = JavaGenerator(
+         typesOrNamespaces = listOf(anonymousType.qualifiedName),
+         nameOverrides = mapOf(anonymousType.qualifiedName to QualifiedName("com.example", "FindFlightResult")),
+         includeAnonymousTypes = true
+      ).generate(taxiDoc, emptyList(), MockEnvironment)
+         .joinToString("\n") { it.content }
+
+      output shouldContain "public record FindFlightResult("
+      // Class-level @DataType must be absent — the anonymous type has no referenceable Taxi name
+      output shouldNotContain """@DataType(value = "com.example.FindFlightResult""""
+      // Field-level @DataType for the named scalar field type is still present
+      output shouldContain """@DataType(value = "com.example.FlightNumber""""
+   }
+
+   @Test
+   fun `correctly generates nested anonymous types`() {
+      // Anonymous types have no stable Taxi identity, so @DataType would reference a
+      // generated internal name that callers cannot depend on.
+      val taxiDoc = Compiler.forStrings(
+         """
+         namespace com.example
+         model Flight {
+            number: FlightNumber inherits String
+            seats : SeatCount inherits Int
+         }
+         query FindFlight { find { Flight[] } as {
+              identifiers : {
+                 id: FlightNumber
+              }
+              seating: {
+                capacity: {
+                  available : SeatCount
+                }
+              }
+
+            }[]
+         }
+         """.trimIndent()
+      ).compile()
+
+      val arrayType = taxiDoc.queries.single()
+         .returnType as ArrayType
+
+      val anonymousType = arrayType.memberType
+      val sources = JavaGenerator(
+         typesOrNamespaces = listOf(anonymousType.qualifiedName),
+         nameOverrides = mapOf(anonymousType.qualifiedName to QualifiedName("com.example", "FindFlightResult")),
+         includeAnonymousTypes = true
+      ).generate(taxiDoc, emptyList(), MockEnvironment)
+
+      val output = sources.joinToString("\n") { it.content }
+
+      // Outer record uses the overridden name, not the internal anonymous name
+      output shouldContain "public record FindFlightResult("
+      output shouldNotContain "AnonymousType"
+
+      // Nested anonymous types get generated as separate records named {Parent}${fieldName}
+      output shouldContain $$"public record FindFlightResult$Identifiers("
+      output shouldContain $$"public record FindFlightResult$Seating("
+
+      // Outer record references the nested types by their Java names
+      output shouldContain $$"FindFlightResult$Identifiers identifiers"
+
+      output.shouldContain(
+         $$"""public record FindFlightResult$Seating$Capacity(
+    @DataType(value = "com.example.SeatCount", imported = true) Integer available) {
+}"""
+      )
+
+      // Nested records contain their scalar fields with @DataType
+      output shouldContain """@DataType(value = "com.example.FlightNumber", imported = true) String id"""
+      output shouldContain """@DataType(value = "com.example.SeatCount", imported = true) Integer available"""
+
+      // No @DataType on the anonymous classes themselves
+      output shouldNotContain """@DataType(value = "com.example.FindFlightResult""""
+      output shouldNotContain $$"""@DataType(value = "com.example.FindFlightResult$"""
+
+   }
+
+
+   @Test
+   fun `named types still receive DataType annotation`() {
+      // Regression: the anonymous-type suppression must not affect named types.
+      val output = compileAndGenerate(
+         """
+         namespace com.example {
+            type FlightNumber inherits String
+            type Flight {
+               number : FlightNumber
+            }
+         }
+         """.trimIndent()
+      )
+
+      // Class-level @DataType may be single- or multi-line formatted; check the value member
+      output shouldContain """value = "com.example.Flight""""
+   }
+
+   @Test
+   fun `field whose type is anonymous does not receive inline DataType annotation`() {
+      // When a field's type is itself anonymous (e.g., a nested inline projection),
+      // no @DataType should be emitted for that parameter.
+      val taxiDoc = Compiler.forStrings(
+         """
+         namespace com.example
+         model Flight { number: FlightNumber inherits String }
+         query FindFlight {
+            find { Flight[] } as {
+               identifiers: { id: FlightNumber }
+            }[]
+         }
+         """.trimIndent()
+      ).compile()
+
+      val outerAnon = taxiDoc.types.filterIsInstance<ObjectType>()
+         .filter { it.anonymous }
+         .maxByOrNull { it.allFields.size }!!
+
+      val output = JavaGenerator(
+         typesOrNamespaces = listOf(outerAnon.qualifiedName),
+         nameOverrides = mapOf(outerAnon.qualifiedName to QualifiedName("com.example", "FindFlightResult")),
+         includeAnonymousTypes = true
+      ).generate(taxiDoc, emptyList(), MockEnvironment)
+         .joinToString("\n") { it.content }
+
+      output shouldContain "public record FindFlightResult("
+      // The nested anonymous field type has no stable name — no @DataType on that parameter
+      output shouldNotContain """@DataType(value = "com.example.FindFlightResult""""
    }
 
    @Test
