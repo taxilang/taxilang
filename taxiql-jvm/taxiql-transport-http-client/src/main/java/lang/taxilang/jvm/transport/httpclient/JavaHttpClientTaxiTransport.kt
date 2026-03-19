@@ -3,6 +3,7 @@ package lang.taxilang.jvm.transport.httpclient
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.core.type.TypeReference
+import lang.taxilang.jvm.core.QueryMessage
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
@@ -41,7 +42,7 @@ class JavaHttpClientTaxiTransport(
     * the server returns a non-200 response.
     */
    override fun <T> execute(query: UnaryTaxiQlQuery<T>): CompletableFuture<T> {
-      val request = buildRequest(query.taxiQl, sseAccept = false)
+      val request = buildRequest(query, sseAccept = false)
       return httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
          .thenCompose { response ->
             val result = responseOrError(response.statusCode(), response.body(), query.responseType, objectMapper)
@@ -64,7 +65,7 @@ class JavaHttpClientTaxiTransport(
     */
    override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> {
       val publisher = SubmissionPublisher<T>()
-      val request = buildRequest(query.taxiQl, sseAccept = true)
+      val request = buildRequest(query, sseAccept = true)
 
       httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofLines())
          .whenComplete { response, networkError ->
@@ -87,12 +88,13 @@ class JavaHttpClientTaxiTransport(
       return FlowAdapters.toPublisher(publisher)
    }
 
-   private fun buildRequest(taxiQl: String, sseAccept: Boolean): HttpRequest {
+   private fun buildRequest(query: lang.taxilang.jvm.core.TaxiQlQuery, sseAccept: Boolean): HttpRequest {
+      val body = objectMapper.writeValueAsString(QueryMessage(taxiQl = query.taxiQl, arguments = query.arguments))
       val builder = HttpRequest.newBuilder()
          .uri(URI.create("$baseUrl/api/taxiql"))
-         .header("Content-Type", "text/plain")
+         .header("Content-Type", "application/json")
          .header("Accept", if (sseAccept) "text/event-stream" else "application/json")
-         .POST(HttpRequest.BodyPublishers.ofString(taxiQl))
+         .POST(HttpRequest.BodyPublishers.ofString(body))
 
       authHeaderProvider().forEach { (key, value) -> builder.header(key, value) }
 

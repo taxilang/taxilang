@@ -12,6 +12,16 @@ interface TaxiTransport {
    fun <T> execute(query: UnaryTaxiQlQuery<T>): CompletableFuture<T>
 }
 
+/**
+ * Payload for sending query-with-arguments.
+ * Default for SDK consumers
+ */
+data class QueryMessage(
+   val clientQueryId: String? = null,
+   val taxiQl: String,
+   val arguments: Map<String, Any?> = emptyMap()
+)
+
 // {
 //  "timestamp": "2026-03-19T12:10:46.138+00:00",
 //  "path": "/api/taxiql",

@@ -2,6 +2,7 @@ package lang.taxilang.jvm.transport.webclient
 
 import lang.taxilang.jvm.core.QueryFailure
 import lang.taxilang.jvm.core.QueryFailureException
+import lang.taxilang.jvm.core.QueryMessage
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
@@ -49,9 +50,9 @@ class WebClientTaxiTransport(
    fun <T> mono(query: UnaryTaxiQlQuery<T>): Mono<T> {
       return webClient.post()
          .uri("/api/taxiql")
-         .contentType(MediaType.TEXT_PLAIN)
+         .contentType(MediaType.APPLICATION_JSON)
          .headers { h -> authHeaderProvider().forEach { (k, v) -> h.set(k, v) } }
-         .bodyValue(query.taxiQl)
+         .bodyValue(QueryMessage(taxiQl = query.taxiQl, arguments = query.arguments))
          .retrieve()
          .onStatus({ !it.is2xxSuccessful }) { response ->
             response.bodyToMono(QueryFailure::class.java)
@@ -70,10 +71,10 @@ class WebClientTaxiTransport(
    override fun <T> stream(query: StreamableTaxiQlQuery<T>): Flux<T> {
       return webClient.post()
          .uri("/api/taxiql")
-         .contentType(MediaType.TEXT_PLAIN)
+         .contentType(MediaType.APPLICATION_JSON)
          .accept(MediaType.TEXT_EVENT_STREAM)
          .headers { h -> authHeaderProvider().forEach { (k, v) -> h.set(k, v) } }
-         .bodyValue(query.taxiQl)
+         .bodyValue(QueryMessage(taxiQl = query.taxiQl, arguments = query.arguments))
          .retrieve()
          .bodyToFlux(ParameterizedTypeReference.forType(query.streamType.type))
    }

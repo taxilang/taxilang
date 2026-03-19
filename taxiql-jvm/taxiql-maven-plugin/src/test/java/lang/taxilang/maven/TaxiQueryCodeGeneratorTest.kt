@@ -197,6 +197,117 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
    }
 
    // -------------------------------------------------------------------------
+   // Parameterized queries
+   // -------------------------------------------------------------------------
+
+   val parameterizedSchema = schema(
+      """
+      namespace com.example
+      type FlightNumber inherits String
+      type DepartDate inherits String
+      type Flight {
+          flightNumber: FlightNumber
+      }
+      """.trimIndent()
+   )
+
+   "parameterized unary query still implements plain UnaryTaxiQlQuery" {
+      val (combinedSchema, queries) = parameterizedSchema.queryAndSchema(
+         """
+         namespace com.example
+         query FindFlight(flightId: FlightNumber) {
+            find { Flight }
+         }
+         """.trimIndent()
+      )
+      val sources = TaxiQueryCodeGenerator(combinedSchema).generate(queries)
+
+      val queryFile = sources.withFileName("FindFlightQuery.java")
+      queryFile.content shouldContain "implements UnaryTaxiQlQuery<Flight>"
+   }
+
+   "parameterized query has constructor with typed fields" {
+      val (combinedSchema, queries) = parameterizedSchema.queryAndSchema(
+         """
+         namespace com.example
+         query FindFlight(flightId: FlightNumber) {
+            find { Flight }
+         }
+         """.trimIndent()
+      )
+      val sources = TaxiQueryCodeGenerator(combinedSchema).generate(queries)
+
+      val queryFile = sources.withFileName("FindFlightQuery.java")
+      queryFile.content shouldContain "String flightId"
+      queryFile.content shouldContain "@DataType"
+   }
+
+   "parameterized query implements getArguments returning a map of inputs" {
+      val (combinedSchema, queries) = parameterizedSchema.queryAndSchema(
+         """
+         namespace com.example
+         query FindFlight(flightId: FlightNumber) {
+            find { Flight }
+         }
+         """.trimIndent()
+      )
+      val sources = TaxiQueryCodeGenerator(combinedSchema).generate(queries)
+
+      val queryFile = sources.withFileName("FindFlightQuery.java")
+      queryFile.content shouldContain "getArguments()"
+      queryFile.content shouldContain """args.put("flightId", flightId)"""
+   }
+
+   "multi-parameter query constructor includes all parameters" {
+      val (combinedSchema, queries) = parameterizedSchema.queryAndSchema(
+         """
+         namespace com.example
+         query FindFlight(flightId: FlightNumber, departDate: DepartDate) {
+            find { Flight }
+         }
+         """.trimIndent()
+      )
+      val sources = TaxiQueryCodeGenerator(combinedSchema).generate(queries)
+
+      val queryFile = sources.withFileName("FindFlightQuery.java")
+      queryFile.content shouldContain "String flightId"
+      queryFile.content shouldContain "String departDate"
+      queryFile.content shouldContain """args.put("flightId", flightId)"""
+      queryFile.content shouldContain """args.put("departDate", departDate)"""
+   }
+
+   "non-parameterized query implements getArguments returning empty map" {
+      val sources = TaxiQueryCodeGenerator(flightSchema).generate(
+         flightSchema.compileQuery(
+            """
+            namespace com.example
+            query FindFlight {
+               find { Flight }
+            }
+            """
+         )
+      )
+
+      val queryFile = sources.withFileName("FindFlightQuery.java")
+      queryFile.content shouldContain "Map.of()"
+      queryFile.content shouldNotContain "args.put"
+   }
+
+   "parameterized query does not generate a separate Input class" {
+      val (combinedSchema, queries) = parameterizedSchema.queryAndSchema(
+         """
+         namespace com.example
+         query FindFlight(flightId: FlightNumber) {
+            find { Flight }
+         }
+         """.trimIndent()
+      )
+      val sources = TaxiQueryCodeGenerator(combinedSchema).generate(queries)
+
+      sources.none { it.path.endsWith("FindFlightInput.java") } shouldBe true
+   }
+
+   // -------------------------------------------------------------------------
    // Naming and packaging
    // -------------------------------------------------------------------------
 

@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import com.fasterxml.jackson.core.type.TypeReference
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
@@ -17,11 +18,13 @@ private data class Person(val name: String, val age: Int)
 
 private fun unaryQuery(taxiQl: String = "find { Person[] }") = object : UnaryTaxiQlQuery<Person> {
    override val taxiQl = taxiQl
+   override val arguments: Map<String, Any?> = emptyMap()
    override val responseType = object : TypeReference<Person>() {}
 }
 
 private fun streamQuery(taxiQl: String = "stream { Person[] }") = object : StreamableTaxiQlQuery<Person> {
    override val taxiQl = taxiQl
+   override val arguments: Map<String, Any?> = emptyMap()
    override val streamType = object : TypeReference<Person>() {}
 }
 
@@ -54,12 +57,12 @@ private class TestServer(responseBody: String, contentType: String) : AutoClosea
 
 class JavaHttpClientTaxiTransportTest : StringSpec({
 
-   "execute POSTs taxiQl to /api/taxiql" {
+   "execute POSTs QueryMessage JSON to /api/taxiql" {
       TestServer("""{"name":"Alice","age":30}""", "application/json").use { server ->
          JavaHttpClientTaxiTransport(server.baseUrl).execute(unaryQuery("find { Person[] }")).get()
 
          server.capturedPath shouldBe "/api/taxiql"
-         server.capturedRequestBody shouldBe "find { Person[] }"
+         server.capturedRequestBody shouldContain """"taxiQl":"find { Person[] }""""
       }
    }
 
@@ -83,7 +86,7 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
       }
    }
 
-   "stream POSTs taxiQl to /api/taxiql with SSE accept header" {
+   "stream POSTs QueryMessage JSON to /api/taxiql with SSE accept header" {
       val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\n"
       TestServer(sseBody, "text/event-stream").use { server ->
          val latch = CountDownLatch(1)
@@ -93,7 +96,7 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
          latch.await(5, TimeUnit.SECONDS)
 
          server.capturedPath shouldBe "/api/taxiql"
-         server.capturedRequestBody shouldBe "stream { Person[] }"
+         server.capturedRequestBody shouldContain """"taxiQl":"stream { Person[] }""""
          server.capturedAccept shouldBe "text/event-stream"
       }
    }

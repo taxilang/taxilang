@@ -11,6 +11,7 @@ import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import lang.taxilang.jvm.core.QueryMessage
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
@@ -71,9 +72,9 @@ class KtorTaxiTransport(
     */
    suspend fun <T> executeForResult(query: UnaryTaxiQlQuery<T>): Result<T> {
       val response = client.post("$baseUrl/api/taxiql") {
-         contentType(ContentType.Text.Plain)
+         contentType(ContentType.Application.Json)
          authHeaderProvider().forEach { (key, value) -> header(key, value) }
-         setBody(query.taxiQl)
+         setBody(objectMapper.writeValueAsString(QueryMessage(taxiQl = query.taxiQl, arguments = query.arguments)))
       }
       return responseOrError(response.status.value, response.bodyAsText(), query.responseType, objectMapper)
    }
@@ -94,10 +95,10 @@ class KtorTaxiTransport(
       CoroutineScope(Dispatchers.IO).launch {
          try {
             client.preparePost("$baseUrl/api/taxiql") {
-               contentType(ContentType.Text.Plain)
+               contentType(ContentType.Application.Json)
                accept(ContentType.parse("text/event-stream"))
                authHeaderProvider().forEach { (key, value) -> header(key, value) }
-               setBody(query.taxiQl)
+               setBody(objectMapper.writeValueAsString(QueryMessage(taxiQl = query.taxiQl, arguments = query.arguments)))
             }.execute { response ->
                val channel = response.bodyAsChannel()
                while (!channel.isClosedForRead) {
@@ -127,10 +128,10 @@ class KtorTaxiTransport(
     */
    fun <T> flow(query: StreamableTaxiQlQuery<T>): Flow<T> = flow {
       client.preparePost("$baseUrl/api/taxiql") {
-         contentType(ContentType.Text.Plain)
+         contentType(ContentType.Application.Json)
          accept(ContentType.parse("text/event-stream"))
          authHeaderProvider().forEach { (key, value) -> header(key, value) }
-         setBody(query.taxiQl)
+         setBody(objectMapper.writeValueAsString(QueryMessage(taxiQl = query.taxiQl, arguments = query.arguments)))
       }.execute { response ->
          val channel = response.bodyAsChannel()
          while (!channel.isClosedForRead) {

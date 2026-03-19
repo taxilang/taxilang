@@ -4,6 +4,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.*
 import io.ktor.client.engine.mock.*
@@ -24,11 +25,13 @@ private data class Person(val name: String, val age: Int)
 
 private fun unaryQuery(taxiQl: String = "find { Person[] }") = object : UnaryTaxiQlQuery<Person> {
    override val taxiQl = taxiQl
+   override val arguments: Map<String, Any?> = emptyMap()
    override val responseType = object : TypeReference<Person>() {}
 }
 
 private fun streamQuery(taxiQl: String = "stream { Person[] }") = object : StreamableTaxiQlQuery<Person> {
    override val taxiQl = taxiQl
+   override val arguments: Map<String, Any?> = emptyMap()
    override val streamType = object : TypeReference<Person>() {}
 }
 
@@ -37,7 +40,7 @@ private fun mockClient(handler: MockRequestHandler): HttpClient =
 
 class KtorTaxiTransportTest : StringSpec({
 
-   "execute POSTs taxiQl to /api/taxiql" {
+   "execute POSTs QueryMessage JSON to /api/taxiql" {
       var capturedBody: String? = null
       var capturedPath: String? = null
 
@@ -56,7 +59,7 @@ class KtorTaxiTransportTest : StringSpec({
       }
 
       capturedPath shouldBe "/api/taxiql"
-      capturedBody shouldBe "find { Person[] }"
+      capturedBody shouldContain """"taxiQl":"find { Person[] }""""
    }
 
    "execute deserializes JSON response to the expected type" {
@@ -152,7 +155,7 @@ class KtorTaxiTransportTest : StringSpec({
       result.getOrThrow().name shouldBe "Alice"
    }
 
-   "stream POSTs taxiQl to /api/taxiql with SSE accept header" {
+   "stream POSTs QueryMessage JSON to /api/taxiql with SSE accept header" {
       var capturedPath: String? = null
       var capturedBody: String? = null
       var capturedAccept: String? = null
@@ -182,7 +185,7 @@ class KtorTaxiTransportTest : StringSpec({
       }
 
       capturedPath shouldBe "/api/taxiql"
-      capturedBody shouldBe "stream { Person[] }"
+      capturedBody shouldContain """"taxiQl":"stream { Person[] }""""
       capturedAccept shouldBe "text/event-stream"
    }
 

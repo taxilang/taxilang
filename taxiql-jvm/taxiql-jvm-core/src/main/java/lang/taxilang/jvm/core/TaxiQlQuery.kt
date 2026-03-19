@@ -4,7 +4,9 @@ import com.fasterxml.jackson.core.type.TypeReference
 
 interface TaxiQlQuery {
    val taxiQl: String
+   val arguments: Map<String,Any?>
 }
+
 
 /**
  * A query that returns a single result (or a complete list in one response).
@@ -27,3 +29,4 @@ interface UnaryTaxiQlQuery<T> : TaxiQlQuery {
 interface StreamableTaxiQlQuery<T> : TaxiQlQuery {
    val streamType: TypeReference<T>
 }
+

@@ -1,20 +1,28 @@
 package lang.taxilang.maven
 
+import com.palantir.javapoet.AnnotationSpec
 import com.palantir.javapoet.ClassName
 import com.palantir.javapoet.JavaFile
 import com.palantir.javapoet.MethodSpec
+import com.palantir.javapoet.ParameterSpec
 import com.palantir.javapoet.ParameterizedTypeName
+import com.palantir.javapoet.TypeName
 import com.palantir.javapoet.TypeSpec
 import lang.taxi.TaxiDocument
+import lang.taxi.annotations.DataType
 import lang.taxi.generators.WritableSource
 import lang.taxi.generators.java.JavaGenerator
+import lang.taxi.jvm.common.PrimitiveTypes
+import lang.taxi.query.Parameter
 import lang.taxi.query.QueryMode
 import lang.taxi.query.TaxiQlQuery as CompilerQuery
 import lang.taxi.types.ArrayType
 import lang.taxi.types.ObjectType
+import lang.taxi.types.PrimitiveType
 import lang.taxi.types.QualifiedName
 import lang.taxi.types.StreamType
 import lang.taxi.types.Type
+import lang.taxi.types.TypeAlias
 import lang.taxi.types.UserType
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -100,6 +108,26 @@ class TaxiQueryCodeGenerator(private val schema: TaxiDocument) {
       val classBuilder = TypeSpec.classBuilder(queryClassName)
          .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
          .addMethod(taxiQlMethod(query.source))
+         .addMethod(argumentsMethod(query.parameters))
+
+      // Add constructor fields for parameterized queries
+      if (query.parameters.isNotEmpty()) {
+         query.parameters.forEach { param ->
+            val javaType = resolveParamType(param.type)
+            classBuilder.addField(javaType, param.name, Modifier.PRIVATE, Modifier.FINAL)
+         }
+         val constructorBuilder = MethodSpec.constructorBuilder().addModifiers(Modifier.PUBLIC)
+         query.parameters.forEach { param ->
+            val javaType = resolveParamType(param.type)
+            val paramSpec = ParameterSpec.builder(javaType, param.name)
+            if (requiresParamDataTypeAnnotation(param.type)) {
+               paramSpec.addAnnotation(paramDataTypeAnnotation(param.type.qualifiedName))
+            }
+            constructorBuilder.addParameter(paramSpec.build())
+            constructorBuilder.addStatement("this.\$L = \$L", param.name, param.name)
+         }
+         classBuilder.addMethod(constructorBuilder.build())
+      }
 
       when {
          isStream -> {
@@ -189,6 +217,63 @@ class TaxiQueryCodeGenerator(private val schema: TaxiDocument) {
          includeAnonymousTypes = true
       )
       return generator.generate(schema, emptyList(), noopEnvironment)
+   }
+
+   // -------------------------------------------------------------------------
+   // Parameter type helpers (for parameterized query constructors)
+   // -------------------------------------------------------------------------
+
+   private fun argumentsMethod(parameters: List<Parameter>): MethodSpec {
+      val mapType = ParameterizedTypeName.get(
+         ClassName.get("java.util", "Map"),
+         ClassName.get("java.lang", "String"),
+         ClassName.get("java.lang", "Object"),
+      )
+      val builder = MethodSpec.methodBuilder("getArguments")
+         .addModifiers(Modifier.PUBLIC)
+         .addAnnotation(Override::class.java)
+         .returns(mapType)
+
+      if (parameters.isEmpty()) {
+         builder.addStatement("return \$T.of()", ClassName.get("java.util", "Map"))
+      } else {
+         builder.addStatement(
+            "\$T args = new \$T<>()",
+            mapType,
+            ClassName.get("java.util", "LinkedHashMap"),
+         )
+         parameters.forEach { param ->
+            builder.addStatement("args.put(\$S, \$L)", param.name, param.name)
+         }
+         builder.addStatement("return args")
+      }
+
+      return builder.build()
+   }
+
+   private fun resolveParamType(type: Type): TypeName {
+      return when {
+         type is PrimitiveType -> TypeName.get(PrimitiveTypes.getJavaType(type))
+         type is ObjectType && type.allFields.isEmpty() && type.inheritsFromPrimitive ->
+            TypeName.get(PrimitiveTypes.getJavaType(type.basePrimitive!!))
+         type is TypeAlias -> resolveParamType(type.aliasType!!)
+         else -> ClassName.bestGuess(type.qualifiedName)
+      }
+   }
+
+   private fun requiresParamDataTypeAnnotation(type: Type): Boolean {
+      return when (type) {
+         is ObjectType -> type.allFields.isEmpty() && type.inheritsFromPrimitive
+         is TypeAlias -> true
+         else -> false
+      }
+   }
+
+   private fun paramDataTypeAnnotation(qualifiedName: String): AnnotationSpec {
+      return AnnotationSpec.builder(DataType::class.java)
+         .addMember("value", "\$S", qualifiedName)
+         .addMember("imported", "\$L", true)
+         .build()
    }
 
    // -------------------------------------------------------------------------
