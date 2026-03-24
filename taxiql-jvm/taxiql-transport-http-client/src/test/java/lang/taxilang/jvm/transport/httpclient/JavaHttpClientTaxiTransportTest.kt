@@ -5,7 +5,9 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import com.fasterxml.jackson.core.type.TypeReference
+import lang.taxilang.jvm.core.QueryFailureException
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
 import java.net.InetSocketAddress
@@ -133,6 +135,41 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
          server.capturedAuthorization shouldBe "Bearer stream-token"
       }
    }
+
+   "stream signals QueryFailureException when SSE contains an error event" {
+      val sseBody = "event:error\ndata:{\"message\":\"No data sources found\"}\n\n"
+      TestServer(sseBody, "text/event-stream").use { server ->
+         var caughtError: Throwable? = null
+         val latch = CountDownLatch(1)
+
+         JavaHttpClientTaxiTransport(server.baseUrl)
+            .stream(streamQuery())
+            .subscribe(errorCapturingSubscriber({ caughtError = it }, latch))
+         latch.await(5, TimeUnit.SECONDS)
+
+         caughtError.shouldBeInstanceOf<QueryFailureException>()
+            .failure.message shouldBe "No data sources found"
+      }
+   }
+
+   "stream emits results before an error event then signals the error" {
+      val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\nevent:error\ndata:{\"message\":\"Partial failure\"}\n\n"
+      TestServer(sseBody, "text/event-stream").use { server ->
+         val results = mutableListOf<Person>()
+         var caughtError: Throwable? = null
+         val latch = CountDownLatch(1)
+
+         JavaHttpClientTaxiTransport(server.baseUrl)
+            .stream(streamQuery())
+            .subscribe(collectingAndErrorSubscriber(results, { caughtError = it }, latch))
+         latch.await(5, TimeUnit.SECONDS)
+
+         results shouldHaveSize 1
+         results[0].name shouldBe "Alice"
+         caughtError.shouldBeInstanceOf<QueryFailureException>()
+            .failure.message shouldBe "Partial failure"
+      }
+   }
 })
 
 private fun <T> discardingSubscriber(latch: CountDownLatch) = object : Subscriber<T> {
@@ -146,5 +183,23 @@ private fun <T> collectingSubscriber(target: MutableList<T>, latch: CountDownLat
    override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
    override fun onNext(item: T) = target.add(item).let {}
    override fun onError(t: Throwable) = latch.countDown()
+   override fun onComplete() = latch.countDown()
+}
+
+private fun <T> errorCapturingSubscriber(onError: (Throwable) -> Unit, latch: CountDownLatch) = object : Subscriber<T> {
+   override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
+   override fun onNext(item: T) {}
+   override fun onError(t: Throwable) { onError(t); latch.countDown() }
+   override fun onComplete() = latch.countDown()
+}
+
+private fun <T> collectingAndErrorSubscriber(
+   target: MutableList<T>,
+   onError: (Throwable) -> Unit,
+   latch: CountDownLatch,
+) = object : Subscriber<T> {
+   override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
+   override fun onNext(item: T) = target.add(item).let {}
+   override fun onError(t: Throwable) { onError(t); latch.countDown() }
    override fun onComplete() = latch.countDown()
 }

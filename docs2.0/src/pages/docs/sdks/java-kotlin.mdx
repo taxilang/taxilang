@@ -4,8 +4,11 @@ description: Execute TaxiQL queries from Java and Kotlin applications using the 
 ---
 
 import {Callout} from "../../../components/docs/Callout";
+import {Since} from "../../../components/docs/Since";
 
-The `taxiql-jvm` library lets you execute TaxiQL queries from Java and Kotlin applications. It provides a transport-agnostic core interface with ready-made implementations for Ktor, Java's native `HttpClient`, and Spring's `WebClient`.
+The `taxiql-jvm` library lets you execute TaxiQL queries from Java and Kotlin applications, using query classes generated from your `.taxi` files at build time.
+
+<Since version="1.70.0" />
 
 ## Installation
 
@@ -21,7 +24,7 @@ All modules are published to Maven Central under the `org.taxilang` group. Add t
   <version>VERSION</version>
 </dependency>
 
-<!-- Pick one transport (see below) -->
+<!-- Pick one transport -->
 <dependency>
   <groupId>org.taxilang</groupId>
   <artifactId>taxiql-transport-ktor</artifactId>
@@ -32,48 +35,166 @@ All modules are published to Maven Central under the `org.taxilang` group. Add t
 ### Gradle
 
 ```kotlin
-// Core interfaces (required)
 implementation("org.taxilang:taxiql-jvm-core:VERSION")
-
-// Pick one transport (see below)
 implementation("org.taxilang:taxiql-transport-ktor:VERSION")
 ```
 
-Replace `VERSION` with the [latest release](https://search.maven.org/search?q=g:org.taxilang).
+Replace `VERSION` with the latest release:
+
+![](https://img.shields.io/badge/dynamic/xml.svg?label=Taxi&url=http%3A%2F%2Frepo.orbitalhq.com%2Frelease%2Forg%2Ftaxilang%2Fparent%2Fmaven-metadata.xml&query=%2F%2Frelease&colorB=green&prefix=v&style=for-the-badge&logo=kotlin&logoColor=white)
+
+Releases are published to Maven Central. 
+
+Snapshot versions are published to the Orbital snapshot repository. To use a snapshot, add the repository to your `pom.xml`:
+
+```xml
+<repositories>
+  <repository>
+    <id>orbital-snapshots</id>
+    <url>https://repo.orbitalhq.com/snapshot</url>
+    <snapshots>
+      <enabled>true</enabled>
+    </snapshots>
+  </repository>
+</repositories>
+```
 
 ---
 
-## Defining queries
+## Quick start
 
-Queries are expressed as plain objects implementing `UnaryTaxiQlQuery<T>` (single response) or `StreamableTaxiQlQuery<T>` (streaming).
+Given these queries in a `.taxi` file:
 
-```kotlin
-import com.fasterxml.jackson.core.type.TypeReference
-import lang.taxilang.jvm.core.UnaryTaxiQlQuery
-import lang.taxilang.jvm.core.StreamableTaxiQlQuery
+```taxi
+namespace com.acme.flights
 
-data class Flight(val flightNumber: String, val origin: String, val destination: String)
-
-// A single-response query
-val findFlight = object : UnaryTaxiQlQuery<Flight> {
-    override val taxiQl = "find { Flight( FlightNumber == 'BA123' ) }"
-    override val responseType = object : TypeReference<Flight>() {}
+query FindFlights {
+    find { Flight[] } as {
+        id : FlightNumber
+        departs : Origin
+        arrives : Destination
+    }[]
 }
 
-// A streaming query
-val liveFlights = object : StreamableTaxiQlQuery<Flight> {
-    override val taxiQl = "stream { Flight[] }"
-    override val streamType = object : TypeReference<Flight>() {}
+query FindFlightDetails(flightNumber: FlightNumber) {
+    find { Flight(FlightNumber == flightNumber) } as {
+        id : FlightNumber
+        departs : Origin
+        arrives : Destination
+    }
 }
 ```
+
+The `taxiql-maven-plugin` generates `FindFlightsQuery` and `FindFlightDetailsQuery` at build time. You can use them directly:
+
+```kotlin
+import com.acme.flights.FindFlightDetailsQuery
+import com.acme.flights.FindFlightsQuery
+import lang.taxilang.jvm.transport.ktor.KtorTaxiTransport
+
+suspend fun main() {
+    val client = KtorTaxiTransport("https://orbital.example.com")
+
+    // Fetch all flights
+    val flights = client.executeForResult(FindFlightsQuery()).getOrThrow()
+    println("Found ${flights.size} flights")
+
+    // Stream flights one by one
+    client.flow(FindFlightsQuery())
+        .onEach { println("${it.id}: ${it.departs} → ${it.arrives}") }
+        .collect()
+
+    // Fetch a single flight by number
+    val flight = client.executeForResult(FindFlightDetailsQuery("QF-1")).getOrThrow()
+    println("${flight.departs} → ${flight.arrives}")
+}
+```
+
+---
+
+## Code generation
+
+### Maven plugin
+
+Add `taxiql-maven-plugin` to your `pom.xml`. It runs automatically during `generate-sources` and registers the output as a compile source root, so the generated classes are available to your code without any extra steps.
+
+```xml
+<plugin>
+  <groupId>org.taxilang</groupId>
+  <artifactId>taxiql-maven-plugin</artifactId>
+  <version>VERSION</version>
+  <executions>
+    <execution>
+      <goals>
+        <goal>generate-sources</goal>
+      </goals>
+    </execution>
+  </executions>
+</plugin>
+```
+
+#### Project structure
+
+The plugin reads your `taxi.conf` to find query files. By default it looks for the conf file at `src/main/taxi/taxi.conf`:
+
+```hocon
+# taxi.conf
+name: com.acme/flights
+version: 0.1.0
+sourceRoot: src/
+```
+
+Named queries anywhere under `sourceRoot` are picked up and compiled. A common layout:
+
+```
+src/main/java          ← java source root
+src/main/taxi          ← taxi source root
+  src/
+    schema.taxi          ← type definitions
+    queries/
+      FindFlights.taxi   ← named queries
+      FindFlightDetails.taxi
+  taxi.conf
+```
+
+Running `mvn generate-sources` (or any lifecycle phase that includes it - like `mvn compile`) writes a Java class per query to `target/generated-sources/taxi/`.
+
+#### Loading types from a remote Orbital server
+
+If your types are defined in a running Orbital instance rather than local `.taxi` files, point the plugin at the server and it will pull the schema automatically:
+
+```xml
+<configuration>
+  <remoteUrl>https://orbital.example.com</remoteUrl>
+  <!-- optional - provide authentication headers -->
+  <remoteAuthHeaderValue>Bearer ${orbital.token}</remoteAuthHeaderValue>
+</configuration>
+```
+
+The remote schema is used to resolve types referenced in your queries. The generated classes still come from the queries in your local source tree.
+
+#### What gets generated
+
+For each named query, the plugin produces a Java class that:
+
+- implements `UnaryTaxiQlQuery<List<T>>` **and** `StreamableTaxiQlQuery<T>` for `find { T[] }` queries, so you can either fetch the full list at once or stream results one by one with the same class
+- implements `UnaryTaxiQlQuery<T>` for `find { T }` queries
+- implements `StreamableTaxiQlQuery<T>` for `stream { T }` queries
+- has a typed constructor for each query parameter
+
+See [reference docs](#reference) below for examples.
+
+### Gradle plugin
+
+A Gradle plugin is planned. If you'd like to use one, please reach out on [Slack](https://join.slack.com/t/orbitalapi/shared_invite/zt-697laanr-DHGXXak5slqsY9DqwrkzHg).
 
 ---
 
 ## Transports
 
-### Ktor (`taxiql-transport-ktor`)
+### Ktor
 
-Best for Kotlin-first projects and applications already using Ktor.
+Best choice for Kotlin applications. `KtorTaxiTransport` uses coroutines throughout and exposes `executeForResult()` and `flow()` as the primary API.
 
 ```xml
 <dependency>
@@ -84,31 +205,86 @@ Best for Kotlin-first projects and applications already using Ktor.
 ```
 
 ```kotlin
-import lang.taxilang.jvm.transport.ktor.KtorTaxiTransport
-
-val transport = KtorTaxiTransport(
-    baseUrl = "https://my-taxiql-server.example.com",
-    authHeaderProvider = { mapOf("Authorization" to "Bearer $token") }
+val client = KtorTaxiTransport(
+    baseUrl = "https://orbital.example.com",
+    authHeaderProvider = { mapOf("Authorization" to "Bearer ${token()}") }
 )
 ```
 
-In addition to the standard `TaxiTransport` interface, `KtorTaxiTransport` exposes a `flow()` method that returns a Kotlin `Flow<T>` for idiomatic coroutine-based streaming:
+`KtorTaxiTransport` implements `AutoCloseable` — use it in a `use` block or inject it as a long-lived singleton and call `close()` on shutdown.
+
+#### Fetching a single result
 
 ```kotlin
-import kotlinx.coroutines.flow.collect
+val result = client.executeForResult(FindFlightsQuery())
 
-transport.flow(liveFlights).collect { flight ->
-    println("${flight.flightNumber}: ${flight.origin} → ${flight.destination}")
-}
+result.onSuccess { flights -> println("Found ${flights.size} flights") }
+result.onFailure { error -> println("Failed: ${error.message}") }
 ```
 
-`KtorTaxiTransport` implements `AutoCloseable`. Use it in a `use` block or call `close()` when done to release the underlying HTTP client.
+`executeForResult()` is a suspend function that returns `Result<T>`. It surfaces server-side failures without throwing, which makes it composable in coroutine pipelines.
+
+#### Streaming results
+
+```kotlin
+client.flow(FindFlightsQuery())
+    .onEach { println("${it.id}: ${it.departs} → ${it.arrives}") }
+    .collect()
+```
+
+`flow()` returns a Kotlin `Flow<T>` where `T` is the element type. Errors during the stream (including server-reported errors) are thrown as exceptions and can be caught in the normal coroutine way.
 
 ---
 
-### Java HttpClient (`taxiql-transport-http-client`)
+### Spring WebClient
 
-Zero additional dependencies — uses the `java.net.http.HttpClient` built into Java 11+. Ideal for Java applications or anywhere you want to minimise the dependency footprint.
+Best choice for Spring WebFlux applications. `stream()` returns a `Flux<T>` and `mono()` returns a `Mono<T>`, making it a natural fit for reactive pipelines.
+
+```xml
+<dependency>
+  <groupId>org.taxilang</groupId>
+  <artifactId>taxiql-transport-webclient</artifactId>
+  <version>VERSION</version>
+</dependency>
+```
+
+Create a `WebClient` with the server base URL and pass it to the transport:
+
+```kotlin
+@Bean
+fun taxiTransport(): WebClientTaxiTransport {
+    val webClient = WebClient.builder()
+        .baseUrl("https://orbital.example.com")
+        .defaultHeader("Authorization", "Bearer ${token()}")
+        .build()
+    return WebClientTaxiTransport(webClient)
+}
+```
+
+#### Fetching a single result
+
+```kotlin
+fun findFlights(): Mono<List<FindFlightsResult>> =
+    transport.mono(FindFlightsQuery())
+
+fun findFlightDetails(number: String): Mono<FindFlightDetailsResult> =
+    transport.mono(FindFlightDetailsQuery(number))
+```
+
+#### Streaming results
+
+```kotlin
+fun streamFlights(): Flux<FindFlightsResult> =
+    transport.stream(FindFlightsQuery())
+```
+
+Errors during the stream surface as `Flux.error` / `Mono.error` and can be handled with `.onErrorMap()` or `.doOnError()`.
+
+---
+
+### Java HttpClient
+
+Zero additional dependencies — uses the `java.net.http.HttpClient` built into Java 11+. Best for Java applications or anywhere you want to minimise the dependency footprint.
 
 ```xml
 <dependency>
@@ -119,112 +295,209 @@ Zero additional dependencies — uses the `java.net.http.HttpClient` built into 
 ```
 
 ```java
-import lang.taxilang.jvm.transport.httpclient.JavaHttpClientTaxiTransport;
-
-JavaHttpClientTaxiTransport transport = new JavaHttpClientTaxiTransport(
-    "https://my-taxiql-server.example.com",
-    () -> Map.of("Authorization", "Bearer " + token)
+var transport = new JavaHttpClientTaxiTransport(
+    "https://orbital.example.com",
+    () -> Map.of("Authorization", "Bearer " + token())
 );
 ```
 
-```kotlin
-val transport = JavaHttpClientTaxiTransport(
-    baseUrl = "https://my-taxiql-server.example.com",
-    authHeaderProvider = { mapOf("Authorization" to "Bearer $token") }
-)
+#### Fetching a single result
+
+```java
+// Non-blocking
+transport.execute(new FindFlightsQuery())
+    .thenAccept(flights ->
+        System.out.println("Found " + flights.size() + " flights")
+    );
+
+// Blocking
+var flights = transport.execute(new FindFlightsQuery()).get();
+```
+
+#### Streaming results
+
+`stream()` returns a `Publisher<T>` compatible with Project Reactor, RxJava, and any other Reactive Streams library:
+
+```java
+transport.stream(new FindFlightsQuery())
+    .subscribe(new Subscriber<>() {
+        public void onSubscribe(Subscription s) { s.request(Long.MAX_VALUE); }
+        public void onNext(FindFlightsResult f) { System.out.println(f.getId()); }
+        public void onError(Throwable t) { t.printStackTrace(); }
+        public void onComplete() { System.out.println("Done"); }
+    });
 ```
 
 ---
 
-### Spring WebClient (`taxiql-transport-webclient`)
+## Parameterized queries
 
-Integrates with Spring's reactive `WebClient`. `stream()` returns a `Flux<T>` and an additional `mono()` method provides a `Mono<T>` for unary queries, making it a natural fit for Spring WebFlux applications.
+When a query declares parameters, the generated class has a constructor that accepts them:
 
-```xml
-<dependency>
-  <groupId>org.taxilang</groupId>
-  <artifactId>taxiql-transport-webclient</artifactId>
-  <version>VERSION</version>
-</dependency>
-```
-
-Configure a `WebClient` bean with the server base URL and pass it to the transport:
-
-```kotlin
-import lang.taxilang.jvm.transport.webclient.WebClientTaxiTransport
-import org.springframework.web.reactive.function.client.WebClient
-
-val webClient = WebClient.builder()
-    .baseUrl("https://my-taxiql-server.example.com")
-    .defaultHeader("Authorization", "Bearer $token")
-    .build()
-
-val transport = WebClientTaxiTransport(webClient)
-```
-
----
-
-## Executing queries
-
-### Unary queries
-
-`execute()` is a blocking call that returns the deserialized result directly:
-
-```kotlin
-val flight: Flight = transport.execute(findFlight)
-println(flight.flightNumber)
-```
-
-With the Spring WebClient transport, prefer the non-blocking `mono()` in reactive code:
-
-```kotlin
-transport.mono(findFlight)
-    .doOnNext { flight -> println(flight.flightNumber) }
-    .subscribe()
-```
-
-### Streaming queries
-
-`stream()` returns an `org.reactivestreams.Publisher<T>`, which is compatible with Project Reactor, RxJava, and any other Reactive Streams library:
-
-```kotlin
-transport.stream(liveFlights).subscribe(object : org.reactivestreams.Subscriber<Flight> {
-    override fun onSubscribe(s: org.reactivestreams.Subscription) = s.request(Long.MAX_VALUE)
-    override fun onNext(flight: Flight) = println(flight.flightNumber)
-    override fun onError(t: Throwable) = t.printStackTrace()
-    override fun onComplete() = println("Stream ended")
-})
-```
-
-With the Spring WebClient transport, `stream()` returns a `Flux<T>` directly:
-
-```kotlin
-transport.stream(liveFlights)
-    .doOnNext { flight -> println(flight.flightNumber) }
-    .subscribe()
-```
-
-With the Ktor transport in Kotlin, use the `flow()` convenience method instead:
-
-```kotlin
-transport.flow(liveFlights).collect { flight ->
-    println(flight.flightNumber)
+```taxi
+query FindFlightDetails(flightNumber: FlightNumber) {
+    find { Flight(FlightNumber == flightNumber) } as { ... }
 }
 ```
 
-### Providing auth headers
+```kotlin
+// Kotlin
+val flight = client.executeForResult(FindFlightDetailsQuery("QF-1")).getOrThrow()
+```
 
-All transports accept an `authHeaderProvider` — a function called before each request that returns a `Map<String, String>` of headers to add. This makes it straightforward to inject tokens that may be refreshed at runtime:
+```java
+// Java
+var flight = transport.execute(new FindFlightDetailsQuery("QF-1")).get();
+```
+
+Parameter types follow the Taxi type system. For type aliases wrapping primitives (like `FlightNumber inherits String`), the constructor parameter is the underlying Java type (`String` in this case), annotated with `@DataType` carrying the Taxi type name. This lets frameworks that understand Taxi semantics do type-safe wiring automatically.
+
+
+
+---
+
+## Error handling
+
+### Query failures
+
+When the server rejects a query — either with a non-2xx HTTP response or by emitting an `event:error` SSE event mid-stream — the SDK surfaces a `QueryFailureException` containing the server's error message.
+
+With `executeForResult()` (Ktor), failures come back as `Result.failure` rather than exceptions:
 
 ```kotlin
-val transport = KtorTaxiTransport(
-    baseUrl = "https://my-taxiql-server.example.com",
-    authHeaderProvider = { mapOf("Authorization" to "Bearer ${tokenStore.currentToken()}") }
-)
+val result = client.executeForResult(FindFlightsQuery())
+result
+    .onSuccess { flights -> println("Found ${flights.size} flights") }
+    .onFailure { error ->
+        if (error is QueryFailureException)
+            println("Query failed: ${error.failure.message}")
+    }
 ```
+
+With Spring WebClient, they surface as `Mono.error` / `Flux.error`:
+
+```kotlin
+transport.mono(FindFlightsQuery())
+    .onErrorMap(QueryFailureException::class.java) { e ->
+        MyApplicationException("Query failed: ${e.failure.message}")
+    }
+```
+
+With `CompletableFuture` (Ktor's `execute()` or Java HttpClient), the exception is wrapped in a standard `ExecutionException`:
+
+```kotlin
+try {
+    val flights = transport.execute(FindFlightsQuery()).get()
+} catch (e: ExecutionException) {
+    val cause = e.cause
+    if (cause is QueryFailureException)
+        println("Query failed: ${cause.failure.message}")
+}
+```
+
+### SSE stream errors
+
+The server can signal an error mid-stream using an SSE error event:
+
+```
+event:error
+data:{"message":"No data sources were found that can return Flight[]", ...}
+```
+
+The SDK detects this and terminates the stream with a `QueryFailureException`, using whatever error channel is natural for the transport. Any results emitted before the error are delivered normally.
+
+With Ktor `flow()`, catch it like any other exception:
+
+```kotlin
+try {
+    client.flow(FindFlightsQuery())
+        .onEach { println(it.id) }
+        .collect()
+} catch (e: QueryFailureException) {
+    println("Stream failed: ${e.failure.message}")
+}
+```
+
+With Spring WebClient's `Flux`, handle it with `.doOnError()`:
+
+```kotlin
+transport.stream(FindFlightsQuery())
+    .doOnError(QueryFailureException::class.java) { e ->
+        println("Stream failed: ${e.failure.message}")
+    }
+    .subscribe()
+```
+
+---
 
 <Callout type="note" title="Jackson configuration">
 All transports use Jackson for JSON deserialization. The default `ObjectMapper` is Kotlin-aware (via `jackson-module-kotlin`). Pass a custom `objectMapper` to the constructor if you need specific serialization settings such as custom date formats or naming strategies.
-
-The Spring WebClient transport delegates serialization entirely to WebClient's configured codecs — configure Jackson there via `WebClient.builder().codecs { ... }`.
 </Callout>
+
+---
+
+## Reference
+
+The following classes are used by the SDK. They're generated by code-gen tools, such as the [Maven plugin](#maven-plugin), rather than intended to be written by hand.
+
+### TaxiTransport
+
+The core interface implemented by all three transports:
+
+```kotlin
+interface TaxiTransport {
+    fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T>
+    fun <T> execute(query: UnaryTaxiQlQuery<T>): CompletableFuture<T>
+}
+```
+
+`KtorTaxiTransport` and `WebClientTaxiTransport` extend this with idiomatic extras (`flow()`, `executeForResult()`, `mono()`) — prefer those in Kotlin and Spring code respectively.
+
+### UnaryTaxiQlQuery
+
+Used for queries that return a single result or a complete list in one response:
+
+```kotlin
+// Single object
+class FindFlightQuery(private val flightId: String) : UnaryTaxiQlQuery<Flight> {
+    override val taxiQl = """
+        query FindFlight(flightId: FlightId) {
+            find { Flight( FlightId == flightId ) }
+        }
+    """.trimIndent()
+    override val arguments = mapOf("flightId" to flightId)
+    override val responseType = object : TypeReference<Flight>() {}
+}
+
+// Collection
+class FindAllFlightsQuery : UnaryTaxiQlQuery<List<Flight>> {
+    override val taxiQl = "find { Flight[] }"
+    override val arguments = emptyMap<String, Any?>()
+    override val responseType = object : TypeReference<List<Flight>>() {}
+}
+```
+
+### StreamableTaxiQlQuery
+
+Used for queries that stream results one element at a time:
+
+```kotlin
+class LiveFlightsQuery : StreamableTaxiQlQuery<Flight> {
+    override val taxiQl = "stream { Flight[] }"
+    override val arguments = emptyMap<String, Any?>()
+    override val streamType = object : TypeReference<Flight>() {}
+}
+```
+
+A `find { T[] }` query can implement both interfaces on the same class, allowing the caller to choose between receiving the full list at once or streaming element by element:
+
+```kotlin
+class FindAllFlightsQuery : UnaryTaxiQlQuery<List<Flight>>, StreamableTaxiQlQuery<Flight> {
+    override val taxiQl = "find { Flight[] }"
+    override val arguments = emptyMap<String, Any?>()
+    override val responseType = object : TypeReference<List<Flight>>() {}
+    override val streamType = object : TypeReference<Flight>() {}
+}
+```
+
+The `taxiql-maven-plugin` generates this dual-interface pattern automatically for all `find { T[] }` queries.

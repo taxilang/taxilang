@@ -10,7 +10,7 @@
    </parent>
 
    <artifactId>taxiql-transport-http-client</artifactId>
-
+   <name>${artifactId}</name>
    <dependencies>
       <dependency>
          <groupId>org.taxilang</groupId>

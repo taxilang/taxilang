@@ -10,7 +10,7 @@
    </parent>
 
    <artifactId>taxiql-transport-ktor</artifactId>
-
+   <name>${artifactId}</name>
    <properties>
       <ktor.version>3.1.0</ktor.version>
    </properties>

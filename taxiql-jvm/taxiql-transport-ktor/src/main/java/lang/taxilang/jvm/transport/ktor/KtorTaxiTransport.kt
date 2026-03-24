@@ -15,6 +15,7 @@ import lang.taxilang.jvm.core.QueryMessage
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
+import lang.taxilang.jvm.core.SseParser
 import lang.taxilang.jvm.core.responseOrError
 import org.reactivestreams.FlowAdapters
 import org.reactivestreams.Publisher
@@ -92,6 +93,7 @@ class KtorTaxiTransport(
    override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> {
       val publisher = SubmissionPublisher<T>()
 
+      val parser = SseParser(objectMapper, query.streamType)
       CoroutineScope(Dispatchers.IO).launch {
          try {
             client.preparePost("$baseUrl/api/taxiql") {
@@ -103,12 +105,12 @@ class KtorTaxiTransport(
                val channel = response.bodyAsChannel()
                while (!channel.isClosedForRead) {
                   val line = channel.readUTF8Line() ?: break
-                  if (line.startsWith("data:")) {
-                     val data = line.removePrefix("data:").trim()
-                     if (data.isNotEmpty()) {
-                        publisher.submit(objectMapper.readValue(data, query.streamType))
-                     }
+                  val result = parser.parseLine(line) ?: continue
+                  if (result.isFailure) {
+                     publisher.closeExceptionally(result.exceptionOrNull()!!)
+                     return@execute
                   }
+                  publisher.submit(result.getOrThrow())
                }
             }
             publisher.close()
@@ -127,6 +129,7 @@ class KtorTaxiTransport(
     * supports cancellation, and composes naturally with other Flow operators.
     */
    fun <T> flow(query: StreamableTaxiQlQuery<T>): Flow<T> = flow {
+      val parser = SseParser(objectMapper, query.streamType)
       client.preparePost("$baseUrl/api/taxiql") {
          contentType(ContentType.Application.Json)
          accept(ContentType.parse("text/event-stream"))
@@ -136,12 +139,8 @@ class KtorTaxiTransport(
          val channel = response.bodyAsChannel()
          while (!channel.isClosedForRead) {
             val line = channel.readUTF8Line() ?: break
-            if (line.startsWith("data:")) {
-               val data = line.removePrefix("data:").trim()
-               if (data.isNotEmpty()) {
-                  emit(objectMapper.readValue(data, query.streamType))
-               }
-            }
+            val result = parser.parseLine(line) ?: continue
+            emit(result.getOrThrow()) // throws QueryFailureException for error events
          }
       }
    }

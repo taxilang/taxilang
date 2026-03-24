@@ -10,6 +10,7 @@
    </parent>
 
    <artifactId>taxiql-jvm-core</artifactId>
+   <name>${artifactId}</name>
 
    <dependencies>
       <!-- add dependency on taxi-annotations, as you need it for the

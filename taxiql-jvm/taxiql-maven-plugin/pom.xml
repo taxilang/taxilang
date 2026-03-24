@@ -11,6 +11,7 @@
 
    <artifactId>taxiql-maven-plugin</artifactId>
    <packaging>maven-plugin</packaging>
+   <name>${artifactId}</name>
    <properties>
       <maven-plugin-api.version>3.9.6</maven-plugin-api.version>
       <maven-resolver.version>1.9.18</maven-resolver.version>

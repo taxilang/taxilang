@@ -2,11 +2,11 @@ package lang.taxilang.jvm.transport.httpclient
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.core.type.TypeReference
 import lang.taxilang.jvm.core.QueryMessage
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
+import lang.taxilang.jvm.core.SseParser
 import lang.taxilang.jvm.core.responseOrError
 import org.reactivestreams.FlowAdapters
 import org.reactivestreams.Publisher
@@ -66,6 +66,7 @@ class JavaHttpClientTaxiTransport(
    override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> {
       val publisher = SubmissionPublisher<T>()
       val request = buildRequest(query, sseAccept = true)
+      val parser = SseParser(objectMapper, query.streamType)
 
       httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofLines())
          .whenComplete { response, networkError ->
@@ -75,8 +76,13 @@ class JavaHttpClientTaxiTransport(
             }
             try {
                response.body().use { lines ->
-                  lines.forEach { line ->
-                     parseSseLine(line, query.streamType)?.let { publisher.submit(it) }
+                  for (line in lines) {
+                     val result = parser.parseLine(line) ?: continue
+                     if (result.isFailure) {
+                        publisher.closeExceptionally(result.exceptionOrNull()!!)
+                        return@whenComplete
+                     }
+                     publisher.submit(result.getOrThrow())
                   }
                }
                publisher.close()
@@ -101,10 +107,4 @@ class JavaHttpClientTaxiTransport(
       return builder.build()
    }
 
-   private fun <T> parseSseLine(line: String, type: TypeReference<T>): T? {
-      if (!line.startsWith("data:")) return null
-      val data = line.removePrefix("data:").trim()
-      if (data.isEmpty()) return null
-      return objectMapper.readValue(data, type)
-   }
 }

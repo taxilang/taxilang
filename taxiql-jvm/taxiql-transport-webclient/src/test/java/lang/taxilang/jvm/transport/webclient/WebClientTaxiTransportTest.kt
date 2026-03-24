@@ -4,7 +4,9 @@ import com.sun.net.httpserver.HttpServer
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import com.fasterxml.jackson.core.type.TypeReference
+import lang.taxilang.jvm.core.QueryFailureException
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
 import org.springframework.web.reactive.function.client.WebClient
@@ -144,6 +146,31 @@ class WebClientTaxiTransportTest : StringSpec({
          ).expectNextCount(1).verifyComplete()
 
          server.capturedAuthorization shouldBe "Bearer stream-token"
+      }
+   }
+
+   "stream signals QueryFailureException when SSE contains an error event" {
+      val sseBody = "event:error\ndata:{\"message\":\"No data sources found\"}\n\n"
+      TestServer(sseBody, "text/event-stream").use { server ->
+         StepVerifier.create(server.transportWith().stream(streamQuery()))
+            .expectErrorSatisfies { error ->
+               error.shouldBeInstanceOf<QueryFailureException>()
+                  .failure.message shouldBe "No data sources found"
+            }
+            .verify()
+      }
+   }
+
+   "stream emits results before an error event then signals the error" {
+      val sseBody = "data:{\"name\":\"Alice\",\"age\":30}\n\nevent:error\ndata:{\"message\":\"Partial failure\"}\n\n"
+      TestServer(sseBody, "text/event-stream").use { server ->
+         StepVerifier.create(server.transportWith().stream(streamQuery()))
+            .expectNextMatches { it.name == "Alice" && it.age == 30 }
+            .expectErrorSatisfies { error ->
+               error.shouldBeInstanceOf<QueryFailureException>()
+                  .failure.message shouldBe "Partial failure"
+            }
+            .verify()
       }
    }
 })
