@@ -45,6 +45,35 @@ class GitRepoTransportTest {
    }
 
    @Test
+   fun `resolves git shorthand urls with subdir`() {
+      GitRepoTransport.resolveGitShorthandIfPresent("github:taxi-lang/monorepo#0.34.0:taxi/schema")
+         .shouldBe("https://github.com/taxi-lang/monorepo.git#0.34.0:taxi/schema")
+
+      GitRepoTransport.resolveGitShorthandIfPresent("gitlab:taxi-lang/monorepo#main:schemas/taxi")
+         .shouldBe("https://gitlab.com/taxi-lang/monorepo.git#main:schemas/taxi")
+   }
+
+   @Test
+   fun `extracts version and subdir from fragment`() {
+      GitRepoTransport.extractVersionFromFragment("0.34.0").shouldBe("0.34.0")
+      GitRepoTransport.extractVersionFromFragment("0.34.0:taxi/schema").shouldBe("0.34.0")
+      GitRepoTransport.extractVersionFromFragment("main:schemas/taxi").shouldBe("main")
+      GitRepoTransport.extractVersionFromFragment(null).shouldBe(null)
+
+      GitRepoTransport.extractSubdirFromFragment("0.34.0:taxi/schema").shouldBe("taxi/schema")
+      GitRepoTransport.extractSubdirFromFragment("main:schemas/taxi").shouldBe("schemas/taxi")
+      GitRepoTransport.extractSubdirFromFragment("0.34.0").shouldBe(null)
+      GitRepoTransport.extractSubdirFromFragment(null).shouldBe(null)
+   }
+
+   @Test
+   fun `workspace directory excludes subdir from path`() {
+      GitRepoTransport.uriToGitWorkspaceDirectory(tempWorkdir.toPath(), "https://github.com/taxi-lang/monorepo.git#0.34.0:taxi/schema")
+         .relativeFrom(tempWorkdir)
+         .shouldBe("github.com/taxi-lang/monorepo/0.34.0")
+   }
+
+   @Test
    fun `resolves uris to git workspace directories correctly`() {
       GitRepoTransport.uriToGitWorkspaceDirectory(tempWorkdir.toPath(),"https://github.com/taxi-lang/test-project-a.git")
          .relativeFrom(tempWorkdir)
@@ -191,12 +220,73 @@ class GitRepoTransportTest {
       cacheDir.toPath().resolve("org/test/dependencyB/0.1.0/bundle/taxi.conf").exists().shouldBeTrue()
    }
 
+   @Test
+   fun `will load dependencies from git repo where taxi project is in a subdirectory`() {
+      // Create a "monorepo" root directory
+      val monorepoRoot = tempWorkdir.toPath().resolve("monorepo").apply { toFile().mkdirs() }
+
+      // Place the nested taxi project inside the monorepo (useNestedFolders=false puts it directly
+      // under monorepoRoot as "nestedProject-0.2.0/")
+      val (_, nestedTaxiConf) = PackageManagerTest.createTaxiProject(
+         monorepoRoot,
+         identifier = "org.test/nestedProject/0.2.0",
+         typeNames = listOf("NestedType"),
+         useNestedFolders = false,
+         createBundle = false
+      )
+      // The subdir of the taxi project relative to the monorepo root
+      val subdir = monorepoRoot.relativize(nestedTaxiConf.parent).toString()
+
+      // Initialise the whole monorepo as a git repo and get a URI with the subdir
+      val monorepoGitUrl = initAsGitRepoWithSubdir(monorepoRoot, subdir)
+
+      // Root project depends on the nested project using the "<gitUrl>#<branch>:<subdir>" syntax
+      val (_, baseProjectPath) = PackageManagerTest.createTaxiProject(
+         tempWorkdir.toPath(),
+         identifier = "org.test/rootProject/0.1.0",
+         dependencies = listOf("org.test/nestedProject/${monorepoGitUrl.toASCIIString()}"),
+         typeNames = listOf("Film")
+      )
+
+      val taxiProject = loadProject(baseProjectPath)
+      val packageManager = buildPackageManager(cacheDir.toPath())
+      val loaded = packageManager.fetchDependencies(taxiProject)
+
+      loaded.shouldHaveSize(1)
+
+      // Verify the returned TaxiPackageProject reflects the nested project's taxi.conf
+      val nestedProject = loaded.single()
+      nestedProject.identifier.name.id.shouldBe("org.test/nestedProject")
+      nestedProject.identifier.version.shouldBe("0.2.0")
+
+      cacheDir.toPath().resolve("org/test/nestedProject/0.2.0/bundle/src").exists().shouldBeTrue()
+      cacheDir.toPath().resolve("org/test/nestedProject/0.2.0/bundle/src/types.taxi").exists().shouldBeTrue()
+      cacheDir.toPath().resolve("org/test/nestedProject/0.2.0/bundle/taxi.conf").exists().shouldBeTrue()
+   }
+
    private fun initAsGitRepo(path: Path): URI {
       val git = Git.init().setDirectory(path.toFile()).call()
       git.add().addFilepattern(".").call()
       git.commit().setMessage("Initial commit").setAll(true).call()
       return path.resolve(".git").toUri()
+   }
 
+   /**
+    * Initialises the given directory as a git repo and returns a URI that points to
+    * the repo with the given subdirectory specifier encoded in the fragment.
+    *
+    * The returned URI has the form: file:///path/.git#<branch>:<subdir>
+    */
+   private fun initAsGitRepoWithSubdir(path: Path, subdir: String): URI {
+      val git = Git.init().setDirectory(path.toFile()).call()
+      git.add().addFilepattern(".").call()
+      git.commit().setMessage("Initial commit").setAll(true).call()
+      val branchName = git.repository.branch
+      // trimEnd('/') is needed because toUri() appends a trailing slash for directories,
+      // which would produce ".../.git/#branch:subdir" instead of ".../.git#branch:subdir",
+      // breaking the isGitUrl(".git#") check.
+      val gitUri = path.resolve(".git").toUri().toASCIIString().trimEnd('/')
+      return URI.create("$gitUri#$branchName:$subdir")
    }
 
 }
