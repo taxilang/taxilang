@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+   <modelVersion>4.0.0</modelVersion>
+   <parent>
+      <groupId>org.taxilang</groupId>
+      <artifactId>taxiql-jvm</artifactId>
+      <version>1.71.0-SNAPSHOT</version>
+   </parent>
+
+   <artifactId>taxiql-transport-ktor</artifactId>
+   <name>${artifactId}</name>
+   <properties>
+      <ktor.version>3.1.0</ktor.version>
+   </properties>
+
+   <dependencies>
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>taxiql-jvm-core</artifactId>
+         <version>${project.version}</version>
+      </dependency>
+
+      <!-- Ktor client -->
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-client-core-jvm</artifactId>
+         <version>${ktor.version}</version>
+      </dependency>
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-client-cio-jvm</artifactId>
+         <version>${ktor.version}</version>
+      </dependency>
+      <!-- Ktor IO utilities (ByteReadChannel.readUTF8Line etc.) -->
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-io-jvm</artifactId>
+         <version>${ktor.version}</version>
+      </dependency>
+
+      <!-- Jackson for JSON deserialization -->
+      <dependency>
+         <groupId>com.fasterxml.jackson.module</groupId>
+         <artifactId>jackson-module-kotlin</artifactId>
+      </dependency>
+
+      <!-- Coroutines for bridging ktor's async API -->
+      <dependency>
+         <groupId>org.jetbrains.kotlinx</groupId>
+         <artifactId>kotlinx-coroutines-core</artifactId>
+      </dependency>
+
+      <!-- Test: Ktor mock engine -->
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-client-mock-jvm</artifactId>
+         <version>${ktor.version}</version>
+         <scope>test</scope>
+      </dependency>
+   </dependencies>
+
+</project>

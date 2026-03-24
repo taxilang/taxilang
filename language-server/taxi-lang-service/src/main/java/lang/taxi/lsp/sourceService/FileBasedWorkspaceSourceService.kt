@@ -40,7 +40,7 @@ open class FileBasedWorkspaceSourceService(
 
    protected fun loadTaxiPackages(): List<TaxiPackageSources> {
       val taxiConfFiles = FileWorkspaceProjectFinder.findTaxiConfFiles(root)
-      val workspaceReader = TaxiWorkspaceReader(taxiConfFiles)
+      val workspaceReader = TaxiLspWorkspaceReader(taxiConfFiles)
       return taxiConfFiles.map { path ->
          val packageRootPath = if (path.isDirectory()) {
             path

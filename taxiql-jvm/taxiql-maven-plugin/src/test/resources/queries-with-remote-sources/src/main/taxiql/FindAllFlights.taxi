@@ -1,0 +1,5 @@
+namespace com.example.airline
+
+query FindAllFlights {
+   find { Flight[] }
+}

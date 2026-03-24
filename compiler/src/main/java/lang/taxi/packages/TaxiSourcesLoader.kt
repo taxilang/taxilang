@@ -3,9 +3,9 @@ package lang.taxi.packages
 import lang.taxi.sources.SourceCode
 import lang.taxi.sources.SourceCodeLanguages
 import lang.taxi.utils.log
-import org.eclipse.aether.repository.WorkspaceReader
 import org.taxilang.packagemanager.DependencyFetcher
 import org.taxilang.packagemanager.PackageManager
+import org.taxilang.packagemanager.TaxiWorkspaceReader
 import java.io.FileNotFoundException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -47,10 +47,9 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
 
       fun loadPackageAndDependencies(
          path: Path,
-         // A list of all paths in the workspace.
          // Allows us to resolve projects within a workspace (in an IDE)
          // rather than from the repository manager
-         workspaceReader: WorkspaceReader? = null
+         workspaceReader: TaxiWorkspaceReader? = null
       ): TaxiPackageSources {
          return loadPackageAndDependencies(path) { taxiPackageProject ->
             PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(taxiPackageProject), workspaceReader)

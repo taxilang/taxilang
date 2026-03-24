@@ -1,0 +1,7 @@
+namespace com.example.airline
+
+type Flight {
+   flightNumber: String
+   origin: String
+   destination: String
+}

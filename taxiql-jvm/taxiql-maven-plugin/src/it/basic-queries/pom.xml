@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+   <modelVersion>4.0.0</modelVersion>
+
+   <groupId>com.example.it</groupId>
+   <artifactId>basic-queries</artifactId>
+   <version>1.0.0</version>
+   <packaging>jar</packaging>
+
+   <build>
+      <plugins>
+         <plugin>
+            <groupId>org.taxilang</groupId>
+            <artifactId>taxiql-maven-plugin</artifactId>
+            <version>@project.version@</version>
+            <executions>
+               <execution>
+                  <goals>
+                     <goal>generate-sources</goal>
+                  </goals>
+               </execution>
+            </executions>
+            <configuration>
+               <taxiConfPath>${project.basedir}/taxi.conf</taxiConfPath>
+            </configuration>
+         </plugin>
+      </plugins>
+   </build>
+</project>

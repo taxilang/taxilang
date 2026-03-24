@@ -1,0 +1,324 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+   <modelVersion>4.0.0</modelVersion>
+   <parent>
+      <groupId>org.taxilang</groupId>
+      <artifactId>taxiql-jvm</artifactId>
+      <version>1.71.0-SNAPSHOT</version>
+   </parent>
+
+   <artifactId>taxiql-maven-plugin</artifactId>
+   <packaging>maven-plugin</packaging>
+   <name>${artifactId}</name>
+   <properties>
+      <maven-plugin-api.version>3.9.6</maven-plugin-api.version>
+      <maven-resolver.version>1.9.18</maven-resolver.version>
+      <ktor.version>3.1.0</ktor.version>
+   </properties>
+
+   <dependencies>
+      <!-- Maven plugin APIs -->
+      <!-- These are transitive deps of maven-core that must stay provided -->
+      <dependency>
+         <groupId>org.apache.maven.plugin-tools</groupId>
+         <artifactId>maven-plugin-annotations</artifactId>
+         <version>3.13.1</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-plugin-api</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-core</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-model</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-artifact</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-builder-support</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-repository-metadata</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-model-builder</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.apache.maven</groupId>
+         <artifactId>maven-resolver-provider</artifactId>
+         <version>${maven-plugin-api.version}</version>
+         <scope>provided</scope>
+      </dependency>
+
+      <!-- Kotlin stdlib -->
+      <dependency>
+         <groupId>org.jetbrains.kotlin</groupId>
+         <artifactId>kotlin-stdlib</artifactId>
+      </dependency>
+
+      <!-- TaxiQL JVM interfaces (UnaryTaxiQlQuery, StreamableTaxiQlQuery) -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>taxiql-jvm-core</artifactId>
+         <version>${project.version}</version>
+      </dependency>
+
+      <!-- Taxi compiler: Compiler, TaxiSourcesLoader, TaxiDocument, TaxiQlQuery, etc. -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>compiler</artifactId>
+         <version>${project.version}</version>
+      </dependency>
+
+      <!-- Java source generator -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>taxi2java</artifactId>
+         <version>${project.version}</version>
+      </dependency>
+
+      <!-- Ktor HTTP client for fetching schemas from a remote Orbital server -->
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-client-core-jvm</artifactId>
+         <version>${ktor.version}</version>
+      </dependency>
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-client-cio-jvm</artifactId>
+         <version>${ktor.version}</version>
+      </dependency>
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-client-encoding-jvm</artifactId>
+         <version>${ktor.version}</version>
+      </dependency>
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-client-logging-jvm</artifactId>
+         <version>${ktor.version}</version>
+      </dependency>
+
+      <dependency>
+         <groupId>org.jetbrains.kotlinx</groupId>
+         <artifactId>kotlinx-coroutines-core</artifactId>
+         <version>1.8.1</version>
+      </dependency>
+      <!-- Jackson Kotlin module for deserialising the Orbital schema response -->
+      <dependency>
+         <groupId>com.fasterxml.jackson.module</groupId>
+         <artifactId>jackson-module-kotlin</artifactId>
+      </dependency>
+
+      <!-- JavaPoet for generating the TaxiQlQuery implementation classes -->
+      <dependency>
+         <groupId>com.palantir.javapoet</groupId>
+         <artifactId>javapoet</artifactId>
+         <version>0.6.0</version>
+      </dependency>
+
+      <!-- Test -->
+      <dependency>
+         <groupId>io.ktor</groupId>
+         <artifactId>ktor-client-mock-jvm</artifactId>
+         <version>${ktor.version}</version>
+         <scope>test</scope>
+      </dependency>
+      <dependency>
+         <groupId>io.kotest</groupId>
+         <artifactId>kotest-runner-junit5-jvm</artifactId>
+         <scope>test</scope>
+      </dependency>
+      <dependency>
+         <groupId>io.kotest</groupId>
+         <artifactId>kotest-assertions-core-jvm</artifactId>
+         <scope>test</scope>
+      </dependency>
+   </dependencies>
+
+   <build>
+      <plugins>
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-plugin-plugin</artifactId>
+            <version>3.13.1</version>
+            <!-- required for kotlin generation of the plugin.xml -->
+            <dependencies>
+               <dependency>
+                  <groupId>org.apache.maven.plugin-tools</groupId>
+                  <artifactId>maven-plugin-tools-annotations</artifactId>
+                  <version>3.13.1</version>
+               </dependency>
+            </dependencies>
+            <configuration>
+               <goalPrefix>taxi</goalPrefix>
+               <skipErrorNoDescriptorsFound>false</skipErrorNoDescriptorsFound>
+            </configuration>
+         </plugin>
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-shade-plugin</artifactId>
+            <version>3.5.2</version>
+            <executions>
+               <execution>
+                  <phase>package</phase>
+                  <goals><goal>shade</goal></goals>
+                  <configuration>
+                     <shadedArtifactAttached>false</shadedArtifactAttached>
+                     <createDependencyReducedPom>true</createDependencyReducedPom>
+                     <artifactSet>
+                        <includes>
+                           <!--
+                               Taxi's package manager uses Aether (Maven's resolver library) internally
+                               to fetch Taxi packages — but it's using Aether as a general-purpose
+                               dependency resolution library, NOT to resolve Maven artifacts.
+
+                               The problem: Maven itself also uses Aether, loaded in its own classloader
+                               realm (maven.api). When this plugin runs inside Maven, both copies of
+                               Aether end up visible in the same classloader space, causing
+                               ClassNotFoundExceptions and "read-only session" errors because Maven's
+                               Aether and Taxi's Aether are different instances that don't know about
+                               each other's connectors, transports, and layouts.
+
+                               The fix: shade (bundle + relocate) Taxi's copy of Aether and the
+                               maven-resolver artifacts it depends on into a private package namespace
+                               (org.taxilang.shaded.*). This gives Taxi its own fully isolated Aether
+                               runtime that never conflicts with Maven's.
+
+                               We only include the artifacts that package-manager needs — we do NOT
+                               include the maven-core / maven-plugin-api provided deps, as those must
+                               remain as-is from Maven's own realm.
+                           -->
+                           <include>org.taxilang:package-manager</include>
+                           <include>org.taxilang:package-repository-api</include>
+
+                           <!--
+                               maven-resolver-supplier bootstraps a fresh RepositorySystem for
+                               standalone use (outside Maven). This is what RepositorySystemProvider
+                               uses via withDefaultRepositorySystem(). It references
+                               BasicRepositoryConnectorFactory by name, so it must be shaded
+                               alongside the connector it depends on.
+                           -->
+                           <include>org.apache.maven.resolver:maven-resolver-supplier</include>
+                           <include>org.apache.maven.resolver:maven-resolver-connector-basic</include>
+
+                           <!--
+                               Transports used by Taxi's package manager to fetch packages
+                               over the filesystem and HTTP. Must be shaded so that the relocated
+                               RepositorySystem can discover them via ServiceLoader.
+                           -->
+                           <include>org.apache.maven.resolver:maven-resolver-transport-file</include>
+                           <include>org.apache.maven.resolver:maven-resolver-transport-http</include>
+
+                           <!--
+                               Core resolver artifacts. maven-resolver-impl is pulled in transitively
+                               by both maven-core (provided) and package-manager (compile). We shade
+                               the compile copy so Taxi's resolver is fully self-contained and doesn't
+                               accidentally use Maven's instance.
+                           -->
+                           <include>org.apache.maven.resolver:maven-resolver-named-locks</include>
+                           <include>org.apache.maven.resolver:maven-resolver-impl</include>
+                           <include>org.apache.maven.resolver:maven-resolver-api</include>
+                           <include>org.apache.maven.resolver:maven-resolver-spi</include>
+                           <include>org.apache.maven.resolver:maven-resolver-util</include>
+                        </includes>
+                     </artifactSet>
+                     <relocations>
+                        <!--
+                            Relocate Aether's package namespace. Confusingly, the maven-resolver
+                            artifacts use org.eclipse.aether as their Java package (a legacy of
+                            the project's Eclipse origins), even though the Maven coordinates are
+                            org.apache.maven.resolver. All internal class references in the shaded
+                            jars are rewritten to the new package, so Taxi's Aether and Maven's
+                            Aether are completely invisible to each other at runtime.
+                        -->
+                        <relocation>
+                           <pattern>org.eclipse.aether</pattern>
+                           <shadedPattern>org.taxilang.shaded.aether</shadedPattern>
+                        </relocation>
+
+                        <!--
+                            Some ServiceLoader registrations and internal references use the Maven
+                            coordinates namespace (org.apache.maven.resolver) rather than the Eclipse
+                            package namespace. Relocate these too for completeness.
+                        -->
+                        <relocation>
+                           <pattern>org.apache.maven.resolver</pattern>
+                           <shadedPattern>org.taxilang.shaded.resolver</shadedPattern>
+                        </relocation>
+                     </relocations>
+                     <filters>
+                        <filter>
+                           <artifact>*:*</artifact>
+                           <excludes>
+                              <!-- Exclude per-artifact Maven metadata (pom.xml, pom.properties sit under
+                                   META-INF/maven/{groupId}/{artifactId}/) but deliberately keep
+                                   META-INF/maven/plugin.xml — Maven requires it to load the plugin descriptor. -->
+                              <exclude>META-INF/maven/*/pom.xml</exclude>
+                              <exclude>META-INF/maven/*/pom.properties</exclude>
+                              <!-- Exclude jar signing manifests — shading invalidates signatures anyway -->
+                              <exclude>META-INF/*.SF</exclude>
+                              <exclude>META-INF/*.DSA</exclude>
+                              <exclude>META-INF/*.RSA</exclude>
+                           </excludes>
+                        </filter>
+                     </filters>
+                  </configuration>
+               </execution>
+            </executions>
+         </plugin>
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-invoker-plugin</artifactId>
+            <version>3.6.0</version>
+            <configuration>
+               <cloneProjectsTo>${project.build.directory}/it</cloneProjectsTo>
+               <localRepositoryPath>${project.build.directory}/local-repo</localRepositoryPath>
+               <settingsFile>src/it/settings.xml</settingsFile>
+               <filterProperties>
+                  <filterProperty.project.version>${project.version}</filterProperty.project.version>
+               </filterProperties>
+               <postBuildHookScript>verify</postBuildHookScript>
+               <goals>
+                  <goal>generate-sources</goal>
+               </goals>
+            </configuration>
+            <executions>
+               <execution>
+                  <id>integration-test</id>
+                  <goals>
+                     <goal>install</goal>
+                     <goal>run</goal>
+                  </goals>
+               </execution>
+            </executions>
+         </plugin>
+      </plugins>
+   </build>
+</project>
