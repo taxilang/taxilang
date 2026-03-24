@@ -72,17 +72,21 @@ The format for declaring dependencies is:
 
 ```hocon
 dependencies: {
-    // Fetch from a package manager, such as Nexus 
+    // Fetch from a package manager, such as Nexus
     "org/ProjectName" : 0.2.0
 
     // Fetch from a github repository, at a specific branch / tag
     "com.orbitalhq/core" : "github:orbitalapi/orbital-core-taxi#0.34.0"
-   
+
     // Fetch from a gitlab repository (at https://gitlab.com) on the default branch
     "org.test/dependencyA" : "gitlab:taxi-lang/test-project-a"
 
     // Fetch from a different git provider
     "org.test/dependencyB" : "https://someGitProvider.com/taxi-lang/test-project-a.git"
+
+    // Fetch from a subdirectory within a git repository (useful for monorepos)
+    // taxi.conf is expected at taxi/schema/taxi.conf relative to the repo root
+    "com.example/schemas" : "github:example/monorepo#0.34.0:taxi/schema"
 
 }
 ```

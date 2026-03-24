@@ -142,9 +142,40 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
             .removeSuffix("/")
             .removeSuffix(".git")
             .removePrefix("/")
-         val pathToRepo = listOfNotNull(uri.host, repoPath, uri.fragment ?: "@default")
+         // Use only the version part of the fragment (before any subdir separator ':')
+         val versionPart = extractVersionFromFragment(uri.fragment)
+         val pathToRepo = listOfNotNull(uri.host, repoPath, versionPart ?: "@default")
             .joinToString("/")
          return gitWorkspace.resolve(pathToRepo)
+      }
+
+      /**
+       * Extracts the version/branch/tag from a URI fragment that may optionally contain
+       * a subdirectory path separated by ':'.
+       *
+       * For example:
+       * - fragment "0.34.0" → "0.34.0"
+       * - fragment "0.34.0:taxi/schema" → "0.34.0"
+       * - null → null
+       */
+      fun extractVersionFromFragment(fragment: String?): String? {
+         if (fragment == null) return null
+         return fragment.substringBefore(":").takeIf { it.isNotEmpty() }
+      }
+
+      /**
+       * Extracts the subdirectory path from a URI fragment of the form "version:subdir".
+       *
+       * For example:
+       * - fragment "0.34.0:taxi/schema" → "taxi/schema"
+       * - fragment "0.34.0" → null
+       * - null → null
+       */
+      fun extractSubdirFromFragment(fragment: String?): String? {
+         if (fragment == null) return null
+         val colonIdx = fragment.indexOf(":")
+         if (colonIdx == -1) return null
+         return fragment.substring(colonIdx + 1).takeIf { it.isNotEmpty() }
       }
    }
 
@@ -212,7 +243,8 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
       // Create a consistent directory name for checking out the git repo to.
       val checkoutDir = uriToGitWorkspaceDirectory(gitWorkspace.toPath(), uri)
          .toFile()
-      val branchName = uri.fragment
+      // Extract just the version/branch part, excluding any subdir component (e.g. "0.34.0:taxi/schema" → "0.34.0")
+      val branchName = extractVersionFromFragment(uri.fragment)
       if (checkoutDir.exists()) {
          // Conscious choice here.
          // We're a package manager, so it's expected we're working against
@@ -250,7 +282,9 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
 
       }
 
-      return checkoutDir.toPath()
+      val repoRoot = checkoutDir.toPath()
+      val subdir = extractSubdirFromFragment(uri.fragment)
+      return if (subdir != null) repoRoot.resolve(subdir) else repoRoot
    }
 
    override fun put(task: PutTask?) {
