@@ -2,30 +2,22 @@ package org.taxilang.packagemanager
 
 import lang.taxi.packages.PackageIdentifier
 import lang.taxi.packages.ProjectName
-import org.apache.maven.model.building.ModelBuilder
-import org.apache.maven.repository.internal.ModelCacheFactory
 import org.eclipse.aether.DefaultRepositorySystemSession
 import org.eclipse.aether.RepositorySystem
 import org.eclipse.aether.RepositorySystemSession
 import org.eclipse.aether.artifact.Artifact
 import org.eclipse.aether.impl.ArtifactDescriptorReader
-import org.eclipse.aether.impl.ArtifactResolver
-import org.eclipse.aether.impl.MetadataResolver
-import org.eclipse.aether.impl.RemoteRepositoryManager
-import org.eclipse.aether.impl.RepositoryEventDispatcher
 import org.eclipse.aether.impl.VersionRangeResolver
 import org.eclipse.aether.impl.VersionResolver
 import org.eclipse.aether.internal.impl.LocalPathComposer
 import org.eclipse.aether.repository.WorkspaceReader
 import org.eclipse.aether.repository.WorkspaceRepository
 import org.eclipse.aether.resolution.VersionRangeResult
-import org.eclipse.aether.spi.connector.checksum.ChecksumAlgorithmFactorySelector
+import org.eclipse.aether.spi.connector.filter.RemoteRepositoryFilterSource
 import org.eclipse.aether.spi.connector.layout.RepositoryLayoutFactory
 import org.eclipse.aether.spi.connector.transport.TransporterFactory
-import org.eclipse.aether.spi.synccontext.SyncContextFactory
 import org.eclipse.aether.supplier.RepositorySystemSupplier
 import org.eclipse.aether.transport.file.FileTransporterFactory
-import org.eclipse.aether.transport.http.ChecksumExtractor
 import org.eclipse.aether.util.repository.SimpleArtifactDescriptorPolicy
 import org.eclipse.aether.util.version.GenericVersionScheme
 import org.taxilang.packagemanager.layout.TaxiDescriptorReader
@@ -76,6 +68,7 @@ object RepositorySystemProvider {
          setChecksumPolicy(null)          // uses default
          setUpdatePolicy(null)            // uses default
          isOffline = false
+
       }
       val repositorySystem = buildNew(transports)
       return repositorySystem to session
@@ -89,43 +82,26 @@ object RepositorySystemProvider {
 class TaxiRepositorySystemSupplier(private val transportFactories: Map<String, TransporterFactory>) :
    RepositorySystemSupplier() {
 
-   override fun getTransporterFactories(extractors: MutableMap<String, ChecksumExtractor>?): MutableMap<String, TransporterFactory> {
-      val result = transportFactories
-      return result.toMutableMap()
+   override fun createTransporterFactories(): MutableMap<String, TransporterFactory> {
+      return transportFactories.toMutableMap()
    }
 
-   override fun getArtifactDescriptorReader(
-      remoteRepositoryManager: RemoteRepositoryManager?,
-      versionResolver: VersionResolver,
-      versionRangeResolver: VersionRangeResolver,
-      artifactResolver: ArtifactResolver,
-      modelBuilder: ModelBuilder?,
-      repositoryEventDispatcher: RepositoryEventDispatcher?,
-      modelCacheFactory: ModelCacheFactory?
-   ): ArtifactDescriptorReader {
+   override fun createArtifactDescriptorReader(): ArtifactDescriptorReader {
       return TaxiDescriptorReader(
-         artifactResolver,
-         versionResolver
+         getArtifactResolver(),
+         getVersionResolver()
       )
    }
 
-   override fun getLocalPathComposer(): LocalPathComposer {
+   override fun createLocalPathComposer(): LocalPathComposer {
       return TaxiLocalPathComposer()
    }
 
-   override fun getVersionResolver(
-      metadataResolver: MetadataResolver?,
-      syncContextFactory: SyncContextFactory?,
-      repositoryEventDispatcher: RepositoryEventDispatcher?
-   ): VersionResolver {
+   override fun createVersionResolver(): VersionResolver {
       return GitVersionResolver()
    }
 
-   override fun getVersionRangeResolver(
-      metadataResolver: MetadataResolver?,
-      syncContextFactory: SyncContextFactory?,
-      repositoryEventDispatcher: RepositoryEventDispatcher?
-   ): VersionRangeResolver {
+   override fun createVersionRangeResolver(): VersionRangeResolver {
       // Taxi packages don't use version ranges — versions are either explicit or git URLs.
       // Return a no-op to avoid delegating to DefaultVersionRangeResolver, which is a
       // Maven internal that causes classloader conflicts when aether types are shaded.
@@ -139,20 +115,20 @@ class TaxiRepositorySystemSupplier(private val transportFactories: Map<String, T
             addVersion(version)
          }
       }
-      return VersionRangeResolver { _, request ->
-         VersionRangeResult(request).apply {
-            exceptions.forEach { addException(it) }
-         }
-      }
    }
 
-   override fun getRepositoryLayoutFactories(checksumAlgorithmFactorySelector: ChecksumAlgorithmFactorySelector?): MutableMap<String, RepositoryLayoutFactory> {
+   override fun createRemoteRepositoryFilterSources(): MutableMap<String, RemoteRepositoryFilterSource> {
+      // Taxi repos don't serve Maven prefix or groupId metadata, disable all remote repository filters.
+      return mutableMapOf()
+   }
+
+   override fun createRepositoryLayoutFactories(): MutableMap<String, RepositoryLayoutFactory> {
       // Do not use reflection for providing these names, as we use this code in GraalVM native images,
       // and it complicates the process.
       val result = mapOf(
          "TaxiGitProjectLayoutFactory" to GitProjectLayoutFactory(),
          "NexusLayoutFactory" to NexusLayoutFactory(),
-      ) + super.getRepositoryLayoutFactories(checksumAlgorithmFactorySelector)
+      ) + super.createRepositoryLayoutFactories()
       return result.toMutableMap()
    }
 }

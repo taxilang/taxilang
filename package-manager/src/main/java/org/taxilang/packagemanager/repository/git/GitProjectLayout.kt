@@ -65,7 +65,7 @@ class GitProjectLayout : RepositoryLayout {
    }
 
    override fun getLocation(metadata: Metadata?, upload: Boolean): URI {
-      TODO("Not yet implemented")
+      return INVALID_REQUEST
    }
 
    override fun getChecksumLocations(
