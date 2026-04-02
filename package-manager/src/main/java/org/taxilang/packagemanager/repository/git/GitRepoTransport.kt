@@ -46,7 +46,7 @@ class GitRepoTransportFactory : TransporterFactory {
 
    }
 
-   override fun getPriority(): Float = 0F
+   override fun getPriority(): Float = 10F
 }
 
 enum class GitProviderShorthand(private val prefix: String, private val fullDomain: String) {
