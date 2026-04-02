@@ -1,11 +1,11 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-03-24
+releaseDate: 2026-04-02
 title: next release notes
 ---
 ## next
-2026-03-24
+2026-04-02
 
 ### Bug Fixes
 
@@ -20,6 +20,7 @@ title: next release notes
 * **http:** added missing verbs OPTIONS and HEAD ([2167efb](https://gitlab.com/taxi-lang/taxi-lang/commit/2167efb7cdb71a005b903dcc08686a292a6f1325))
 * **http:** take first http annotation ([bf40e27](https://gitlab.com/taxi-lang/taxi-lang/commit/bf40e275252da325419009f945ea302de35496b9))
 * **package-manager:** clean up git workspace directory path resolution ([b22d98b](https://gitlab.com/taxi-lang/taxi-lang/commit/b22d98bf6ac565a3ace70fba84e3f2d803da00b7))
+* **package-manager:** upgrade maven-resolver to 2.x to resolve plexus-utils CVE-2025-67030 ([7aa7f35](https://gitlab.com/taxi-lang/taxi-lang/commit/7aa7f35815ebe163ab84f4938ae5ec3cea330b81))
 
 
 ### Features
