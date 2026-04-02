@@ -13,9 +13,19 @@
    <name>${artifactId}</name>
    <properties>
       <http4k.version>4.48.0.0</http4k.version>
-      <maven-resolver.version>1.9.18</maven-resolver.version>
+      <maven-resolver.version>2.0.16</maven-resolver.version>
       <jgit.version>6.8.0.202311291450-r</jgit.version>
    </properties>
+
+   <dependencyManagement>
+      <dependencies>
+         <dependency>
+            <groupId>org.codehaus.plexus</groupId>
+            <artifactId>plexus-utils</artifactId>
+            <version>4.0.3</version>
+         </dependency>
+      </dependencies>
+   </dependencyManagement>
 
    <dependencies>
       <dependency>
@@ -69,7 +79,7 @@
       </dependency>
       <dependency>
          <groupId>org.apache.maven.resolver</groupId>
-         <artifactId>maven-resolver-transport-http</artifactId>
+         <artifactId>maven-resolver-transport-apache</artifactId>
          <version>${maven-resolver.version}</version>
       </dependency>
       <dependency>
@@ -79,7 +89,7 @@
       </dependency>
       <dependency>
          <groupId>org.apache.maven.resolver</groupId>
-         <artifactId>maven-resolver-supplier</artifactId>
+         <artifactId>maven-resolver-supplier-mvn4</artifactId>
          <version>${maven-resolver.version}</version>
       </dependency>
       <dependency>
@@ -102,7 +112,7 @@
       <dependency>
          <groupId>org.apache.maven</groupId>
          <artifactId>maven-resolver-provider</artifactId>
-         <version>3.9.0</version>
+         <version>4.0.0-rc-5</version>
       </dependency>
       <dependency>
          <groupId>org.testcontainers</groupId>

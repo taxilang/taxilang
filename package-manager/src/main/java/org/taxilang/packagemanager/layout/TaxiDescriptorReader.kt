@@ -14,10 +14,7 @@ import org.eclipse.aether.resolution.ArtifactDescriptorRequest
 import org.eclipse.aether.resolution.ArtifactDescriptorResult
 import org.eclipse.aether.resolution.ArtifactRequest
 import org.eclipse.aether.resolution.ArtifactResolutionException
-import org.eclipse.aether.spi.locator.Service
-import org.eclipse.aether.spi.locator.ServiceLocator
 import org.taxilang.packagemanager.asDependency
-import javax.tools.Tool
 
 // This class is modelled heavily from maven's DefaultArtifactDescriptorReader
 class TaxiDescriptorReader(
@@ -34,12 +31,6 @@ class TaxiDescriptorReader(
       )
    }
 
-
-
-//   override fun initService(locator: ServiceLocator) {
-//      artifactResolver = locator.getService(ArtifactResolver::class.java)
-//      versionResolver = locator.getService(VersionResolver::class.java)
-//   }
 
    private fun loadTaxiConf(
       session: RepositorySystemSession,

@@ -56,7 +56,8 @@ class NexusLayout(private val session: RepositorySystemSession, private val repo
    }
 
    override fun getLocation(metadata: Metadata, upload: Boolean): URI {
-      TODO("Not yet implemented")
+      // Taxi packages don't use Maven metadata; return a path that won't resolve
+      return URI.create("${repository.url}/unsupported-metadata")
    }
 
    override fun getChecksumLocations(
