@@ -300,14 +300,14 @@ type IsVerified inherits Boolean by anyOf(HasEmailVerification, HasPhoneVerifica
 ```
 
 #### Examples
-This example demonstrates how to use `anyOf()` to verify if a user meets any of several verification criteria.
+Returns `true` when at least one of the provided boolean conditions is `true`. Define a computed type in the schema using `anyOf` for reuse across queries.
 
 <PlaygroundSnippet scenario={{
-  "schema" : "model User {\n   name: String\n   hasEmailVerification: Boolean\n   hasPhoneVerification: Boolean\n   hasIdVerification: Boolean\n}\ntype IsVerified inherits Boolean by anyOf(hasEmailVerification, hasPhoneVerification, hasIdVerification)",
-  "query" : "given {\n   user: User = {\n      name: 'Alice',\n      hasEmailVerification: false,\n      hasPhoneVerification: true,\n      hasIdVerification: false\n   }\n}\nfind {\n   name: user.name\n   isVerified: anyOf(user.hasEmailVerification, user.hasPhoneVerification, user.hasIdVerification)\n}",
+  "schema" : "model User {\n   name: String\n   hasEmailVerification: HasEmailVerification inherits Boolean\n   hasPhoneVerification: HasPhoneVerification inherits Boolean\n   hasIdVerification: HasIdVerification inherits Boolean\n}\ntype IsVerified inherits Boolean by anyOf(HasEmailVerification, HasPhoneVerification, HasIdVerification)",
+  "query" : "given {\n   user: User = {\n      name: 'Alice',\n      hasEmailVerification: false,\n      hasPhoneVerification: true,\n      hasIdVerification: false\n   }\n}\nfind {\n   name: user.name\n   isVerified: IsVerified\n}",
   "parameters" : { },
   "stubs" : [ ],
-  "expectedJson" : "{\n               \"name\": \"Alice\",\n               \"isVerified\": true\n            }",
+  "expectedJson" : "{\"name\": \"Alice\", \"isVerified\": true}",
   "stackId" : null
 }
 }></PlaygroundSnippet>
@@ -740,14 +740,14 @@ type NoPermissions inherits Boolean by noneOf(IsAdmin, IsEditor, IsViewer)
 ```
 
 #### Examples
-This example demonstrates how to use `noneOf()` to verify if a user lacks all specified roles.
+Returns `true` when all provided boolean conditions are `false`. Uses type-based access to combine semantic boolean types.
 
 <PlaygroundSnippet scenario={{
-  "schema" : "model User {\n   username: String\n   isAdmin: Boolean\n   isEditor: Boolean\n   isViewer: Boolean\n}\ntype HasNoAccess inherits Boolean by noneOf(isAdmin, isEditor, isViewer)",
-  "query" : "given {\n   user: User = {\n      username: 'GuestUser',\n      isAdmin: false,\n      isEditor: false,\n      isViewer: false\n   }\n}\nfind {\n   username: user.username\n   noAccess: noneOf(user.isAdmin, user.isEditor, user.isViewer)\n}",
+  "schema" : "type IsAdmin inherits Boolean\ntype IsEditor inherits Boolean\ntype IsViewer inherits Boolean\nmodel User {\n   username: Username inherits String\n   isAdmin: IsAdmin\n   isEditor: IsEditor\n   isViewer: IsViewer\n}",
+  "query" : "given {\n   user: User = {\n      username: 'GuestUser',\n      isAdmin: false,\n      isEditor: false,\n      isViewer: false\n   }\n}\nfind {\n   username: Username\n   hasNoAccess: Boolean = noneOf(IsAdmin, IsEditor, IsViewer)\n}",
   "parameters" : { },
   "stubs" : [ ],
-  "expectedJson" : "{\n               \"username\": \"GuestUser\",\n               \"noAccess\": true\n            }",
+  "expectedJson" : "{\"username\": \"GuestUser\", \"hasNoAccess\": true}",
   "stackId" : null
 }
 }></PlaygroundSnippet>
@@ -1170,7 +1170,7 @@ This example demonstrates parsing a JSON string embedded in a field into a struc
   "query" : "given {\n   customer: Customer = {\n      name: 'Alice',\n      addressJson: '{ \"city\": \"London\", \"country\": \"UK\" }'\n   }\n}\nfind {\n   name: customer.name\n   address: customer.address\n}",
   "parameters" : { },
   "stubs" : [ ],
-  "expectedJson" : "{\n               \"name\": \"Alice\",\n               \"address\": {\n                  \"city\": \"London\",\n                  \"country\": \"UK\"\n               }\n            }",
+  "expectedJson" : null,
   "stackId" : null
 }
 }></PlaygroundSnippet>
@@ -1182,7 +1182,7 @@ This example shows that computed fields on the target type are evaluated after p
   "query" : "given {\n   event: Event = {\n      name: 'greeting',\n      payload: '{ \"message\": \"hello world\" }'\n   }\n}\nfind {\n   name: event.name\n   parsed: event.parsed\n}",
   "parameters" : { },
   "stubs" : [ ],
-  "expectedJson" : "{\n               \"name\": \"greeting\",\n               \"parsed\": {\n                  \"message\": \"hello world\",\n                  \"upperMessage\": \"HELLO WORLD\"\n               }\n            }",
+  "expectedJson" : null,
   "stackId" : null
 }
 }></PlaygroundSnippet>

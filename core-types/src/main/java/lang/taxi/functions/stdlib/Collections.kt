@@ -53,16 +53,18 @@ object NoneOf : FunctionApi, HasRunnableExamples {
 
    override val examples: List<DocsSnippet> = listOf(
       DocsSnippet(
-         markdown = """This example demonstrates how to use `noneOf()` to verify if a user lacks all specified roles.""",
+         markdown = "Returns `true` when all provided boolean conditions are `false`. Uses type-based access to combine semantic boolean types.",
          query = StubQueryMessage(
             schema = """
+               type IsAdmin inherits Boolean
+               type IsEditor inherits Boolean
+               type IsViewer inherits Boolean
                model User {
-                  username: String
-                  isAdmin: Boolean
-                  isEditor: Boolean
-                  isViewer: Boolean
+                  username: Username inherits String
+                  isAdmin: IsAdmin
+                  isEditor: IsEditor
+                  isViewer: IsViewer
                }
-               type HasNoAccess inherits Boolean by noneOf(isAdmin, isEditor, isViewer)
             """.trimIndent(),
             query = """
                given {
@@ -74,14 +76,11 @@ object NoneOf : FunctionApi, HasRunnableExamples {
                   }
                }
                find {
-                  username: user.username
-                  noAccess: noneOf(user.isAdmin, user.isEditor, user.isViewer)
+                  username: Username
+                  hasNoAccess: Boolean = noneOf(IsAdmin, IsEditor, IsViewer)
                }
             """.trimIndent(),
-            expectedJson = """{
-               "username": "GuestUser",
-               "noAccess": true
-            }"""
+            expectedJson = """{"username": "GuestUser", "hasNoAccess": true}"""
          )
       )
    )
@@ -104,16 +103,16 @@ object AnyOf : FunctionApi, HasRunnableExamples {
 
    override val examples: List<DocsSnippet> = listOf(
       DocsSnippet(
-         markdown = """This example demonstrates how to use `anyOf()` to verify if a user meets any of several verification criteria.""",
+         markdown = """Returns `true` when at least one of the provided boolean conditions is `true`. Define a computed type in the schema using `anyOf` for reuse across queries.""",
          query = StubQueryMessage(
             schema = """
                model User {
                   name: String
-                  hasEmailVerification: Boolean
-                  hasPhoneVerification: Boolean
-                  hasIdVerification: Boolean
+                  hasEmailVerification: HasEmailVerification inherits Boolean
+                  hasPhoneVerification: HasPhoneVerification inherits Boolean
+                  hasIdVerification: HasIdVerification inherits Boolean
                }
-               type IsVerified inherits Boolean by anyOf(hasEmailVerification, hasPhoneVerification, hasIdVerification)
+               type IsVerified inherits Boolean by anyOf(HasEmailVerification, HasPhoneVerification, HasIdVerification)
             """.trimIndent(),
             query = """
                given {
@@ -126,13 +125,10 @@ object AnyOf : FunctionApi, HasRunnableExamples {
                }
                find {
                   name: user.name
-                  isVerified: anyOf(user.hasEmailVerification, user.hasPhoneVerification, user.hasIdVerification)
+                  isVerified: IsVerified
                }
             """.trimIndent(),
-            expectedJson = """{
-               "name": "Alice",
-               "isVerified": true
-            }"""
+            expectedJson = """{"name": "Alice", "isVerified": true}"""
          )
       )
    )
