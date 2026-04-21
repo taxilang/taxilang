@@ -74,13 +74,20 @@ class TokenStore(
       val duplicatesDeclaredInImports = declarationsMap
          // exclude built-ins
          .filter { (name, _) -> builtInCompiledTaxi.namedSymbolOrNull(name) == null }
-         .filter {  (name, _) -> importSymbolFilter(name) }
+         .filter {  (name, declarationsInCodeBeingCompiled) -> importSymbolFilter(name, declarationsInCodeBeingCompiled.flatMap { it.toCompilationUnits() }) }
          .flatMap { (name, declarationsInCodeBeingCompiled) ->
             val existingDeclarations = importSources.mapNotNull { importSource ->
                importSource.namedSymbolOrNull(name)?.let { symbol ->
                   // This shouldn't happen -- all things should be Compiled
                   require(symbol is Compiled) { "Found a Named instance which is not a Compiled reference - is an instance of ${symbol::class.simpleName}" }
-                  name to (declarationsInCodeBeingCompiled to symbol.compilationUnits)
+
+                  // Do another pass of the filter.
+                  // This catches scenarios where the imported package (which contains things like a package-qualified source name)
+                  // should be excluded -- this isn't detected earlier, as we're looking at symbols based on the provided source, not the imported source.
+                  if (importSymbolFilter(name, symbol.compilationUnits)) {
+                     name to (declarationsInCodeBeingCompiled to symbol.compilationUnits)
+                  } else null
+
                }
             }
             existingDeclarations

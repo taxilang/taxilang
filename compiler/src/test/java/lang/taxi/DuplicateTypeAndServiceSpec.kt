@@ -1,9 +1,12 @@
 package lang.taxi
 
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.collections.shouldHaveSize
+import lang.taxi.packages.PackageIdentifier
+import org.antlr.v4.runtime.CharStreams
 
 class DuplicateTypeAndServiceSpec : DescribeSpec({
 
@@ -190,6 +193,39 @@ class DuplicateTypeAndServiceSpec : DescribeSpec({
          source.validated()
             .shouldContainMessageStartingWith("Symbol Person is already declared")
       }
+
+      it("should allow excluding projects by coordinates") {
+         val originalSources = listOf(
+            CharStreams.fromString("type Name inherits String", "[com.lunarbank/taxonomy/0.1.0]/names.taxi"),
+            CharStreams.fromString("type Age inherits Int", "[com.lunarbank/taxonomy/0.1.0]/ages.taxi"),
+
+            // From a different Taxi Project
+            CharStreams.fromString("type AccountId inherits Int", "[com.lunarbank/accounts/0.1.0]/account.taxi"),
+         )
+
+         val originalSchema = Compiler(originalSources).compile()
+
+         val updatedSources = listOf(
+            CharStreams.fromString("type FirstName inherits String", "[com.lunarbank/taxonomy/0.1.0]/names.taxi"),
+            CharStreams.fromString("type LastName inherits String", "[com.lunarbank/taxonomy/0.1.0]/surnames.taxi"),
+            CharStreams.fromString("type Age inherits Int", "[com.lunarbank/taxonomy/0.1.0]/ages.taxi"),
+         )
+
+         val amendedSchema = Compiler(
+            updatedSources,
+            importSources = listOf(originalSchema),
+            importSymbolFilter = ImportSymbolFilters.excludeByPackageIdentifier(
+               listOf(PackageIdentifier.fromId("com.lunarbank/taxonomy/0.1.0"))
+            )
+         ).compile()
+
+         amendedSchema.containsType("FirstName").shouldBeTrue()
+         amendedSchema.containsType("LastName").shouldBeTrue()
+         amendedSchema.containsType("Name").shouldBeFalse() // should not contain the replaced type
+         amendedSchema.containsType("AccountId").shouldBeTrue() // should contain a type from an imported source that wasn't excluded
+
+
+      }
    }
 
    describe("duplicate service detection") {
@@ -366,7 +402,7 @@ class DuplicateTypeAndServiceSpec : DescribeSpec({
          )
 
          // Should compile successfully (not throw) even with duplicates
-         val (errors,doc) = Compiler(source, config = config).compileWithMessages()
+         val (errors, doc) = Compiler(source, config = config).compileWithMessages()
          doc.containsType("Person") shouldBe true
          errors.shouldContainMessageStartingWith("Symbol Person is already declared")
       }
@@ -386,10 +422,11 @@ class DuplicateTypeAndServiceSpec : DescribeSpec({
          )
 
          val errors = Compiler(source, config = config).validate()
-         errors.filter { it.detailMessage.contains("Symbol PersonService is already declared") }.let { duplicateErrors ->
-            duplicateErrors shouldHaveSize 1
-            duplicateErrors.first().severity shouldBe lang.taxi.messages.Severity.WARNING
-         }
+         errors.filter { it.detailMessage.contains("Symbol PersonService is already declared") }
+            .let { duplicateErrors ->
+               duplicateErrors shouldHaveSize 1
+               duplicateErrors.first().severity shouldBe lang.taxi.messages.Severity.WARNING
+            }
       }
    }
 })

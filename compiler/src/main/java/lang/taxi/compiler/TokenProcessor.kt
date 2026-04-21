@@ -97,7 +97,7 @@ class TokenProcessor(
          types
       } else {
          emptyList()
-      }.filter { token -> importFilter(token.qualifiedName) }
+      }.filter { token -> importFilter(token.qualifiedName, token.compilationUnits) }
 
       typeSystem = TypeSystem(importedTypes)
       synonymRegistry = SynonymRegistry(typeSystem)
@@ -109,7 +109,8 @@ class TokenProcessor(
 
       fun <T: Named> List<T>.applyImportFiltering():List<T> {
          return this.filter { item ->
-            importFilter(item.qualifiedName)
+            require(item is Compiled) { "Expected a Compiled instance, but got ${item::class.simpleName}"}
+            importFilter(item.qualifiedName, item.compilationUnits)
          }
       }
 

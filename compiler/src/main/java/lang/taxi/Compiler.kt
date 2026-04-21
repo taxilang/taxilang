@@ -13,6 +13,7 @@ import lang.taxi.linter.LinterRuleConfiguration
 import lang.taxi.linter.toLinterRules
 import lang.taxi.messages.Severity
 import lang.taxi.packages.ImporterConfig
+import lang.taxi.packages.PackageIdentifier
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
@@ -278,16 +279,45 @@ fun TaxiPackageProject.buildCompilerConfig(): CompilerConfig {
 
 
 object ImportSymbolFilters {
-   fun excludeNamed(names: Set<ParameterizedName>):ImportSymbolFilter {
-      return { named ->  !names.contains(named) }
+   fun excludeNamed(names: Set<ParameterizedName>): ImportSymbolFilter {
+      return { named, _ -> !names.contains(named) }
    }
-   val IncludeEverything: ImportSymbolFilter = { true }
+
+   /**
+    * Excludes symbols that contain sources that come from the specified packages.
+    *
+    * In the scenario that a symbol contains sources from multiple packages, it will only be excluded
+    * if all the declaring packages have been excluded.
+    */
+   fun excludeByPackageIdentifier(packages: List<PackageIdentifier>): ImportSymbolFilter {
+      val excludedPackageNames = packages.map { it.id }
+      return { _, compilationUnits ->
+         val sourcePackageNames = compilationUnits.mapNotNull { compilationUnit ->
+
+            // Checks to see if the source has had a package identifier prepended
+            // in the form of [com.foo/my-project/0.1.0]/someFile.taxi
+            // See Orbital's VersionedSource
+            val sourceName = compilationUnit.source.sourceName
+            if (sourceName.startsWith("[") && sourceName.contains("]/")) {
+               sourceName.removePrefix("[").substringBefore("]/")
+            } else null
+         }
+
+         // It's possible (but not common) that a symbol may exist across multiple sources
+         // This is a problem, as effectively we'd have to exclude part of the symbol's declaration, which we can't do.
+         // Therefore, we can only exclude symbols where *all* of the packages that make up the symbols sources are excluded.
+         sourcePackageNames.none { excludedPackageNames.contains(it) }
+      }
+   }
+
+   val IncludeEverything: ImportSymbolFilter = { _, _ -> true }
 }
 
 /**
  * A predicate which allows excluding certain symbols from imported sources.
  */
-typealias ImportSymbolFilter = (ParameterizedName) -> Boolean
+typealias ImportSymbolFilter = (ParameterizedName, List<CompilationUnit>) -> Boolean
+
 class Compiler(
    val inputs: List<CharStream>,
    val importSources: List<TaxiDocument> = emptyList(),
@@ -298,33 +328,43 @@ class Compiler(
    constructor(
       input: CharStream,
       importSources: List<TaxiDocument> = emptyList(),
-      config: CompilerConfig = CompilerConfig()
-   ) : this(listOf(input), importSources, config = config)
+      config: CompilerConfig = CompilerConfig(),
+      importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
+   ) : this(listOf(input), importSources, config = config, importSymbolFilter = importSymbolFilter)
 
    constructor(
       source: String,
       sourceName: String = UNKNOWN_SOURCE,
       importSources: List<TaxiDocument> = emptyList(),
-      config: CompilerConfig = CompilerConfig()
-   ) : this(CharStreams.fromString(source, sourceName), importSources, config = config)
+      config: CompilerConfig = CompilerConfig(),
+      importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
+   ) : this(CharStreams.fromString(source, sourceName), importSources, config = config, importSymbolFilter = importSymbolFilter)
 
    constructor(
       file: File,
       importSources: List<TaxiDocument> = emptyList(),
-      config: CompilerConfig = CompilerConfig()
-   ) : this(CharStreams.fromPath(file.toPath()), importSources, config = config)
+      config: CompilerConfig = CompilerConfig(),
+      importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
+   ) : this(CharStreams.fromPath(file.toPath()), importSources, config = config, importSymbolFilter = importSymbolFilter)
 
    constructor(
       sources: List<SourceCode>,
       importSources: List<TaxiDocument> = emptyList(),
-      config: CompilerConfig = CompilerConfig()
-   ) : this(sources.map { CharStreams.fromString(it.content, it.sourceName) }, importSources, config = config)
+      config: CompilerConfig = CompilerConfig(),
+      importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
+   ) : this(sources.map { CharStreams.fromString(it.content, it.sourceName) }, importSources, config = config, importSymbolFilter = importSymbolFilter)
 
    constructor(
       project: TaxiPackageSources,
       config: CompilerConfig = project.project.buildCompilerConfig(),
       importSources: List<TaxiDocument> = emptyList(),
-   ) : this(project.sources.map { CharStreams.fromString(it.content, it.sourceName) }, config = config, importSources = importSources)
+      importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
+   ) : this(
+      project.sources.map { CharStreams.fromString(it.content, it.sourceName) },
+      config = config,
+      importSources = importSources,
+      importSymbolFilter = importSymbolFilter
+   )
 
    init {
       compileBuiltInsOnce()
@@ -359,7 +399,7 @@ class Compiler(
                      val compiledBuiltIns = Compiler(BuiltInLibs.builtInSources).compile()
                      builtInCompiledTaxi.set(compiledBuiltIns)
                   }
-               } catch (e:Exception) {
+               } catch (e: Exception) {
                   log().error("Failed to compile internal libraries - this is a fatal error", e)
                } finally {
                   compilingBuiltIns.set(false)
@@ -413,10 +453,22 @@ class Compiler(
       parseResult.errors
    }
    private val tokenProcessorWithImports: TokenProcessor by lazy {
-      TokenProcessor(tokens, importSources + builtInCompiledTaxi.get(), typeChecker = typeChecker, linter = config.linter, importFilter = importSymbolFilter)
+      TokenProcessor(
+         tokens,
+         importSources + builtInCompiledTaxi.get(),
+         typeChecker = typeChecker,
+         linter = config.linter,
+         importFilter = importSymbolFilter
+      )
    }
    private val tokenProcessorWithoutImports: TokenProcessor by lazy {
-      TokenProcessor(tokens, collectImports = false, typeChecker = typeChecker, linter = config.linter, importFilter = importSymbolFilter)
+      TokenProcessor(
+         tokens,
+         collectImports = false,
+         typeChecker = typeChecker,
+         linter = config.linter,
+         importFilter = importSymbolFilter
+      )
    }
 
    val typeSystem: TypeSystem
@@ -702,7 +754,12 @@ class Compiler(
       // Check for duplicate symbol declarations across all named symbols
       val duplicateSeverity = config.compilerOptions.duplicateDefinitionSeverity
       val duplicateErrors =
-         timedTokens.value.detectDuplicates(duplicateSeverity, this.importSources, builtInCompiledTaxi.get(), importSymbolFilter)
+         timedTokens.value.detectDuplicates(
+            duplicateSeverity,
+            this.importSources,
+            builtInCompiledTaxi.get(),
+            importSymbolFilter
+         )
       val allErrors = errors + duplicateErrors
 
       return CollectedTokens(
