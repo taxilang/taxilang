@@ -3,6 +3,7 @@ package lang.taxi.generators.java
 import com.winterbe.expekt.expect
 import com.winterbe.expekt.should
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import lang.taxi.annotations.*
 import lang.taxi.demo.FirstName
 import lang.taxi.generators.kotlin.TypeAliasRegister
@@ -38,7 +39,6 @@ class ServiceTests {
       fun convertRates(@Parameter(constraints = [Constraint("this.currency == 'GBP'")]) source: Money, @Parameter(name = "targetCurrency") targetCurrency: String): Money {
          TODO("Not a real service")
       }
-
    }
 
    @Test
@@ -96,6 +96,22 @@ service TestService {
       TestHelpers.expectToCompileTheSame(taxiDef, expected)
    }
 
+   @Test
+   fun `operations can declare params as maps`() {
+      @Service("TestService")
+      @Namespace("taxi.example")
+      class TestService {
+         @DataType("taxi.example.EmailAddress")
+         @Operation
+         fun findEmail(@DataType("taxi.example.InputMap") input: Map<String, String>): String {
+            TODO("Not a real service")
+         }
+      }
+
+      val taxiDef = TaxiGenerator().forClasses(TestService::class.java).generateAsStrings()
+      expect(taxiDef).to.have.size(1)
+      taxiDef.single().shouldContain("operation findEmail(  input : Map<lang.taxi.String,lang.taxi.String> ) : EmailAddress")
+   }
    @Test
    fun given_serviceReturnsPrimitiveWithAnnotation_then_typeAliasIsGenerated() {
       @Service("TestService")
