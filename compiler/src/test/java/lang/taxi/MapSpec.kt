@@ -60,5 +60,42 @@ class MapSpec : DescribeSpec({
          mapType.keyType.shouldBe(schema.type("Name"))
          mapType.valueType.shouldBe(schema.type("Age"))
       }
+
+      it("is possible to instantiate a map type in a taxiql query") {
+         val (schema, query) = """
+            type Name inherits String
+            type Age inherits Int
+
+            type People inherits Map<Name,Age>
+         """.compiledWithQuery("""
+            given { p: People = { "Jimmy" : 23 } }
+            find { People }
+         """.trimIndent())
+         query
+      }
+      // Type checking of map keys is not implemented
+      xit("is invalid to instantiate a map type in a taxiql query with incorrect key type") {
+         val (_,query) = """
+            type Name inherits String
+            type Age inherits Int
+
+            type People inherits Map<Age, Name>
+         """.compiledWithQuery("""
+            given { p: People = { "Middle aged" : "Jimmy" } }
+            find { People }
+         """.trimIndent())
+      }
+      it("is invalid to instantiate a map type in a taxiql query with incorrect value type") {
+         val compilationError = """
+            type Name inherits String
+            type Age inherits Int
+
+            type People inherits Map<Name, Age>
+         """.compiledWithQueryProducingCompilationException("""
+            given { p: People = { "Jimmy" : "Old" } }
+            find { People }
+         """.trimIndent())
+         compilationError.errors.shouldContainMessage("Type mismatch. Type of lang.taxi.String is not assignable to type Age")
+      }
    }
 })
