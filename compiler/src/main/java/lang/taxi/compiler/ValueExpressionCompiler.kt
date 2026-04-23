@@ -17,9 +17,12 @@ import lang.taxi.expressions.ObjectLiteralExpression
 import lang.taxi.toCompilationUnit
 import lang.taxi.toCompilationUnits
 import lang.taxi.types.ArrayType
+import lang.taxi.types.MapType
 import lang.taxi.types.ObjectType
 import lang.taxi.types.PrimitiveType
 import lang.taxi.types.Type
+import lang.taxi.types.getUnderlyingMapType
+import lang.taxi.types.isMapType
 import lang.taxi.utils.createCompilationError
 import lang.taxi.utils.createInternalError
 import lang.taxi.utils.unescaped
@@ -42,10 +45,14 @@ internal class ValueExpressionCompiler(private val expressionCompiler: Expressio
          }
          .map { parsedValue ->
             if (parsedValue == null) {
-               LiteralExpression( LiteralAccessor(NullValue, objectType), objectValue.toCompilationUnits())
+               LiteralExpression(LiteralAccessor(NullValue, objectType), objectValue.toCompilationUnits())
             } else {
                if (parsedValue is Map<*, *>) {
-                  ObjectLiteralExpression(objectType, parsedValue as Map<String, Expression>,  objectValue.toCompilationUnits())
+                  ObjectLiteralExpression(
+                     objectType,
+                     parsedValue as Map<String, Expression>,
+                     objectValue.toCompilationUnits()
+                  )
                } else {
                   LiteralExpression(LiteralAccessor(parsedValue, objectType), objectValue.toCompilationUnits())
                }
@@ -105,7 +112,7 @@ internal class ValueExpressionCompiler(private val expressionCompiler: Expressio
             val missingRequiredFields = factType.fields
                .filter { !it.nullable }
                .filter { it.accessor !is FunctionExpression }
-               .filter { field -> !value.containsKey(field.name)}
+               .filter { field -> !value.containsKey(field.name) }
             if (missingRequiredFields.isNotEmpty()) {
                return listOf(
                   CompilationError(
@@ -145,19 +152,27 @@ internal class ValueExpressionCompiler(private val expressionCompiler: Expressio
          ).left()
       }
       val mapResult = objectValue.objectField().map { objectField ->
-         val fieldName = objectField.identifier()?.IdentifierToken()?.unescaped() ?: objectField.StringLiteral()?.text?.let {
-            when {
-               it.startsWith("\"") -> it.removeSurrounding("\"")
-               it.startsWith("`") -> it.removeSurrounding("`")
-               else -> it.removeSurrounding("'")
+         val fieldName =
+            objectField.identifier()?.IdentifierToken()?.unescaped() ?: objectField.StringLiteral()?.text?.let {
+               when {
+                  it.startsWith("\"") -> it.removeSurrounding("\"")
+                  it.startsWith("`") -> it.removeSurrounding("`")
+                  else -> it.removeSurrounding("'")
+               }
+            } ?: return objectValue.createInternalError("A field identifier is expected here")
+         val fieldType = when {
+            factType.isMapType() -> {
+               factType.getUnderlyingMapType().valueType
             }
-         } ?: return objectValue.createInternalError("A field identifier is expected here")
-         val fieldType = if (factType is ObjectType) {
-            if (!factType.hasField(fieldName)) {
-               return objectValue.createCompilationError("Type ${factType.qualifiedName} has no field $fieldName")
+            factType is ObjectType -> {
+               if (!factType.hasField(fieldName)) {
+                  return objectValue.createCompilationError("Type ${factType.qualifiedName} has no field $fieldName")
+               }
+               factType.field(fieldName).type
             }
-            factType.field(fieldName).type
-         } else null // leave it null to let the compiler assign the right primitive type
+
+            else -> null
+         } // leave it null to let the compiler assign the right primitive type
          val fieldValue = expressionCompiler.compile(objectField.expressionGroup(), fieldType)
             .getOrElse {
                errors.addAll(it)
