@@ -98,6 +98,12 @@ class DefaultTypeMapper(
          return ArrayType(collectionType, exportedCompilationUnit(element))
       }
 
+      if (isMap(element)) {
+         val keyType = getTypeArgumentAsTaxiType(element, 0, existingTypes, defaultNamespace)
+         val valueType = getTypeArgumentAsTaxiType(element, 0, existingTypes, defaultNamespace)
+         return MapType(keyType, valueType, exportedCompilationUnit(element))
+      }
+
       if (containingMember != null && declaresTypeAlias(containingMember)) {
          val typeAliasName = getTypeNameOnTypeResolvedToNamespace(containingMember, defaultNamespace)!!
          return getOrCreateScalarType(containingMember, typeAliasName, existingTypes)
@@ -128,7 +134,6 @@ class DefaultTypeMapper(
       }
       return mapNewObjectType(element, defaultNamespace, existingTypes)
    }
-
 
    private fun getOrCreateImport(typeAliasName: String, existingTypes: MutableSet<Type>): Type {
 
@@ -179,31 +184,32 @@ class DefaultTypeMapper(
 
    private fun isEnum(element: AnnotatedElement) = TypeNames.typeFromElement(element).isEnum
 
+   private fun getTypeArgumentAsTaxiType(element: AnnotatedElement, argumentIndex: Int, existingTypes: MutableSet<Type>, defaultNamespace: String): Type {
+      if (element is KTypeWrapper) {
+         val argments = element.arguments
+         require(argments.size -1 >= argumentIndex) { "Requesting argument $argumentIndex of type ${element.ktype} is invalid, as it contains ${argments.size} types" }
+         val typeArg = argments[argumentIndex]
+         val argumentType = typeArg.type
+            ?: error("Unhandled: The argument type for ${element.ktype} did not return a type - unsure how this can happen")
+         return getTaxiType(KTypeWrapper(argumentType), existingTypes, defaultNamespace)
+      }
+      val collectionType: Class<*> = when (element) {
+         is Field -> {
+            // returns T of List<T> / Set<T>
+            (element.genericType as ParameterizedType).actualTypeArguments[argumentIndex] as Class<*>
+         }
+
+         else -> TODO("Collection types that aren't fields not supported yet - (got $element)")
+      }
+      return getTaxiType(collectionType, existingTypes, defaultNamespace)
+   }
    private fun findCollectionType(
       element: AnnotatedElement,
       existingTypes: MutableSet<Type>,
       defaultNamespace: String,
       containingMember: AnnotatedElement?
    ): Type {
-      if (element is KTypeWrapper) {
-         val argments = element.arguments
-         require(argments.size == 1) { "expected type ${element.ktype} to have exactly 1 argument, but found ${argments.size}" }
-         val typeArg = argments.first()
-         val argumentType = typeArg.type
-            ?: error("Unhandled: The argument type for ${element.ktype} did not return a type - unsure how this can happen")
-         return getTaxiType(KTypeWrapper(argumentType), existingTypes, defaultNamespace)
-      }
-
-
-      val collectionType: Class<*> = when (element) {
-         is Field -> {
-            // returns T of List<T> / Set<T>
-            (element.genericType as ParameterizedType).actualTypeArguments[0] as Class<*>
-         }
-
-         else -> TODO("Collection types that aren't fields not supported yet - (got $element)")
-      }
-      return getTaxiType(collectionType, existingTypes, defaultNamespace)
+      return getTypeArgumentAsTaxiType(element, 0, existingTypes, defaultNamespace)
    }
 
    private fun isCollection(element: AnnotatedElement): Boolean {
@@ -211,6 +217,11 @@ class DefaultTypeMapper(
       return (clazz.isArray) || Collection::class.java.isAssignableFrom(clazz)
    }
 
+   private fun isMap(element: AnnotatedElement): Boolean {
+      val clazz = TypeNames.typeFromElement(element)
+      val isAssignable = clazz.isAssignableFrom(Map::class.java)
+      return isAssignable
+   }
 //    // This is typically for functions who's parameters are
 //    // a primitive type (eg., String).  These
 //    private fun isImplicitAliasForPrimitiveType(targetTypeName: String, element: AnnotatedElement): Boolean {
