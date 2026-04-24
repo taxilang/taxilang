@@ -302,6 +302,9 @@ publish-snapshot-jars:
       DOCKER_DRIVER: overlay2
    only:
       - develop
+      - release/*
+   except:
+      - tags
    artifacts:
       paths:
          - "taxi-cli/target/*.zip"
