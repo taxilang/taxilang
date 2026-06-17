@@ -2,12 +2,23 @@
 
 package lang.taxi.generators
 
+import lang.taxi.TaxiLexer
 import lang.taxi.types.QualifiedName
 import lang.taxi.utils.takeTail
 import java.net.URI
 
 object NamingUtils {
-   private val reservedWords = setOf("true", "false", "type", "model", "service", "from", "by", "in", "and", "or")
+   fun reservedWordsFromLexer(): Set<String> {
+      val identifierLike = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
+      return (0..TaxiLexer.VOCABULARY.maxTokenType)
+         .asSequence()
+         .mapNotNull { TaxiLexer.VOCABULARY.getLiteralName(it) }
+         .map { it.removeSurrounding("'") }
+         .filter { it.matches(identifierLike) }
+         .toSet()
+   }
+   private val reservedWords = reservedWordsFromLexer() // setOf("true", "false", "type", "model", "service", "from", "by", "in", "and", "or")
    private val illegalIdentifierCharacters = "[^a-zA-Z0-9\$_]+".toRegex()
    fun String.replaceFirstCharacterIfDigit(): String {
       return this.replaceFirstChar { char: Char ->
