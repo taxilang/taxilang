@@ -29,6 +29,7 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
       val (messages, doc) = loadSources(environment)
       messages.forEach { message ->
          when (message.severity) {
+            Severity.DISABLED -> {} // do nothing
             Severity.INFO -> log().info(message.toString())
             Severity.WARNING -> log().warn(message.toString())
             Severity.ERROR -> log().error(message.toString())
