@@ -86,6 +86,7 @@ data class CompilationResult(
             error.char
          )
          val severity: DiagnosticSeverity = when (error.severity) {
+            Severity.DISABLED -> DiagnosticSeverity.Hint // This shouldn't happen -- DISABLED errors get filtered out in the underlying collection, but need to satisfy the compiler
             Severity.INFO -> DiagnosticSeverity.Information
             Severity.WARNING -> DiagnosticSeverity.Warning
             Severity.ERROR -> DiagnosticSeverity.Error

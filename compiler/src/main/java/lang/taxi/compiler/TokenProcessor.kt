@@ -20,6 +20,7 @@ import lang.taxi.expressions.LiteralExpression
 import lang.taxi.expressions.ObjectLiteralExpression
 import lang.taxi.functions.Function
 import lang.taxi.linter.Linter
+import lang.taxi.messages.Severity
 import lang.taxi.policies.*
 import lang.taxi.query.FactValue
 import lang.taxi.query.Parameter
@@ -81,7 +82,7 @@ class TokenProcessor(
    @Deprecated("views are deprecated")
    private val views = mutableListOf<View>()
 
-   val errors = mutableListOf<CompilationError>()
+   val errors = DiagnosticMessageList()
 
 //   private val conditionalFieldSetProcessor = ConditionalFieldSetProcessor(this)
 //   private val calculatedFieldSetProcessor = CalculatedFieldSetProcessor(this)
@@ -3048,3 +3049,40 @@ enum class SymbolKind {
    }
 }
 
+
+/**
+ * A list for errors (messages).
+ * Won't add to the collection if the severity is disabled.
+ *
+ * Have done this so that didn't need to refactor all the call sites
+ * An alternative implementation is to add everything, but filter on read.
+ */
+class DiagnosticMessageList(
+   private val delegate: MutableList<CompilationError> = mutableListOf()
+) : MutableList<CompilationError> by delegate {
+
+   private fun isEnabled(error: CompilationError): Boolean =
+      error.severity != Severity.DISABLED
+
+   override fun add(element: CompilationError): Boolean {
+      return if (isEnabled(element)) {
+         delegate.add(element)
+      } else {
+         false
+      }
+   }
+
+   override fun add(index: Int, element: CompilationError) {
+      if (isEnabled(element)) {
+         delegate.add(index, element)
+      }
+   }
+
+   override fun addAll(elements: Collection<CompilationError>): Boolean {
+      return delegate.addAll(elements.filter(::isEnabled))
+   }
+
+   override fun addAll(index: Int, elements: Collection<CompilationError>): Boolean {
+      return delegate.addAll(index, elements.filter(::isEnabled))
+   }
+}

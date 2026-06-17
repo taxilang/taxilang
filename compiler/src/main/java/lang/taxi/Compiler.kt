@@ -590,7 +590,7 @@ class Compiler(
       // Combine the errors (from the compiler) and syntaxErrors (from the parser)
       // At this point, the syntaxErrors are just warnings / info - as actual errors would've prevented
       // compilation
-      return (errors + syntaxErrors) to document
+      return (errors + syntaxErrors).filter { it.severity != Severity.DISABLED } to document
    }
 
    fun compile(): TaxiDocument {
