@@ -6,7 +6,7 @@
    <parent>
       <groupId>org.taxilang</groupId>
       <artifactId>taxiql-jvm</artifactId>
-      <version>1.71.0</version>
+      <version>1.71.1-SNAPSHOT</version>
    </parent>
 
    <artifactId>taxiql-transport-webclient</artifactId>
