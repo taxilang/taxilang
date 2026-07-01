@@ -4,6 +4,7 @@ import lang.taxi.expressions.Expression
 import lang.taxi.expressions.Literal
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.services.operations.constraints.Constraint
+import lang.taxi.types.CollectionOptions
 import lang.taxi.types.QualifiedName
 import lang.taxi.types.Type
 import lang.taxi.types.TypedValue
@@ -71,6 +72,14 @@ data class DiscoveryType(
       get() {
          if (expression !is TypeExpression) return emptyList()
          return expression.constraints
+      }
+
+   // Result-shaping options (limit, offset, orderBy, uniqueBy, cursor pagination)
+   // declared against the discovered collection.
+   val collectionOptions: CollectionOptions
+      get() {
+         if (expression !is TypeExpression) return CollectionOptions.EMPTY
+         return expression.collectionOptions
       }
 }
 

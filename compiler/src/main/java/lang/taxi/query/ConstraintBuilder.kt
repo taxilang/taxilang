@@ -6,8 +6,10 @@ import lang.taxi.CompilationError
 import lang.taxi.TaxiParser
 import lang.taxi.TaxiParser.ParameterConstraintContext
 import lang.taxi.compiler.ExpressionCompiler
+import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ExpressionConstraint
+import lang.taxi.types.CollectionOptions
 import lang.taxi.types.Type
 
 
@@ -15,6 +17,7 @@ class ConstraintBuilder(
    private val expressionCompiler: ExpressionCompiler
 ) {
 
+   private val collectionOptionsCompiler = CollectionOptionsCompiler(expressionCompiler)
 
    fun build(
       parameterConstraint: ParameterConstraintContext?,
@@ -26,6 +29,17 @@ class ConstraintBuilder(
 
       return parameterConstraint.expressionGroup()?.let { buildExpressionConstraint(it, type) }
          ?: emptyList<Constraint>().right()
+   }
+
+   /**
+    * Compiles the named collection options (limit, orderBy, etc.) declared in the
+    * constraint, validating them against the (collection) [type] they apply to.
+    */
+   fun buildCollectionOptions(
+      parameterConstraint: ParameterConstraintContext?,
+      type: Type
+   ): Either<List<CompilationError>, CollectionOptions> {
+      return collectionOptionsCompiler.compile(parameterConstraint, type)
    }
 
    private fun buildExpressionConstraint(

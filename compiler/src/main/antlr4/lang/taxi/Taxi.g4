@@ -513,8 +513,49 @@ parameterName
     :   identifier ':'
     ;
 
+// A parameterConstraint historically held a single predicate expression:
+//    Person[](Age > 18 && Country == 'GB')
+// It now also supports named collection options (limit, offset, orderBy, etc.),
+// which shape the collection rather than filter it:
+//    Person[](Country == 'GB', limit: 10, orderBy: DateOfBirth desc)
+// The predicate (if present) must appear before any named options.  The predicate
+// remains a direct child (expressionGroup()), so existing constraint compilation
+// is unaffected.  Named options are validated (name, value type, cardinality,
+// collection-only) in the compiler, so the option keywords stay soft (plain
+// identifiers) and don't become reserved words.
 parameterConstraint
-    :   '('expressionGroup? ')'
+    :   '(' ( collectionOptionList
+            | expressionGroup (',' collectionOptionList)? )? ')'
+    ;
+
+collectionOptionList
+    :   collectionOption (',' collectionOption)*
+    ;
+
+collectionOption
+    :   identifier ':' collectionOptionValue
+    ;
+
+// A single, uniform value grammar covers every option; the compiler interprets
+// it per option name.  'limit: 10' is an orderBySpec with just an expression;
+// 'orderBy: DateOfBirth desc' carries a direction; '[a desc, b asc]' is a list.
+collectionOptionValue
+    :   orderByList
+    |   orderBySpec
+    ;
+
+orderBySpec
+    :   expressionGroup collectionSortDirection?
+    ;
+
+orderByList
+    :   '[' orderBySpec (',' orderBySpec)* ']'
+    ;
+
+// asc / desc are matched as plain identifiers (validated in the compiler) so they
+// remain usable as ordinary type and field names.
+collectionSortDirection
+    :   identifier
     ;
 
 

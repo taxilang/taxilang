@@ -627,7 +627,15 @@ data class Field(
    //               }[]
    //            }[]
 //   val projectionScopeTypes: List<Type> = emptyList(),
-   override val compilationUnit: CompilationUnit
+   override val compilationUnit: CompilationUnit,
+
+   /**
+    * Result-shaping options (limit, offset, orderBy, uniqueBy, cursor pagination)
+    * declared against this field, when the field is a collection.
+    * eg: `transactions : Transaction[](limit: 20, orderBy: TransactionDate desc)`
+    * Empty for non-collection fields.
+    */
+   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY
 ) : Annotatable, Formattable, ConstraintTarget, Documented, NameTypePair, TokenDefinition {
 
    override val description: String = "field $name"

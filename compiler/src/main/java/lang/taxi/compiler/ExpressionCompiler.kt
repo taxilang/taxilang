@@ -10,6 +10,7 @@ import lang.taxi.accessors.Accessor
 import lang.taxi.accessors.Argument
 import lang.taxi.accessors.LiteralAccessor
 import lang.taxi.accessors.ProjectionFunctionScope
+import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.expressions.*
@@ -77,6 +78,15 @@ class ExpressionCompiler(
          tokenProcessor, typeChecker, errors, fieldCompiler, scopes, typedExpressionBuilder,
          discoveryType = source
       )
+   }
+
+   /**
+    * Emits messages (typically non-fatal warnings) into the shared compilation
+    * message stream.  Used by collaborators such as the collection-options compiler
+    * that produce warnings alongside their Either-based result.
+    */
+   internal fun reportMessages(messages: List<CompilationError>) {
+      errors.addAll(messages)
    }
 
    fun compile(
@@ -1076,6 +1086,18 @@ class ExpressionCompiler(
                   }
             } else {
                errors.left()
+            }
+         }
+         // Collection options (limit, orderBy, etc.) shape the collection, and are distinct
+         // from the predicate constraint.  Compiled after the type is resolved so we can
+         // validate that the options are only applied to a collection type.
+         .flatMap { expression ->
+            if (expression is TypeExpression) {
+               CollectionOptionsCompiler(this)
+                  .compile(typeExpression.parameterConstraint(), expression.returnType)
+                  .map { options -> if (options.isEmpty) expression else expression.copy(collectionOptions = options) }
+            } else {
+               expression.right()
             }
          }
       // MP: 15-Sep-25: The error handling here seems messed up.
