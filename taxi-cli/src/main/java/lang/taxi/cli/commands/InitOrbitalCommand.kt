@@ -7,11 +7,10 @@ import lang.taxi.generators.TaxiEnvironment
 import org.jline.reader.LineReader
 import org.springframework.stereotype.Component
 import java.net.URI
-import java.nio.file.Files
 
 
 @Component
-@Parameters(commandDescription = "Creates a docker-compose file to launch a local developers instance of Orbital")
+@Parameters(commandDescription = "Downloads and runs the Orbital start script to launch a local developers instance of Orbital")
 class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellCommand {
    override val name: String = "orbital"
 
@@ -23,52 +22,46 @@ class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellComma
    var orbitalVersion: String = "latest"
 
    @Parameter(
-      names = ["-f", "--force"],
-      required = false,
-      description = "Overwrite an existing docker-compose.yml if present.  Defaults to false."
-   )
-   var force: Boolean = false
-
-   @Parameter(
       names = ["-u", "--url"],
       required = false,
-      description = "Specifies the url to download the config file from.  Defaults to start.orbitalhq.com"
+      description = "Specifies the url to download the start script from.  Defaults to start.orbitalhq.com"
    )
    var url: String = "https://start.orbitalhq.com"
 
+   @Parameter(
+      names = ["-y", "--yes"],
+      required = false,
+      description = "Skip the confirmation prompt and run the start script immediately."
+   )
+   var skipConfirmation: Boolean = false
+
    override fun execute(environment: TaxiEnvironment) {
-      val dockerComposePath = environment.projectRoot.resolve("docker-compose.yml")
-      if (Files.exists(dockerComposePath) && !force) {
-         log().info("docker-compose.yml already exists, not recreating.  If you'd like to change the version used, use -f (or --force)")
-      } else {
-         log().info("Downloading docker-compose.yml from $url")
-         val dockerComposeSource = URI.create(url).toURL()
-            .readText().let { dockerCompose ->
-               if (orbitalVersion != "latest") {
-                  dockerCompose.replace(":latest", ":$orbitalVersion")
-               } else {
-                  dockerCompose
-               }
-            }
-         dockerComposePath.toFile().writeText(dockerComposeSource)
-         log().info("Successfully created docker-compose.yml")
+      val scriptUrl = "$url/start.sh"
+
+      log().info("This will download and run the Orbital start script from $scriptUrl")
+      log().info("It's equivalent to running:")
+      log().info("   curl -sSL $scriptUrl | bash")
+
+      if (!skipConfirmation) {
+         prompt.readLine("Press enter to continue (or Ctrl+C to cancel)... ")
       }
 
+      log().info("Downloading start script from $scriptUrl")
+      val script = URI.create(scriptUrl).toURL().readText()
 
-      log().info("Pulling latest docker images")
-      val processBuilder = ProcessBuilder()
-      val dockerComposePull = processBuilder.directory(dockerComposePath.parent.toFile())
-         .command("docker-compose", "pull")
-         .inheritIO()
+      log().info("Running start script")
+      val process = ProcessBuilder("bash")
+         .directory(environment.projectRoot.toFile())
+         .redirectOutput(ProcessBuilder.Redirect.INHERIT)
+         .redirectError(ProcessBuilder.Redirect.INHERIT)
+         .also { it.environment()["ORBITAL_VERSION"] = orbitalVersion }
          .start()
-         .waitFor()
 
-      processBuilder.directory(dockerComposePath.parent.toFile())
-         .command("docker-compose", "up", "-d")
-         .inheritIO()
-         .start()
-         .waitFor()
+      process.outputStream.use { it.write(script.toByteArray()) }
+      val exitCode = process.waitFor()
 
-      log().info("Finished.  Orbital is running, and watching changes in this folder.  Wait about 45 seconds, then head to http://localhost:9022")
+      if (exitCode != 0) {
+         log().error("The Orbital start script exited with code $exitCode")
+      }
    }
 }
