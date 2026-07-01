@@ -217,7 +217,7 @@ class OpenApiServiceExportTest {
             service PetsService {
                @taxi.http.HttpOperation(method = "POST" , url = "/pets")
                operation PostPets(
-                 @taxi.http.RequestBody anonymousTypePostPetsBody : AnonymousTypePostPetsBody?
+                 @taxi.http.RequestBody anonymousTypePostPetsBody : AnonymousTypePostPetsBody
                )
             }
          }
@@ -266,12 +266,110 @@ class OpenApiServiceExportTest {
             service PetsService {
                @taxi.http.HttpOperation(method = "POST" , url = "/pets")
                operation PostPets(
-                 @taxi.http.RequestBody newPet : NewPet?
+                 @taxi.http.RequestBody newPet : NewPet
                )
             }
          }
       """.trimIndent()
 
+
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+
+      expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
+   }
+
+   @Test
+   fun `a required request body is captured as a non-nullable param`() {
+      @Language("yaml")
+      val openApiSpec = """
+         openapi: "3.0.0"
+         info:
+           version: 1.0.0
+           title: Swagger Petstore
+         components:
+           schemas:
+             NewPet:
+               type: object
+               properties:
+                 name:
+                   type: string
+         paths:
+           /pets:
+             post:
+               requestBody:
+                 description: Pet to add to the store
+                 required: true
+                 content:
+                   application/json:
+                     schema:
+                       ${'$'}ref: "#/components/schemas/NewPet"
+               responses:
+                 '200':
+                   description: pet response
+      """.trimIndent()
+
+      val expectedTaxi = """
+         namespace vyne.openApi {
+            closed parameter model NewPet {
+              name: String
+            }
+            service PetsService {
+               @taxi.http.HttpOperation(method = "POST" , url = "/pets")
+               operation PostPets(
+                 @taxi.http.RequestBody newPet : NewPet
+               )
+            }
+         }
+      """.trimIndent()
+
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+
+      expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
+   }
+
+   @Test
+   fun `a request body that is not required is captured as a nullable param`() {
+      @Language("yaml")
+      val openApiSpec = """
+         openapi: "3.0.0"
+         info:
+           version: 1.0.0
+           title: Swagger Petstore
+         components:
+           schemas:
+             NewPet:
+               type: object
+               properties:
+                 name:
+                   type: string
+         paths:
+           /pets:
+             post:
+               requestBody:
+                 description: Pet to add to the store
+                 required: false
+                 content:
+                   application/json:
+                     schema:
+                       ${'$'}ref: "#/components/schemas/NewPet"
+               responses:
+                 '200':
+                   description: pet response
+      """.trimIndent()
+
+      val expectedTaxi = """
+         namespace vyne.openApi {
+            closed parameter model NewPet {
+              name: String
+            }
+            service PetsService {
+               @taxi.http.HttpOperation(method = "POST" , url = "/pets")
+               operation PostPets(
+                 @taxi.http.RequestBody newPet : NewPet?
+               )
+            }
+         }
+      """.trimIndent()
 
       val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
 

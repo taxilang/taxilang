@@ -91,19 +91,23 @@ class OpenApiServiceMapper(
       }
       val operationId = OperationIdProvider.getOperationId(openApiOperation, pathMapping, method)
       val requestBodyParam =
-         openApiOperation.requestBody?.content?.values?.firstOrNull()?.schema?.let { requestBodySchema ->
-            val type = typeGenerator.generateUnnamedTypeRecursively(
-               requestBodySchema,
-               operationId + "Body",
-               listOf(Modifier.PARAMETER_TYPE)
-            )
-            lang.taxi.services.Parameter(
-               annotations = listOf(HttpRequestBody.toAnnotation()),
-               type = type,
-               name = type.toQualifiedName().typeName.decapitalize(),
-               constraints = emptyList(),
-               nullable = true // default in spec.
-            )
+         openApiOperation.requestBody?.let { requestBody ->
+            requestBody.content?.values?.firstOrNull()?.schema?.let { requestBodySchema ->
+               val type = typeGenerator.generateUnnamedTypeRecursively(
+                  requestBodySchema,
+                  operationId + "Body",
+                  listOf(Modifier.PARAMETER_TYPE)
+               )
+               lang.taxi.services.Parameter(
+                  annotations = listOf(HttpRequestBody.toAnnotation()),
+                  type = type,
+                  name = type.toQualifiedName().typeName.decapitalize(),
+                  constraints = emptyList(),
+                  // requestBody.required defaults to false in the OpenAPI spec,
+                  // so a body is only non-nullable when explicitly marked required.
+                  nullable = requestBody.required != true
+               )
+            }
          }
       val returnType = getReturnType(openApiOperation, operationId)
 

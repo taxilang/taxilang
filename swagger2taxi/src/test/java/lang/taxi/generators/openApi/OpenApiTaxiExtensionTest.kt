@@ -75,7 +75,7 @@ class OpenApiTaxiExtensionTest {
                           @taxi.http.QueryVariable(value = "limit") limit : Int? ) : petstore.Pet[]
                           [[ Creates a new pet in the store.  Duplicates are allowed ]]
                           @taxi.http.HttpOperation(method = "POST" , url = "http://petstore.swagger.io/api/pets")
-                          operation addPet( @taxi.http.RequestBody newPet : NewPet? ) : petstore.Pet
+                          operation addPet( @taxi.http.RequestBody newPet : NewPet ) : petstore.Pet
                        }
                        service PetsIdService {
                           [[ Returns a user based on a single ID, if the user does not have access to the pet ]]

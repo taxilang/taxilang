@@ -600,7 +600,7 @@ internal class OpenApiTypeMapperTaxiExtensionTest {
 
             service PeopleService {
                @taxi.http.HttpOperation(method = "POST" , url = "/people")
-               operation PostPeople( @taxi.http.RequestBody person : Person? )
+               operation PostPeople( @taxi.http.RequestBody person : Person )
             }
          }
       """
@@ -637,7 +637,7 @@ internal class OpenApiTypeMapperTaxiExtensionTest {
 
             service PeopleService {
                @taxi.http.HttpOperation(method = "POST" , url = "/people")
-               operation PostPeople( @taxi.http.RequestBody person : Person? )
+               operation PostPeople( @taxi.http.RequestBody person : Person )
             }
          }
       """
