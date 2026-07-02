@@ -267,6 +267,7 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
             schema = schema,
             explicitlyRequired = requiredFields?.contains(propName),
             parent = name,
+            modifiers = modifiers,
          )
       }
       val typeDef = ObjectTypeDefinition(
@@ -292,7 +293,11 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
       name: String,
       schema: Schema<*>,
       explicitlyRequired: Boolean?,
-      parent: QualifiedName
+      parent: QualifiedName,
+      // The modifiers of the enclosing model. These are propagated to nested
+      // models so that, e.g., a nested model within a parameter type is also
+      // generated as a parameter type. Fields are always CLOSED.
+      modifiers: List<Modifier>
    ): Field {
       val legalName = name.replaceIllegalCharacters()
       val nullable = schema.nullable ?: explicitlyRequired?.not() ?: false
@@ -302,7 +307,7 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
          type = generateUnnamedTypeRecursively(
             schema,
             context = parent.typeName + legalName.capitalize(),
-            listOf(Modifier.CLOSED)
+            (modifiers + Modifier.CLOSED).distinct()
          ),
          nullable = nullable,
          compilationUnit = CompilationUnit.unspecified(),

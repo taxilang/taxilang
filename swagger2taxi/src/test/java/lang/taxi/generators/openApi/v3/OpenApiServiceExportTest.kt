@@ -229,6 +229,59 @@ class OpenApiServiceExportTest {
    }
 
    @Test
+   fun `nested models within a request body param are also parameter types`() {
+      @Language("yaml")
+      val openApiSpec = """
+         openapi: "3.0.0"
+         info:
+           version: 1.0.0
+           title: Swagger Petstore
+         paths:
+           /pets:
+             post:
+               requestBody:
+                 description: Pet to add to the store
+                 required: true
+                 content:
+                   application/json:
+                     schema:
+                       properties:
+                         name:
+                           type: string
+                         owner:
+                           type: object
+                           properties:
+                             firstName:
+                               type: string
+               responses:
+                 '200':
+                   description: pet response
+      """.trimIndent()
+
+      val expectedTaxi = """
+         namespace vyne.openApi {
+            closed parameter model AnonymousTypePostPetsBodyOwner {
+              firstName: String
+            }
+            parameter model AnonymousTypePostPetsBody {
+              name: String
+              owner: AnonymousTypePostPetsBodyOwner
+            }
+            service PetsService {
+               @taxi.http.HttpOperation(method = "POST" , url = "/pets")
+               write operation PostPets(
+                 @taxi.http.RequestBody anonymousTypePostPetsBody : AnonymousTypePostPetsBody
+               )
+            }
+         }
+      """.trimIndent()
+
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+
+      expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
+   }
+
+   @Test
    fun `request body is captured as a param when a declared schema`() {
       @Language("yaml")
       val openApiSpec = """
