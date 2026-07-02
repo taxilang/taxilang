@@ -9,6 +9,13 @@
 
    <artifactId>taxi2typescript</artifactId>
    <name>${artifactId}</name>
+   <properties>
+      <!-- Override skipBundling inherited from the parent 'typescript' aggregator pom.
+           The parent sets skipBundling=true to keep the aggregator and the npm-wrapper
+           packages out of Maven Central, but this module IS a published library, so we
+           must re-enable bundling here. -->
+      <skipBundling>false</skipBundling>
+   </properties>
    <dependencies>
       <dependency>
          <groupId>org.taxilang</groupId>
