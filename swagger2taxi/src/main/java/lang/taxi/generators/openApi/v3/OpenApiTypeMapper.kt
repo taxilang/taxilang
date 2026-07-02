@@ -239,15 +239,40 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
             )
          }
       }
-      if (type is ObjectType && type.definition != null && !type.modifiers.containsAll(modifiers)) {
+      if (type is ObjectType) {
          // We can land here if a model is defined initially as one thing (eg.,
          // a return type, or schema type), and then needs to be used somewhere with other
-         // modifiers (eg., the schema type is a parameter, so needs the parameter modified added)
-         type.definition = type.definition!!.copy(
-            modifiers = (modifiers + type.definition!!.modifiers).distinct()
-         )
+         // modifiers (eg., the schema type is a parameter, so needs the parameter modifier added)
+         addModifiersRecursively(type, modifiers)
       }
       return type
+   }
+
+   /**
+    * Adds the provided modifiers to the type, and propagates them to any models
+    * referenced by its fields (recursively).
+    *
+    * This is needed because a model may already have been generated (eg., as a
+    * closed model from a response or component schema) before it - or a model it
+    * references - is encountered again in a parameter context. In that case the
+    * model's field types have already been resolved and won't be re-walked, so we
+    * must explicitly push the additional modifier (eg., PARAMETER_TYPE) down into
+    * the nested models.
+    */
+   private fun addModifiersRecursively(type: ObjectType, modifiers: List<Modifier>) {
+      val definition = type.definition ?: return
+      // Guard against re-processing (and against cycles in recursive models):
+      // if the type already has all the modifiers, its children do too.
+      if (type.modifiers.containsAll(modifiers)) return
+      type.definition = definition.copy(
+         modifiers = (modifiers + definition.modifiers).distinct()
+      )
+      type.definition!!.fields.forEach { field ->
+         val fieldType = ArrayType.memberTypeIfArray(field.type)
+         if (fieldType is ObjectType) {
+            addModifiersRecursively(fieldType, modifiers)
+         }
+      }
    }
 
    private fun makeModel(

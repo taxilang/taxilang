@@ -411,7 +411,7 @@ namespace vyne.openApi {
    }
    
    [[ Properties that identify a workflow. ]]
-   closed model WorkflowId {
+   closed parameter model WorkflowId {
       [[ The name of the workflow. ]]
       name : String
       [[ Whether the workflow is in the draft state. ]]
@@ -427,7 +427,7 @@ namespace vyne.openApi {
    }
    
    [[ Details of the projects the option is available in. ]]
-   closed model IssueFieldOptionConfiguration {
+   closed parameter model IssueFieldOptionConfiguration {
       [[ Defines the projects that the option is available in. If the scope is not defined, then the option is available in all projects. ]]
       scope : AnonymousTypeIssueFieldOptionConfigurationScope
       [[ DEPRECATED ]]
@@ -435,7 +435,7 @@ namespace vyne.openApi {
    }
    
    [[ Defines the projects that the option is available in. If the scope is not defined, then the option is available in all projects. ]]
-   closed type AnonymousTypeIssueFieldOptionConfigurationScope inherits IssueFieldOptionScopeBean
+   closed parameter type AnonymousTypeIssueFieldOptionConfigurationScope inherits IssueFieldOptionScopeBean
    
    closed model IssueFieldOptionScopeBean {
       [[ DEPRECATED ]]
@@ -582,7 +582,7 @@ namespace vyne.openApi {
    }
    
    [[ The ID or key of a linked issue. ]]
-   closed model LinkedIssue {
+   closed parameter model LinkedIssue {
       [[ The ID of an issue. Required if `key` isn't provided. ]]
       id : String
       [[ The key of an issue. Required if `id` isn't provided. ]]
@@ -594,7 +594,7 @@ namespace vyne.openApi {
    }
    
    [[ The fields associated with the issue. ]]
-   closed type AnonymousTypeLinkedIssueFields inherits Fields
+   closed parameter type AnonymousTypeLinkedIssueFields inherits Fields
    
    [[ Key fields from the linked issue. ]]
    closed model Fields {
@@ -733,7 +733,7 @@ namespace vyne.openApi {
    }
    
    [[ An entity property, for more information see [Entity properties](https://developer.atlassian.com/cloud/jira/platform/jira-entity-properties/). ]]
-   closed model EntityProperty {
+   closed parameter model EntityProperty {
       [[ The key of the property. Required on create and update. ]]
       key : String
       [[ The value of the property. Required on create and update. ]]
@@ -848,7 +848,7 @@ namespace vyne.openApi {
    }
    
    [[ A workflow transition rule. ]]
-   closed model ConnectWorkflowTransitionRule {
+   closed parameter model ConnectWorkflowTransitionRule {
       [[ The ID of the transition rule. ]]
       id : String
       [[ The key of the rule, as defined in the Connect app descriptor. ]]
@@ -858,12 +858,12 @@ namespace vyne.openApi {
    }
    
    [[ A rule configuration. ]]
-   closed model RuleConfiguration {
+   closed parameter model RuleConfiguration {
       [[ Configuration of the rule, as it is stored by the Connect app on the rule configuration page. ]]
       value : String
    }
    
-   closed type AnonymousTypeConnectWorkflowTransitionRuleTransition inherits WorkflowTransition
+   closed parameter type AnonymousTypeConnectWorkflowTransitionRuleTransition inherits WorkflowTransition
    
    [[ A workflow transition. ]]
    closed model WorkflowTransition {
@@ -1027,13 +1027,13 @@ namespace vyne.openApi {
    }
    
    [[ The avatars of the user. ]]
-   closed type AnonymousTypeUserAvatarUrls inherits AvatarUrlsBean
+   closed parameter type AnonymousTypeUserAvatarUrls inherits AvatarUrlsBean
    
    [[ The groups that the user belongs to. ]]
-   closed type AnonymousTypeUserGroups inherits SimpleListWrapperGroupName
+   closed parameter type AnonymousTypeUserGroups inherits SimpleListWrapperGroupName
    
    [[ The application roles the user is assigned to. ]]
-   closed type AnonymousTypeUserApplicationRoles inherits SimpleListWrapperApplicationRole
+   closed parameter type AnonymousTypeUserApplicationRoles inherits SimpleListWrapperApplicationRole
    
    closed model SimpleListWrapperApplicationRole {
       size : Int
@@ -1115,7 +1115,7 @@ namespace vyne.openApi {
    }
    
    [[ The user details for the component's lead user. ]]
-   closed type AnonymousTypeComponentLead inherits User
+   closed parameter type AnonymousTypeComponentLead inherits User
    
    enum ComponentAssigneeType {
       PROJECT_DEFAULT,
@@ -1125,7 +1125,7 @@ namespace vyne.openApi {
    }
    
    [[ The details of the user associated with `assigneeType`, if any. See `realAssignee` for details of the user assigned to issues created with this component. ]]
-   closed type AnonymousTypeComponentAssignee inherits User
+   closed parameter type AnonymousTypeComponentAssignee inherits User
    
    enum ComponentRealAssigneeType {
       PROJECT_DEFAULT,
@@ -1135,7 +1135,7 @@ namespace vyne.openApi {
    }
    
    [[ The user assigned to issues created with this component, when `assigneeType` does not identify a valid assignee. ]]
-   closed type AnonymousTypeComponentRealAssignee inherits User
+   closed parameter type AnonymousTypeComponentRealAssignee inherits User
    
    enum ProjectAssigneeType {
       PROJECT_LEAD,
@@ -1184,7 +1184,7 @@ namespace vyne.openApi {
    }
    
    [[ Details about the operations available in this version. ]]
-   closed model SimpleLink {
+   closed parameter model SimpleLink {
       id : String
       styleClass : String
       iconClass : String
@@ -1195,7 +1195,7 @@ namespace vyne.openApi {
    }
    
    [[ If the expand option `issuesstatus` is used, returns the count of issues in this version for each of the status categories *to do*, *in progress*, *done*, and *unmapped*. The *unmapped* property contains a count of issues with a status other than *to do*, *in progress*, and *done*. ]]
-   closed type AnonymousTypeVersionIssuesStatusForFixVersion inherits VersionIssuesStatus
+   closed parameter type AnonymousTypeVersionIssuesStatusForFixVersion inherits VersionIssuesStatus
    
    [[ Counts of the number of issues in various statuses. ]]
    closed model VersionIssuesStatus {
@@ -1338,13 +1338,13 @@ namespace vyne.openApi {
    }
    
    [[ The ID of the user who created the comment. ]]
-   closed type AnonymousTypeCommentAuthor inherits UserDetails
+   closed parameter type AnonymousTypeCommentAuthor inherits UserDetails
    
    [[ The ID of the user who updated the comment last. ]]
-   closed type AnonymousTypeCommentUpdateAuthor inherits UserDetails
+   closed parameter type AnonymousTypeCommentUpdateAuthor inherits UserDetails
    
    [[ The group or role to which this comment is visible. Optional on create and update. ]]
-   closed type AnonymousTypeCommentVisibility inherits Visibility
+   closed parameter type AnonymousTypeCommentVisibility inherits Visibility
    
    [[ The group or role to which this item is visible. ]]
    closed model Visibility {
@@ -1477,7 +1477,7 @@ namespace vyne.openApi {
    }
    
    [[ A list of webhooks. ]]
-   closed model WebhookDetails {
+   closed parameter model WebhookDetails {
       [[ The JQL filter that specifies which issues the webhook is sent for. Only a subset of JQL can be used. The supported elements are:
       *  Fields: `issueKey`, `project`, `issuetype`, `status`, `assignee`, `reporter`, `issue.property`, and `cf[id]` (for custom fields—only the epic label custom field is supported).
       *  Operators: `=`, `!=`, `IN`, and `NOT IN`. ]]
@@ -1516,7 +1516,7 @@ namespace vyne.openApi {
    }
    
    [[ The scope of the permission scheme. ]]
-   closed type AnonymousTypePermissionSchemeScope inherits Scope
+   closed parameter type AnonymousTypePermissionSchemeScope inherits Scope
    
    [[ Details about a permission granted to a user or group. ]]
    closed parameter model PermissionGrant {
@@ -1531,7 +1531,7 @@ namespace vyne.openApi {
    }
    
    [[ The user or group being granted the permission. It consists of a `type` and a type-dependent `parameter`. See [Holder object](#holder-object) in *Get all permission schemes* for more information. ]]
-   closed type AnonymousTypePermissionGrantHolder inherits PermissionHolder
+   closed parameter type AnonymousTypePermissionGrantHolder inherits PermissionHolder
    
    [[ Details of a user, group, field, or project role that holds a permission. See [Holder object](#holder-object) in *Get all permission schemes* for more information. ]]
    closed model PermissionHolder {
@@ -1695,7 +1695,7 @@ namespace vyne.openApi {
    }
    
    [[ Details about the replacement for a deleted version. ]]
-   closed model CustomFieldReplacement {
+   closed parameter model CustomFieldReplacement {
       [[ The ID of the custom field in which to replace the version number. ]]
       customFieldId : Int
       [[ The version number to use as a replacement for the deleted version. ]]
@@ -1717,7 +1717,7 @@ namespace vyne.openApi {
    }
    
    [[ The recipients of the email notification for the issue. ]]
-   closed type AnonymousTypeNotificationTo inherits NotificationRecipients
+   closed parameter type AnonymousTypeNotificationTo inherits NotificationRecipients
    
    [[ Details of the users and groups to receive the notification. ]]
    closed model NotificationRecipients {
@@ -1736,7 +1736,7 @@ namespace vyne.openApi {
    }
    
    [[ Restricts the notifications to users with the specified permissions. ]]
-   closed type AnonymousTypeNotificationRestrict inherits NotificationRecipientsRestrictions
+   closed parameter type AnonymousTypeNotificationRestrict inherits NotificationRecipientsRestrictions
    
    [[ A change item. ]]
    closed model ChangeDetails {
@@ -1820,13 +1820,13 @@ namespace vyne.openApi {
    }
    
    [[ Details of the user who created the worklog. ]]
-   closed type AnonymousTypeWorklogAuthor inherits UserDetails
+   closed parameter type AnonymousTypeWorklogAuthor inherits UserDetails
    
    [[ Details of the user who last updated the worklog. ]]
-   closed type AnonymousTypeWorklogUpdateAuthor inherits UserDetails
+   closed parameter type AnonymousTypeWorklogUpdateAuthor inherits UserDetails
    
    [[ Details about any restrictions in the visibility of the worklog. Optional when creating or updating a worklog. ]]
-   closed type AnonymousTypeWorklogVisibility inherits Visibility
+   closed parameter type AnonymousTypeWorklogVisibility inherits Visibility
    
    type JqlQueryUnitaryOperand
    
@@ -1867,7 +1867,7 @@ namespace vyne.openApi {
    }
    
    [[ The bulk operation filter. ]]
-   closed type AnonymousTypeBulkIssuePropertyUpdateRequestFilter inherits IssueFilterForBulkPropertySet
+   closed parameter type AnonymousTypeBulkIssuePropertyUpdateRequestFilter inherits IssueFilterForBulkPropertySet
    
    [[ Bulk operation filter details. ]]
    closed model IssueFilterForBulkPropertySet {
@@ -2244,10 +2244,10 @@ namespace vyne.openApi {
    }
    
    [[ Details of a transition. Required when performing a transition, optional when creating or editing an issue. ]]
-   closed type AnonymousTypeIssueUpdateDetailsTransition inherits IssueTransition
+   closed parameter type AnonymousTypeIssueUpdateDetailsTransition inherits IssueTransition
    
    [[ Additional issue history details. ]]
-   closed type AnonymousTypeIssueUpdateDetailsHistoryMetadata inherits HistoryMetadata
+   closed parameter type AnonymousTypeIssueUpdateDetailsHistoryMetadata inherits HistoryMetadata
    
    [[ Details of an item associated with the changed record. ]]
    closed model AssociatedItemBean {
@@ -2329,7 +2329,7 @@ namespace vyne.openApi {
    }
    
    [[ Details of a share permission for the filter. ]]
-   closed model SharePermission {
+   closed parameter model SharePermission {
       [[ The unique identifier of the share permission. ]]
       id : Int?
       [[ The type of share permission:
@@ -2362,14 +2362,14 @@ namespace vyne.openApi {
    
    [[ The project that the filter is shared with. This is similar to the project object returned by [Get project](#api-rest-api-3-project-projectIdOrKey-get) but it contains a subset of the properties, which are: `self`, `id`, `key`, `assigneeType`, `name`, `roles`, `avatarUrls`, `projectType`, `simplified`.
    For a request, specify the `id` for the project. ]]
-   closed type AnonymousTypeSharePermissionProject inherits Project
+   closed parameter type AnonymousTypeSharePermissionProject inherits Project
    
    [[ The project role that the filter is shared with.
    For a request, specify the `id` for the role. You must also specify the `project` object and `id` for the project that the role is in. ]]
-   closed type AnonymousTypeSharePermissionRole inherits ProjectRole
+   closed parameter type AnonymousTypeSharePermissionRole inherits ProjectRole
    
    [[ The group that the filter is shared with. For a request, specify the `name` property for the group. ]]
-   closed type AnonymousTypeSharePermissionGroup inherits GroupName
+   closed parameter type AnonymousTypeSharePermissionGroup inherits GroupName
    
    [[ Details about an attachment. ]]
    closed model Attachment {
@@ -2575,7 +2575,7 @@ namespace vyne.openApi {
    }
    
    [[ The user that last modified the draft workflow scheme. A modification is a change to the issue type-project mappings only. This property does not apply to non-draft workflows. ]]
-   closed type AnonymousTypeWorkflowSchemeLastModifiedUser inherits User
+   closed parameter type AnonymousTypeWorkflowSchemeLastModifiedUser inherits User
    
    [[ A screen tab. ]]
    closed parameter model ScreenableTab {
@@ -2594,7 +2594,7 @@ namespace vyne.openApi {
    }
    
    [[ Details of project permissions and associated issues and projects to look up. ]]
-   closed model BulkProjectPermissions {
+   closed parameter model BulkProjectPermissions {
       [[ List of issue IDs. ]]
       issues : Int[]?
       [[ List of project IDs. ]]
@@ -2639,7 +2639,7 @@ namespace vyne.openApi {
    closed type AnonymousTypeDeprecatedWorkflowScope inherits Scope
    
    [[ Value of a custom field option and the values of its cascading options. ]]
-   closed model CustomFieldOptionValue {
+   closed parameter model CustomFieldOptionValue {
       [[ The value of the custom field option. ]]
       value : String
       [[ The cascading options. ]]
@@ -2909,7 +2909,7 @@ namespace vyne.openApi {
    }
    
    [[ Details of the remote application the linked item is in. For example, trello. ]]
-   closed type AnonymousTypeRemoteIssueLinkRequestApplication inherits Application
+   closed parameter type AnonymousTypeRemoteIssueLinkRequestApplication inherits Application
    
    [[ The application the linked item is in. ]]
    closed model Application {
@@ -2920,7 +2920,7 @@ namespace vyne.openApi {
    }
    
    [[ Details of the item linked to. ]]
-   closed type AnonymousTypeRemoteIssueLinkRequestObject inherits RemoteObject
+   closed parameter type AnonymousTypeRemoteIssueLinkRequestObject inherits RemoteObject
    
    [[ Paginated list of worklog details ]]
    closed model PageOfWorklogs {
@@ -3343,13 +3343,13 @@ namespace vyne.openApi {
    }
    
    [[ The user who owns the filter. This is defaulted to the creator of the filter, however Jira administrators can change the owner of a shared filter in the admin settings. ]]
-   closed type AnonymousTypeFilterOwner inherits User
+   closed parameter type AnonymousTypeFilterOwner inherits User
    
    [[ A paginated list of the users that the filter is shared with. This includes users that are members of the groups or can browse the projects that the filter is shared with. ]]
-   closed type AnonymousTypeFilterSharedUsers inherits UserList
+   closed parameter type AnonymousTypeFilterSharedUsers inherits UserList
    
    [[ A paginated list of the users that are subscribed to the filter. ]]
-   closed type AnonymousTypeFilterSubscriptions inherits FilterSubscriptionsList
+   closed parameter type AnonymousTypeFilterSubscriptions inherits FilterSubscriptionsList
    
    [[ A paginated list of subscriptions to a filter. ]]
    closed model FilterSubscriptionsList {
@@ -3437,7 +3437,7 @@ namespace vyne.openApi {
    }
    
    [[ A workflow with transition rules. ]]
-   closed model WorkflowTransitionRules {
+   closed parameter model WorkflowTransitionRules {
       workflowId : WorkflowId
       [[ The list of post functions within the workflow. ]]
       postFunctions : ConnectWorkflowTransitionRule[]
@@ -4058,7 +4058,7 @@ namespace vyne.openApi {
    }
    
    [[ The context in which the Jira expression is evaluated. ]]
-   closed type AnonymousTypeJiraExpressionEvalRequestBeanContext inherits JiraExpressionEvalContextBean
+   closed parameter type AnonymousTypeJiraExpressionEvalRequestBeanContext inherits JiraExpressionEvalContextBean
    
    closed parameter model SharePermissionInputBean {
       [[ The type of the share permission.Specify the type as follows:
