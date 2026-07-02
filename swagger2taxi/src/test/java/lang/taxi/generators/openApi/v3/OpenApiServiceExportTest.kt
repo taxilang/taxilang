@@ -282,6 +282,128 @@ class OpenApiServiceExportTest {
    }
 
    @Test
+   fun `a model referenced as a field of a parameter type is also a parameter type`() {
+      @Language("yaml")
+      val openApiSpec = """
+         openapi: "3.0.0"
+         info:
+           version: 1.0.0
+           title: Swagger Petstore
+         components:
+           schemas:
+             Image:
+               type: object
+               properties:
+                 url:
+                   type: string
+             NewPet:
+               type: object
+               properties:
+                 name:
+                   type: string
+                 image:
+                   ${'$'}ref: "#/components/schemas/Image"
+         paths:
+           /pets:
+             post:
+               requestBody:
+                 description: Pet to add to the store
+                 required: true
+                 content:
+                   application/json:
+                     schema:
+                       ${'$'}ref: "#/components/schemas/NewPet"
+               responses:
+                 '200':
+                   description: pet response
+      """.trimIndent()
+
+      val expectedTaxi = """
+         namespace vyne.openApi {
+            closed parameter model Image {
+              url: String
+            }
+            closed parameter model NewPet {
+              name: String
+              image: Image
+            }
+            service PetsService {
+               @taxi.http.HttpOperation(method = "POST" , url = "/pets")
+               write operation PostPets(
+                 @taxi.http.RequestBody newPet : NewPet
+               )
+            }
+         }
+      """.trimIndent()
+
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+
+      expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
+   }
+
+   @Test
+   fun `a model used first as a response and then as a parameter has the parameter modifier added`() {
+      @Language("yaml")
+      val openApiSpec = """
+         openapi: "3.0.0"
+         info:
+           version: 1.0.0
+           title: Swagger Petstore
+         components:
+           schemas:
+             Pet:
+               type: object
+               properties:
+                 name:
+                   type: string
+         paths:
+           /pets:
+             get:
+               operationId: getPet
+               responses:
+                 '200':
+                   description: pet response
+                   content:
+                     application/json:
+                       schema:
+                         ${'$'}ref: "#/components/schemas/Pet"
+             post:
+               operationId: addPet
+               requestBody:
+                 description: Pet to add to the store
+                 required: true
+                 content:
+                   application/json:
+                     schema:
+                       ${'$'}ref: "#/components/schemas/Pet"
+               responses:
+                 '200':
+                   description: pet response
+      """.trimIndent()
+
+      val expectedTaxi = """
+         namespace vyne.openApi {
+            closed parameter model Pet {
+              name: String
+            }
+            service PetsService {
+               @taxi.http.HttpOperation(method = "GET" , url = "/pets")
+               operation getPet(): Pet
+
+               @taxi.http.HttpOperation(method = "POST" , url = "/pets")
+               write operation addPet(
+                 @taxi.http.RequestBody pet : Pet
+               )
+            }
+         }
+      """.trimIndent()
+
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+
+      expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
+   }
+
+   @Test
    fun `request body is captured as a param when a declared schema`() {
       @Language("yaml")
       val openApiSpec = """
