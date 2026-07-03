@@ -45,6 +45,130 @@ class OpenApiGeneratorTest : DescribeSpec({
 //         openApi.single().shouldGenerateSameAs("yaml/expected-person-query.yaml")
       }
 
+
+      it("should generate for a model with any type") {
+         val taxi = listOf(
+            HttpService.asTaxi(),
+            """
+            @HttpService(baseUrl = "https://foo.com")
+            service PersonService {
+               [[ Finds all the people. ]]
+               @HttpOperation(method = "GET", url = "/people")
+               operation findAllPeople():Person[]
+            }
+            model Person {
+               name : FirstName inherits String
+               address : Any
+            }"""
+         )
+         .compiled()
+         val openApi = OpenApiGenerator().generateOpenApiSpecAsYaml(taxi)
+         openApi.single().shouldGenerateSameAsSpec(
+            $$"""
+            openapi: 3.0.1
+            info:
+              title: PersonService
+              version: 1.0.0
+            servers:
+            - url: https://foo.com
+            paths:
+              /people:
+                get:
+                  summary: Finds all the people.
+                  parameters: []
+                  responses:
+                    "200":
+                      description: Finds all the people.
+                      content:
+                        application/json:
+                          schema:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Person"
+            components:
+              schemas:
+                Person:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      x-taxi-type:
+                        name: FirstName
+                        create: false
+                    address:
+                      type: object
+                      x-taxi-type:
+                        name: lang.taxi.Any
+                        create: false
+
+         """.trimIndent())
+      }
+      it("should generate for a model with enum type") {
+         val taxi = listOf(
+            HttpService.asTaxi(),
+            """
+            @HttpService(baseUrl = "https://foo.com")
+            service PersonService {
+               [[ Finds all the people. ]]
+               @HttpOperation(method = "GET", url = "/people")
+               operation findAllPeople():Person[]
+            }
+            enum Gender {
+               Male,
+               Female
+            }
+            model Person {
+              gender : Gender
+               id: PersonId inherits Int
+            }
+            """
+         )
+            .compiled()
+         val openApi = OpenApiGenerator().generateOpenApiSpecAsYaml(taxi)
+         openApi.single().shouldGenerateSameAsSpec(
+            $$"""
+            openapi: 3.0.1
+            info:
+              title: PersonService
+              version: 1.0.0
+            servers:
+            - url: https://foo.com
+            paths:
+              /people:
+                get:
+                  summary: Finds all the people.
+                  parameters: []
+                  responses:
+                    "200":
+                      description: Finds all the people.
+                      content:
+                        application/json:
+                          schema:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/Person"
+            components:
+              schemas:
+                Person:
+                  type: object
+                  properties:
+                    gender:
+                      type: string
+                      enum:
+                      - Male
+                      - Female
+                      x-taxi-type:
+                        name: Gender
+                        create: false
+                    id:
+                      type: integer
+                      format: int32
+                      x-taxi-type:
+                        name: PersonId
+                        create: false
+
+         """.trimIndent())
+      }
       // Kitchen sink
       it("should generate an actual spec") {
          val taxi = listOf(
@@ -84,6 +208,13 @@ class OpenApiGeneratorTest : DescribeSpec({
    }
 })
 
+private fun WritableSource.shouldGenerateSameAsSpec(expectedOpenApi: String) {
+   val expectedOas = Yaml31.mapper().readValue(expectedOpenApi, OpenAPI::class.java)
+
+   val actualOas = Yaml31.mapper().readValue(this.content, OpenAPI::class.java)
+
+   actualOas.shouldBe(expectedOas)
+}
 private fun WritableSource.shouldGenerateSameAs(path: String) {
 
    val expected = Resources.getResource(path).readText()

@@ -172,7 +172,8 @@ class OpenApiGenerator {
       val httpOperation = HttpOperation.fromAnnotation(operation.annotation(HttpOperation.NAME)!!)
       val oasOperation = operationBuilder(operation.typeDoc, responseSchema)
          .requestBody(buildRequestBody(operation.parameters, components))
-         .parameters(operation.parameters
+         .parameters(
+            operation.parameters
             .filter { it.annotation(HttpPathVariable.NAME) != null }
             .map { parameter ->
                Parameter()
@@ -257,12 +258,21 @@ class OpenApiGenerator {
                .left()
          }
 
+         is PrimitiveType -> {
+            mapAsSemanticScalar(type, type.toQualifiedName()).left()
+         }
+
          is ObjectType -> {
             if (type.fields.isEmpty() && type.inheritsFromPrimitive) {
                mapAsSemanticScalar(type, components).left()
             } else {
                objectTypeToSchema(type, components).right()
             }
+         }
+
+         is EnumType -> {
+            enumToSchema(type)
+               .left()
          }
 
          is VoidType -> {
@@ -272,6 +282,13 @@ class OpenApiGenerator {
 
          else -> error("Unhandled branch in mapping type to schema")
       }
+   }
+
+   private fun enumToSchema(type: EnumType): Schema<*> {
+      val schema = StringSchema()
+      val enumValues = type.values.map { it.value.toString() }
+      schema.enum = enumValues
+      return addTaxiExtension(schema, type.toQualifiedName())
    }
 
    private fun objectTypeToSchema(type: ObjectType, components: Components): SchemaRef {
@@ -286,8 +303,8 @@ class OpenApiGenerator {
       return "#/components/schemas/${type.qualifiedName}"
    }
 
-   private fun mapAsSemanticScalar(type: ObjectType, components: Components): Schema<*> {
-      val schema = when (val baseType = type.basePrimitive!!) {
+   private fun mapAsSemanticScalar(primitiveType: PrimitiveType, name: QualifiedName): Schema<*> {
+      val schema = when (primitiveType) {
          PrimitiveType.BOOLEAN -> BooleanSchema()
          PrimitiveType.STRING -> StringSchema()
          PrimitiveType.INTEGER -> IntegerSchema()
@@ -297,15 +314,27 @@ class OpenApiGenerator {
          PrimitiveType.DATE_TIME -> DateTimeSchema().format(PrimitiveType.LOCAL_DATE.format!!.single())
          PrimitiveType.INSTANT -> DateTimeSchema().format(PrimitiveType.INSTANT.format!!.single())
          PrimitiveType.DOUBLE -> NumberSchema()
-         else -> error("Unhandled primitive type ${baseType.name}")
+         PrimitiveType.ANY -> ObjectSchema()
+         else -> error("Unhandled primitive type ${primitiveType.name}")
       }
+      return addTaxiExtension(schema, name)
+   }
+
+   private fun <T : Any> addTaxiExtension(schema: Schema<T>, type: Type): Schema<*> =
+      addTaxiExtension(schema, type.toQualifiedName())
+
+   private fun <T : Any> addTaxiExtension(schema: Schema<T>, name: QualifiedName): Schema<*> {
       schema.addExtension(
          TaxiExtension.extensionKey, TaxiExtension(
-            type.qualifiedName,
+            name.parameterizedName,
             create = false
          )
       )
       return schema
+   }
+
+   private fun mapAsSemanticScalar(type: ObjectType, components: Components): Schema<*> {
+      return mapAsSemanticScalar(type.basePrimitive!!, type.qualifiedName.toQualifiedName())
    }
 
 }
