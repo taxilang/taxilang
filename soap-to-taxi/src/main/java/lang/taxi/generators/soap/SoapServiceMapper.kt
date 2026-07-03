@@ -95,24 +95,54 @@ class SoapServiceMapper(
    }
 
    private fun markInputsAsParameterTypes(inputs: List<Type>) {
-      inputs.forEach { inputType ->
-         val existingDefinition = (inputType as ObjectType).definition!!
-         if (!existingDefinition.modifiers.contains(Modifier.PARAMETER_TYPE)) {
-            val modifiedType = (inputType as ObjectType).copy(
-               definition = inputType.definition!!.copy(
-                  modifiers = listOf(Modifier.PARAMETER_TYPE)
-               )
-            )
-            storeAsModified(modifiedType)
-         }
-      }
+      inputs.forEach { markAsParameterType(it) }
    }
 
-   private fun storeAsModified(modifiedType: ObjectType) {
-      if (this._modifiedTypes.containsKey(modifiedType.toQualifiedName())) {
-         error("Type ${modifiedType.qualifiedName} has already been mutated")
-      }
-      this._modifiedTypes[modifiedType.toQualifiedName()] = modifiedType
+   /**
+    * Marks the provided type - and any models reachable from it - as parameter types.
+    *
+    * SOAP request wrapper types (and any complex types they contain) are used to construct
+    * requests, so must carry the [Modifier.PARAMETER_TYPE] modifier. We preserve any existing
+    * modifiers (notably [Modifier.CLOSED], applied during XSD generation) so that a model used
+    * both as a response and as a parameter is declared as `closed parameter`.
+    *
+    * Like the OpenAPI generator's addModifiersRecursively, the modifier is pushed down through a
+    * model's fields. Unlike OpenAPI - which only follows fields - we also follow the inheritance
+    * chain. This is required because the XSD generator wraps every field's type in a semantic
+    * subtype (eg., `country : Country inherits tCountryInfo`), so the underlying model is only
+    * reachable via inheritance. Without following it, nested request models would remain closed
+    * (ie., non-constructible), and the request could not be built.
+    *
+    * Only object models are marked. Scalar semantic subtypes (eg., `type IsoCountryCode inherits
+    * String`) are deliberately skipped, matching the OpenAPI generator which never declares
+    * primitive-derived types as parameter types.
+    */
+   private fun markAsParameterType(type: Type) {
+      val objectType = ArrayType.memberTypeIfArray(type) as? ObjectType ?: return
+      val definition = objectType.definition ?: return
+      if (!objectType.isModelLike()) return
+      // Guard against re-processing, and against cycles in recursive models:
+      // if the type is already a parameter type, everything reachable from it is too.
+      if (objectType.modifiers.contains(Modifier.PARAMETER_TYPE)) return
+      objectType.definition = definition.copy(
+         modifiers = (listOf(Modifier.PARAMETER_TYPE) + definition.modifiers).distinct()
+      )
+      _modifiedTypes[objectType.toQualifiedName()] = objectType
+      objectType.definition!!.fields.forEach { field -> markAsParameterType(field.type) }
+      objectType.definition!!.inheritsFrom.forEach { baseType -> markAsParameterType(baseType) }
+   }
+
+   /**
+    * A type is model-like if it's an object type with fields, one generated as a closed model
+    * (eg., an empty request wrapper), or a subtype that (transitively) inherits such a model.
+    * Scalar semantic subtypes - which have no fields, carry no closed modifier, and inherit only
+    * from primitives - are excluded.
+    */
+   private fun ObjectType.isModelLike(): Boolean {
+      val def = definition ?: return false
+      if (def.fields.isNotEmpty()) return true
+      if (modifiers.contains(Modifier.CLOSED)) return true
+      return def.inheritsFrom.any { it is ObjectType && it.isModelLike() }
    }
 
    /**
