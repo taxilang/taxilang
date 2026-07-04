@@ -127,6 +127,23 @@ class SoapToTaxiGeneratorTest {
       scalarSubtype.modifiers.shouldNotContain(Modifier.PARAMETER_TYPE)
    }
 
+   @Test
+   fun `every complex-type model is closed, at any nesting depth`() {
+      // The closed modifier is applied uniformly to every complex type at XSD generation time
+      // (unlike the parameter modifier, which is applied contextually to request types). This
+      // guards against a regression where closed becomes top-level only.
+      val wsdl = deployToTempDir(Resources.getResource("NestedRequestServiceSpec.wsdl"))
+      val taxi = TaxiGenerator().generateTaxiDocument(wsdl)
+
+      val nonClosedModels = taxi.types
+         .filterIsInstance<lang.taxi.types.ObjectType>()
+         .filter { it.definition != null && it.fields.isNotEmpty() }
+         .filterNot { it.modifiers.contains(Modifier.CLOSED) }
+         .map { it.qualifiedName }
+
+      nonClosedModels.shouldBe(emptyList())
+   }
+
    private fun deployToTempDir(resource: URL): URL {
       val file = folder!!.resolve("spec.wsdl")
       file.createFile()
