@@ -183,14 +183,92 @@ class CollectionOptionsSpec : DescribeSpec({
       }
 
       it("compiles options on the projection result collection") {
-         val query = """
+         val query = compileQuery(
+            """
             find { Person[](limit: 100) } as {
                name : PersonName
             }[](limit: 10)
          """.trimIndent()
+         )
          // The source discovery limits to 100...
-         compileQuery(query).typesToFind.single().collectionOptions.limit
+         query.typesToFind.single().collectionOptions.limit
             .shouldBeInstanceOf<LiteralExpression>().value.toString().shouldBe("100")
+         // ...and the projection result collection limits to 10.
+         query.projectingExpression.shouldNotBeNull()
+            .projection.collectionOptions.limit
+            .shouldBeInstanceOf<LiteralExpression>().value.toString().shouldBe("10")
+      }
+   }
+
+   describe("collection options - top-level projection") {
+      it("compiles projection-only options with an orderBy") {
+         val query = compileQuery(
+            "find { Person[] } as { name : PersonName }[](limit: 10, orderBy: PersonName desc)"
+         )
+         val projectionOptions = query.projectingExpression.shouldNotBeNull().projection.collectionOptions
+         projectionOptions.limit.shouldNotBeNull()
+         projectionOptions.orderBy.shouldHaveSize(1)
+         val term = projectionOptions.orderBy.single()
+         term.direction.shouldBe(SortDirection.DESCENDING)
+         term.expression.returnType.toQualifiedName().shortDisplayName.shouldBe("PersonName")
+         // The discovery side carries no options.
+         query.typesToFind.single().collectionOptions.isEmpty.shouldBe(true)
+      }
+
+      it("compiles a multi-term orderBy in projection position") {
+         val query = compileQuery(
+            "find { Person[] } as { name : PersonName }[](orderBy: [PersonName asc, DateOfBirth desc])"
+         )
+         val projectionOptions = query.projectingExpression.shouldNotBeNull().projection.collectionOptions
+         projectionOptions.orderBy.shouldHaveSize(2)
+         projectionOptions.orderBy[0].direction.shouldBe(SortDirection.ASCENDING)
+         projectionOptions.orderBy[0].expression.returnType.toQualifiedName().shortDisplayName.shouldBe("PersonName")
+         projectionOptions.orderBy[1].direction.shouldBe(SortDirection.DESCENDING)
+         projectionOptions.orderBy[1].expression.returnType.toQualifiedName().shortDisplayName.shouldBe("DateOfBirth")
+      }
+
+      it("leaves projection options empty when none are declared") {
+         val query = compileQuery("find { Person[] } as { name : PersonName }[]")
+         query.projectingExpression.shouldNotBeNull().projection.collectionOptions.isEmpty.shouldBe(true)
+      }
+
+      it("compiles a parameterised limit in projection position") {
+         val query = """
+            query FindPeople(maxRows: Int) {
+               find { Person[] } as { name: PersonName }[](limit: maxRows)
+            }
+         """.trimIndent()
+         val limit = compileQuery(query).projectingExpression.shouldNotBeNull()
+            .projection.collectionOptions.limit
+         limit.shouldNotBeNull()
+         limit.returnType.isAssignableTo(PrimitiveType.INTEGER).shouldBe(true)
+      }
+
+      it("rejects options on a non-collection projection") {
+         errorsFor("find { Person[] } as { name : PersonName }(limit: 10)")
+            .shouldContainMessageStartingWith("Collection options (limit) can only be applied to collection types")
+      }
+
+      it("rejects a duplicated option in projection position") {
+         errorsFor("find { Person[] } as { name : PersonName }[](limit: 10, limit: 20)")
+            .shouldContainMessage("Collection option 'limit' is specified more than once.")
+      }
+
+      it("rejects an unknown option in projection position") {
+         errorsFor("find { Person[] } as { name : PersonName }[](take: 10)")
+            .shouldContainMessageStartingWith("Unknown collection option 'take'")
+      }
+
+      it("rejects a projection option with the wrong value type") {
+         errorsFor("find { Person[] } as { name : PersonName }[](limit: 'ten')")
+            .shouldContainMessage("Collection option 'limit' expects Int, but found String.")
+      }
+
+      it("warns when offset is used without orderBy in projection position") {
+         val (messages, _) = compileWithMessages(
+            "find { Person[] } as { name : PersonName }[](offset: 20, limit: 10)"
+         )
+         messages.shouldContainMessage("'offset' used without 'orderBy'; result windows may not be stable.")
       }
    }
 

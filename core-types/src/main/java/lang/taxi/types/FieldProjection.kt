@@ -41,7 +41,8 @@ data class FieldProjection(
    val sourceType: Type,
    val sourceTypeConstraints: List<Constraint> = emptyList(),
    val projectedType: Type,
-   val projectionFunctionScope: List<ProjectionFunctionScope>
+   val projectionFunctionScope: List<ProjectionFunctionScope>,
+   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY
 ) {
 
    /**
@@ -81,13 +82,14 @@ data class FieldProjection(
       fun forNullable(
          sourceType: Type,
          sourceTypeConstraints: List<Constraint> = emptyList(),
-         projectedTypeAndScope: Pair<Type, List<ProjectionFunctionScope>>?
+         projectedTypeAndScope: Pair<Type, List<ProjectionFunctionScope>>?,
+         collectionOptions: CollectionOptions = CollectionOptions.EMPTY
       ): FieldProjection? {
          return if (projectedTypeAndScope == null) {
             null
          } else {
             val (projectedType, scope) = projectedTypeAndScope
-            FieldProjection(sourceType, sourceTypeConstraints, projectedType, scope)
+            FieldProjection(sourceType, sourceTypeConstraints, projectedType, scope, collectionOptions)
          }
       }
    }
