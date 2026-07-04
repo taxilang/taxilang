@@ -3,19 +3,12 @@
    <parent>
       <artifactId>typescript</artifactId>
       <groupId>org.taxilang</groupId>
-      <version>1.71.2-SNAPSHOT</version>
+      <version>1.72.0-SNAPSHOT</version>
    </parent>
    <modelVersion>4.0.0</modelVersion>
 
    <artifactId>taxi2typescript</artifactId>
    <name>${artifactId}</name>
-   <properties>
-      <!-- Override skipBundling inherited from the parent 'typescript' aggregator pom.
-           The parent sets skipBundling=true to keep the aggregator and the npm-wrapper
-           packages out of Maven Central, but this module IS a published library, so we
-           must re-enable bundling here. -->
-      <skipBundling>false</skipBundling>
-   </properties>
    <dependencies>
       <dependency>
          <groupId>org.taxilang</groupId>
