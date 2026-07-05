@@ -329,6 +329,38 @@ publish-snapshot-jars:
          - "taxi-cli/target/*.zip"
          - 'language-server/taxi-lang-server-standalone/target/taxi-lang-server-jar-with-dependencies.jar'
 
+# Optional, manually-triggered snapshot publish for feature branches.
+# Mirrors the maven deploy that `publish-snapshot-jars` runs automatically on
+# develop, so a branch build can push its snapshot jars to the maven repo for
+# downstream testing. Runs in the `deploy` stage (i.e. after the branch build)
+# and only becomes available to trigger once the build has passed.
+# The changelog/docs commit-back from the develop job is intentionally omitted,
+# as we don't want the build pushing commits onto feature branches.
+publish-snapshot-jars-branch:
+   stage: deploy
+   script:
+      - 'mvn $MAVEN_CLI_OPTS deploy -P snapshot-release,orbital-repo -Daws.region=eu-west-2'
+   services:
+      -  name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:20.10.23-dind
+         alias: docker
+         command: [ "--tls=false" ]
+   variables:
+      # Instruct Testcontainers to use the daemon of DinD.
+      DOCKER_HOST: "tcp://docker:2375"
+      # Instruct Docker not to start over TLS.
+      DOCKER_TLS_CERTDIR: ""
+      # Improve performance with overlayfs.
+      DOCKER_DRIVER: overlay2
+   except:
+      - tags
+      - master
+      - develop
+   when: manual
+   artifacts:
+      paths:
+         - "taxi-cli/target/*.zip"
+         - 'language-server/taxi-lang-server-standalone/target/taxi-lang-server-jar-with-dependencies.jar'
+
 build-plugin-beta:
    stage: build-tools
    script:
