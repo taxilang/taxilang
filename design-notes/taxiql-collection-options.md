@@ -638,6 +638,11 @@ take any 10 persons
 then order those 10
 9.3 Pushdown and residual execution
 
+Terminology note: the reference implementation (Orbital) adopted the names
+**pushedDown** and **remaining** in place of this document's "remote" and
+"residual" vocabulary. The concepts are identical - "pushedDown" is what the
+data source handles, "remaining" is what the engine applies after fetching.
+
 The planner should split collection requirements into:
 
 remote requirements;
