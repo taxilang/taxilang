@@ -1,11 +1,11 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-07-04
+releaseDate: 2026-07-06
 title: next release notes
 ---
 ## next
-2026-07-04
+2026-07-06
 
 ### Bug Fixes
 
@@ -14,6 +14,12 @@ title: next release notes
 * **openapi:** nested models in a parameter type are also parameter types ([c374d67](https://gitlab.com/taxi-lang/taxi-lang/commit/c374d674dcdd0f72f07b0e362a6a6777fdea3d2c))
 * **openapi:** propagate parameter modifier to nested referenced models ([36b1652](https://gitlab.com/taxi-lang/taxi-lang/commit/36b165246eb863ff65e69adca1928c8a2928036b))
 * **soap:** declare SOAP parameter types as closed parameter types ([6e78145](https://gitlab.com/taxi-lang/taxi-lang/commit/6e7814597d61987ada48b0712d1dbfb4b3e19ce5))
+
+
+### Features
+
+* **compiler:** capture collection options on top-level projections (ORB-1176) ([a2869bd](https://gitlab.com/taxi-lang/taxi-lang/commit/a2869bdff091695c28fdeee0e35504be14669aa7))
+* **compiler:** support collection result-shaping options (ORB-1176) ([61d72ed](https://gitlab.com/taxi-lang/taxi-lang/commit/61d72edd5942bbae7bcd218fd59792b1534ff68f))
 
 
 
