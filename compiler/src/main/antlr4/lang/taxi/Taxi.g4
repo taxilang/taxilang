@@ -74,13 +74,28 @@ typeDeclaration
     :  typeDoc? annotation* typeModifier* typeKind identifier
          typeArguments?
         (K_Inherits listOfInheritedTypes)?
+        qualifiedByDeclaration?
         (typeBody | expressionTypeDeclaration)?
     ;
+
+// Declares that values of this type are semantically incomplete without an
+// accompanying fact (a qualifier), eg:
+//    type ProductName inherits String qualified by Language
+// Qualifiers are typed, not named - the semantic type is the name.
+// See design-notes/taxi-qualified-values.md
+qualifiedByDeclaration: K_Qualified 'by' typeReference (',' typeReference)*;
 
 partialModelDeclaration: typeDoc? annotation* K_Partial typeModifier* K_Model identifier 'from' typeReference;
 
 listOfInheritedTypes
-    : typeReference (',' typeReference)*
+    : inheritedTypeReference (',' inheritedTypeReference)*
+    ;
+
+// A supertype reference may carry a constraint block, which is used to
+// discharge a qualifier obligation, eg:
+//    type EnglishProductName inherits ProductName(Language = 'en')
+inheritedTypeReference
+    : typeReference parameterConstraint?
     ;
 
 spreadOperatorDeclaration
@@ -362,7 +377,17 @@ jsonPathAccessorDeclaration : 'jsonPath' '(' StringLiteral ')';
 
 //accessorExpression : StringLiteral;
 
-typeArguments: '<' typeReference (',' typeReference)* '>';
+typeArguments: '<' typeArgument (',' typeArgument)* '>';
+
+// A type argument may declare a named binder, and/or carry a constraint block, eg:
+//    Map<lang: Language, ProductName(Language = lang)>
+// The binder ("lang") exposes the key's value to expressions in sibling
+// argument positions. When no binder is named and the value type carries an
+// undischarged qualifier, the implicit binder "key" is declared (provided
+// "key" is not already in scope). See design-notes/taxi-qualified-values.md §3.2
+// Binders and constraints are only meaningful in certain positions (eg Map
+// arguments) - validated in the compiler, not the grammar.
+typeArgument: (identifier ':')? typeReference parameterConstraint?;
 
 // A "lenient" enum will match on case insensitive values
 enumDeclaration
@@ -407,7 +432,7 @@ enumConstantExtension
 
 
 inlineInheritedType
-   : K_Inherits typeReference
+   : K_Inherits typeReference parameterConstraint?
    ;
 
 typeAliasExtensionDeclaration
@@ -486,7 +511,7 @@ operationSignature
 operationScope : K_Read | K_Write;
 
 operationReturnType
-    : ':' typeReference ('(' (operationReturnValueOriginExpression ',')? ((expressionGroup? (LOGICAL_AND SPREAD_OPERATOR)?) | SPREAD_OPERATOR?) ')')?
+    : ':' typeReference ('(' (operationReturnValueOriginExpression ',')? ((parameterConstraintEntryList? (LOGICAL_AND SPREAD_OPERATOR)?) | SPREAD_OPERATOR?) ')')?
     ;
 
 
@@ -500,8 +525,8 @@ operationParameterList
 
 operationParameter
 // Note that only one operationParameterConstraint can exist per parameter, but it can contain
-// multiple expressions
-     :   typeDoc? annotation* (parameterName)? ((nullableTypeReference ( '(' expressionGroup ')')?  varargMarker? parameterDefaultValue?) | lambdaSignature)
+// multiple expressions (and/or qualifier assignments)
+     :   typeDoc? annotation* (parameterName)? ((nullableTypeReference ( '(' parameterConstraintEntryList ')')?  varargMarker? parameterDefaultValue?) | lambdaSignature)
      ;
 
 parameterDefaultValue: '=' expressionGroup;
@@ -518,15 +543,42 @@ parameterName
 // It now also supports named collection options (limit, offset, orderBy, etc.),
 // which shape the collection rather than filter it:
 //    Person[](Country == 'GB', limit: 10, orderBy: DateOfBirth desc)
-// The predicate (if present) must appear before any named options.  The predicate
-// remains a direct child (expressionGroup()), so existing constraint compilation
-// is unaffected.  Named options are validated (name, value type, cardinality,
-// collection-only) in the compiler, so the option keywords stay soft (plain
-// identifiers) and don't become reserved words.
+// and qualifier assignments (note: '=', not '=='), which bind a fact rather
+// than test one:
+//    ProductName(Language = 'en')
+// Entries (predicate + assignments) may appear in any order, but named options
+// must come last.  Cardinality rules (at most one predicate, at most one
+// assignment per qualifier type) are validated in the compiler, not the
+// grammar, as are option names/types - keeping option keywords soft (plain
+// identifiers) rather than reserved words.
 parameterConstraint
     :   '(' ( collectionOptionList
-            | expressionGroup (',' collectionOptionList)? )? ')'
+            | parameterConstraintEntryList (',' collectionOptionList)? )? ')'
     ;
+
+// The entry list shape is deliberately asymmetric: a list starting with a
+// bare expression may only be followed by qualifier assignments.  This keeps
+// multi-argument function calls - foo(a, b, c) - unambiguous: they fail to
+// match parameterConstraint (b is neither an assignment nor an option) and
+// fall through to the function-call parse branch, exactly as before this
+// rule existed. Qualifier assignments contain a top-level '=', which is
+// illegal in function arguments, so any list containing one is safely a
+// constraint block. Predicate cardinality (at most one, combined with
+// && / ||) is enforced by this shape for expression-first lists, and in the
+// compiler for assignment-first lists.
+parameterConstraintEntryList
+    : expressionGroup (',' qualifierAssignment)*
+    | qualifierAssignment (',' parameterConstraintEntry)*
+    ;
+
+// Either a qualifier assignment (Language = 'en'), binding a fact,
+// or a predicate expression (Language == 'en'), testing one.
+parameterConstraintEntry
+    : qualifierAssignment
+    | expressionGroup
+    ;
+
+qualifierAssignment: typeReference '=' expressionGroup;
 
 collectionOptionList
     :   collectionOption (',' collectionOption)*
@@ -833,7 +885,7 @@ BooleanLiteral
 // MP: 25-Mar-25: Unfortunately, allowing 'K_Extension' in the identifier group breaks the grammar parsing of
 // type extensions, so people are just gonna have to use backticks for that one.
 identifier:
-   K_Table | K_Stream |  K_Find | K_Map |  K_Except |  K_Filter | K_Query |  K_Read | K_Write | K_Declare | K_Type | K_Model | K_Alias | K_Partial | IdentifierToken
+   K_Table | K_Stream |  K_Find | K_Map |  K_Except |  K_Filter | K_Query |  K_Read | K_Write | K_Declare | K_Type | K_Model | K_Alias | K_Partial | K_Qualified | IdentifierToken
    // | K_Call        // These are excluded as they break parsing elsewhere in the grammar
    // | K_Extension   // These are excluded as they break parsing elsewhere in the grammar
    // | K_As          // These are excluded as they break parsing elsewhere in the grammar
@@ -910,6 +962,8 @@ K_Closed: 'closed';
 K_Inherits: 'inherits';
 
 K_Partial: 'partial';
+
+K_Qualified: 'qualified';
 
 IdentifierToken
     :   Letter LetterOrDigit*

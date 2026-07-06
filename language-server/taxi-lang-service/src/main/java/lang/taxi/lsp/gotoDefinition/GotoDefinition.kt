@@ -35,7 +35,7 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
          is TaxiParser.TypeReferenceContext -> compiler.getDeclarationSource(context)
          is TaxiParser.ListOfInheritedTypesContext -> {
             // TODO  : For now, let's just use the first type. Not sure we support a list of types here.
-            val inheritedType = context.typeReference().first()
+            val inheritedType = context.inheritedTypeReference().first().typeReference()
             compiler.getDeclarationSource(inheritedType)
          }
 

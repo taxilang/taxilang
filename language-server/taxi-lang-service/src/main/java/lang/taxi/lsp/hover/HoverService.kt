@@ -26,9 +26,7 @@ class HoverService {
       val qualifiedName = when (context) {
          is TaxiParser.TypeReferenceContext -> compilationResult.compiler.lookupTypeByName(context)
          is TaxiParser.ListOfInheritedTypesContext -> compilationResult.compiler.lookupTypeByName(
-            context.typeReference(
-               0
-            )
+            context.inheritedTypeReference(0).typeReference()
          )
 
          is TaxiParser.IdentifierContext -> {

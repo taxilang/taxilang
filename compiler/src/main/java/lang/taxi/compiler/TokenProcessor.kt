@@ -761,8 +761,8 @@ class TokenProcessor(
       listOfInheritedTypes: ListOfInheritedTypesContext?
    ): List<Type> {
       if (listOfInheritedTypes == null) return emptyList()
-      return listOfInheritedTypes.typeReference().mapNotNull { typeTypeContext ->
-         parseInheritedType(namespace, typeTypeContext) { it.right() }
+      return listOfInheritedTypes.inheritedTypeReference().mapNotNull { inheritedTypeReference ->
+         parseInheritedType(namespace, inheritedTypeReference.typeReference()) { it.right() }
       }.distinct()
    }
 
@@ -1097,8 +1097,8 @@ class TokenProcessor(
    ): List<Type> {
       // All types inherit from Any, unless declared otherwise.
       if (listOfInheritedTypes == null) return INHERITS_FROM_ANY
-      return listOfInheritedTypes.typeReference().mapNotNull { typeTypeContext ->
-
+      return listOfInheritedTypes.inheritedTypeReference().mapNotNull { inheritedTypeReference ->
+         val typeTypeContext = inheritedTypeReference.typeReference()
          parseInheritedType(namespace, typeTypeContext) {
             when (it) {
                is EnumType -> CompilationError(typeTypeContext.start, "A type cannot inherit from an enum").asList()
@@ -1665,9 +1665,9 @@ class TokenProcessor(
                            // starring : first(Person[])
                            // as a parameterContraint with an expression group.
                            // However, we actually want to resolve Person[] as an input to a function.
-                           fieldTypeContext.typeExpression().parameterConstraint()?.expressionGroup() != null -> {
+                           fieldTypeContext.typeExpression().parameterConstraint().predicateExpression() != null -> {
                               val expressionGroup =
-                                 fieldTypeContext.typeExpression().parameterConstraint().expressionGroup()
+                                 fieldTypeContext.typeExpression().parameterConstraint().predicateExpression()!!
                               val expression = expressionCompiler(fieldCompiler).compile(expressionGroup)
                                  .map { expression -> listOf(expression) }
                               expression
@@ -1923,7 +1923,7 @@ class TokenProcessor(
       symbolKind: SymbolKind = SymbolKind.TYPE,
       typeArgumentsInScope: List<TypeArgument> = emptyList()
    ): Either<List<CompilationError>, Type> {
-      val typeArgumentTokens = typeArgumentCtx?.typeReference() ?: emptyList()
+      val typeArgumentTokens = typeArgumentCtx?.typeArgument()?.map { it.typeReference() } ?: emptyList()
       return typeArgumentTokens.map { typeArgument -> parseType(namespace, typeArgument, typeArgumentsInScope) }
          .invertEitherList()
          .flattenErrors()
@@ -2233,10 +2233,10 @@ class TokenProcessor(
    }
 
    private fun compileEnumTypeArguments(typeArguments: TypeArgumentsContext?): Either<List<CompilationError>, Type?> {
-      if (typeArguments == null || typeArguments.typeReference().isNullOrEmpty()) {
+      if (typeArguments == null || typeArguments.typeArgument().isNullOrEmpty()) {
          return null.right()
       }
-      val typeReferences = typeArguments.typeReference()!!
+      val typeReferences = typeArguments.typeArgument()!!.map { it.typeReference() }
       if (typeReferences.size != 1) {
          return listOf(CompilationError(typeArguments.toCompilationUnit(), "An enum supports at most 1 type argument"))
             .left()
@@ -2783,7 +2783,7 @@ class TokenProcessor(
 
       return paramTypeOrError.flatMap { paramType ->
          mapConstraints(
-            operationParameterContext.expressionGroup(),
+            operationParameterContext.parameterConstraintEntryList(),
             null,
             listOf(InstanceArgument(paramType)) // expose the param as "this" in expressions
          ).flatMap { constraints ->
@@ -2847,8 +2847,8 @@ class TokenProcessor(
 
       ): Either<List<CompilationError>, OperationContract?> {
       val signature = operationDeclaration.operationSignature()
-      val returnTypeExpression = signature.operationReturnType()
-         ?.expressionGroup()
+      val returnTypeExpression = validateSinglePredicate(signature.operationReturnType().expressionGroups())
+         .getOrElse { return it.left() }
       val hasReturnTypeSpreadOperator = signature.operationReturnType()?.SPREAD_OPERATOR() != null
       val returnValueOriginExpression = signature.operationReturnType()?.operationReturnValueOriginExpression()
       if (returnValueOriginExpression == null && returnTypeExpression == null && !hasReturnTypeSpreadOperator) {
@@ -2909,6 +2909,43 @@ class TokenProcessor(
       return ExpressionConstraintBuilder.build(
          expressionGroup, expressionCompiler
       )
+   }
+
+   internal fun mapConstraints(
+      entryList: TaxiParser.ParameterConstraintEntryListContext?,
+      fieldCompiler: FieldCompiler?,
+      activeScopes: List<Argument> = emptyList()
+   ): Either<List<CompilationError>, List<Constraint>> {
+      return validateSinglePredicate(entryList.expressionGroups()).flatMap { predicate ->
+         mapConstraints(predicate, fieldCompiler, activeScopes)
+      }
+   }
+
+   internal fun mapConstraints(
+      parameterConstraint: TaxiParser.ParameterConstraintContext?,
+      fieldCompiler: FieldCompiler?,
+      activeScopes: List<Argument> = emptyList()
+   ): Either<List<CompilationError>, List<Constraint>> {
+      return mapConstraints(parameterConstraint?.parameterConstraintEntryList(), fieldCompiler, activeScopes)
+   }
+
+   /**
+    * A constraint block permits at most one predicate expression (compound
+    * predicates use && / ||). The grammar enforces this for expression-first
+    * entry lists; assignment-first lists are validated here.
+    */
+   private fun validateSinglePredicate(
+      predicates: List<ExpressionGroupContext>
+   ): Either<List<CompilationError>, ExpressionGroupContext?> {
+      return when {
+         predicates.size <= 1 -> predicates.firstOrNull().right()
+         else -> listOf(
+            CompilationError(
+               predicates[1].start,
+               "A constraint block may contain at most one predicate expression. Combine expressions using && or ||"
+            )
+         ).left()
+      }
    }
 
    internal fun mapCollectionOptions(

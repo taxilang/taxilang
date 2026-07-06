@@ -25,7 +25,8 @@ class FunctionCompiler(
       qualifiedName: String
    ): Either<List<CompilationError>, Function> {
       val (namespace, functionToken) = namespaceAndParserContext
-      val typeArguments = (functionToken.typeArguments()?.typeReference() ?: emptyList()).map { typeType ->
+      val typeArguments = (functionToken.typeArguments()?.typeArgument()?.map { it.typeReference() }
+         ?: emptyList()).map { typeType ->
          tokenProcessor.resolveGenericTypeArgument(qualifiedName, typeType)
       }
 

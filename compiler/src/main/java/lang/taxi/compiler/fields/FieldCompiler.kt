@@ -465,7 +465,7 @@ class FieldCompiler(
                error("It is invalid for both the field to define an inferred accessor and an explict accessor.  Shouldn't happen")
             }
             tokenProcessor.mapConstraints(
-               fieldDeclaration?.typeExpression()?.parameterConstraint()?.expressionGroup(),
+               fieldDeclaration?.typeExpression()?.parameterConstraint(),
                this,
                this.resolutionContext.argumentsInScope
             ).flatMap { constraints ->

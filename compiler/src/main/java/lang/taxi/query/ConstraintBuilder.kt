@@ -1,12 +1,14 @@
 package lang.taxi.query
 
 import arrow.core.Either
+import arrow.core.left
 import arrow.core.right
 import lang.taxi.CompilationError
 import lang.taxi.TaxiParser
 import lang.taxi.TaxiParser.ParameterConstraintContext
 import lang.taxi.compiler.ExpressionCompiler
 import lang.taxi.compiler.collections.CollectionOptionsCompiler
+import lang.taxi.compiler.expressionGroups
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.types.CollectionOptions
@@ -27,8 +29,17 @@ class ConstraintBuilder(
          return emptyList<Constraint>().right()
       }
 
-      return parameterConstraint.expressionGroup()?.let { buildExpressionConstraint(it, type) }
-         ?: emptyList<Constraint>().right()
+      val predicates = parameterConstraint.expressionGroups()
+      return when {
+         predicates.isEmpty() -> emptyList<Constraint>().right()
+         predicates.size == 1 -> buildExpressionConstraint(predicates.single(), type)
+         else -> listOf(
+            CompilationError(
+               predicates[1].start,
+               "A constraint block may contain at most one predicate expression. Combine expressions using && or ||"
+            )
+         ).left()
+      }
    }
 
    /**
