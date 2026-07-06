@@ -180,10 +180,8 @@ class CompilerTokenCache(
 
    fun get(sourceName: String): TokenStreamParseResult? {
       val normalizedSourceName = SourceNames.normalize(sourceName)
-      val cacheMap = cache.asMap()
-      return cacheMap.keys
-         .firstOrNull { it.sourceName == normalizedSourceName }
-         ?.let { cacheMap.get(it) }
+      val stream = streamNameToStream[normalizedSourceName] ?: return null
+      return cache.getIfPresent(stream)
    }
 
    fun parse(input: CharStream): TokenStreamParseResult {
@@ -193,51 +191,30 @@ class CompilerTokenCache(
                parserCustomizer.configure(acc)
             }
 
-         tokenStreamParser.parse(input)
+         val result = tokenStreamParser.parse(input)
 
-//         val listener = TokenCollator()
-//         val errorListener = CollectingErrorListener(input.sourceName, listener)
-//         val lexer = TaxiLexer(input)
-//         // We ignore lexer errors, and let the parser handle syntax problems.
-//         // Without this, there's just a bunch of noise in the console.
-//         lexer.removeErrorListeners()
-//
-//         val commonTokenStream = CommonTokenStream(lexer)
-//
-//         // Extension point - allow callers to customize the parser
-//         // (eg., adding in a custom error recovery strategy)
-//         val parser = TaxiParser(commonTokenStream).let {parser ->
-//            parser.addParseListener(listener)
-//            parser.addErrorListener(errorListener)
-//            parserCustomizers.fold(parser) { acc, parserCustomizer -> parserCustomizer.configure(acc) }
-//         }
-//
-//         // Use CompilerExceptions for runtime exceptions thrown by the compiler
-//         // not compilatio errors in the source code being compiled
-//         // These exceptions represent bugs in the compiler
-//         val compilerExceptions = mutableListOf<CompilationError>()
-//
-//         try {
-//            // Calling document triggers the parsing
-//            parser.document()
-//         } catch (e: Exception) {
-//            compilerExceptions.add(
-//               CompilationError(
-//                  parser.currentToken,
-//                  "An exception occurred in the compilation process.  This is likely a bug in the Taxi Compiler. \n ${e.message}",
-//                  parser.currentToken?.tokenSource?.sourceName
-//                     ?: "Unknown"
-//               )
-//            )
-//         }
-//
-//         val result = TokenStreamParseResult(listener.tokens(), compilerExceptions + errorListener.errors)
-//
-//         streamNameToStream.put(SourceNames.normalize(input.sourceName), input)?.let { previousVersion ->
-//            cache.invalidate(previousVersion)
-//         }
-//         result
+         // Register this stream as the current one for its source name, and evict any
+         // previously-registered (now superseded) stream for the same name.  Without this,
+         // re-parsing the same source (eg. per keystroke in the language server, which shares
+         // one cache instance across compilations) leaks the old entry, and get(sourceName)
+         // can return a stale parse.
+         val normalizedName = SourceNames.normalize(input.sourceName)
+         streamNameToStream.put(normalizedName, input)?.let { previousVersion ->
+            if (previousVersion !== input) {
+               cache.invalidate(previousVersion)
+            }
+         }
+         result
       }
+   }
+
+   /**
+    * Visible for testing: the number of parsed streams currently retained in the cache.
+    * With invalidation working, re-parsing the same source name repeatedly leaves a single entry.
+    */
+   internal fun cachedStreamCount(): Long {
+      cache.cleanUp()
+      return cache.size()
    }
 }
 
