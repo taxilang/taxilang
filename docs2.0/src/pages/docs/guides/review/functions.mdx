@@ -1,0 +1,177 @@
+---
+title: Functions
+description: Defining and using functions in Taxi schemas and TaxiQL queries
+tags: functions, composed-functions, stdlib, reusable, expressions, tier-3
+tier: 3
+slug: functions
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Taxi supports two kinds of functions: **standard library functions** (built-in, always available) and **user-defined composed functions** (defined in your schema, reusable across queries). Both are called using regular function call syntax.
+
+## Standard library functions
+
+The standard library provides string manipulation, math, date/time, and collection functions that you can use directly in projections without any import:
+
+```taxi
+find { Person[] } as {
+  upperName: String = upperCase(FirstName)
+  fullName: String = concat(FirstName, ' ', LastName)
+  trimmedEmail: String = trim(EmailAddress)
+  annualSalary: Decimal = MonthlySalary * 12
+}[]
+```
+
+### String functions
+
+| Function | Description |
+|----------|-------------|
+| `upperCase(String)` | Convert to uppercase |
+| `lowerCase(String)` | Convert to lowercase |
+| `trim(String)` | Remove leading/trailing whitespace |
+| `concat(Any...)` | Concatenate values |
+| `left(String, Int)` | Leftmost N characters |
+| `right(String, Int)` | Rightmost N characters |
+| `replace(String, String, String)` | Replace occurrences |
+| `length(String)` | String length |
+
+### Math functions
+
+| Function | Description |
+|----------|-------------|
+| `round(Decimal, Int)` | Round to N decimal places |
+| `sum`, `min`, `max` | Aggregation over collections |
+
+### Collection functions
+
+| Function | Description |
+|----------|-------------|
+| `filter` | Keep items matching a predicate |
+| `map` | Transform each item |
+| `single` | One item matching a predicate (error if not exactly one) |
+| `getAtIndex(Int)` | Item at position |
+| `first`, `last` | First or last item |
+
+## User-defined composed functions
+
+Define reusable transformation logic in the schema using the `function` keyword:
+
+```taxi
+function formatName(first: FirstName, last: LastName): String ->
+  concat(last, ', ', first).upperCase()
+
+function applyDiscount(price: Price, rate: DiscountRate): Decimal ->
+  price * (1 - rate)
+```
+
+Parameters must use named semantic types (not raw `String` or `Int`). The function body is a single expression.
+
+<PlaygroundSnippet scenario={{
+  "schema": "type FirstName inherits String\ntype LastName inherits String\n\nmodel Person {\n  firstName: FirstName\n  lastName: LastName\n}\n\nfunction formatName(first: FirstName, last: LastName): String ->\n  concat(last, ', ', first).upperCase()",
+  "query": "given {\n  Person[] = [\n    { firstName: 'Alice', lastName: 'Smith' },\n    { firstName: 'Bob', lastName: 'Jones' }\n  ]\n}\nfind { Person[] } as {\n  display: String = formatName(FirstName, LastName)\n}[]",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"display\": \"SMITH, ALICE\"}, {\"display\": \"JONES, BOB\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    `formatName` is defined in the schema and called in the projection. TaxiQL resolves `FirstName` and `LastName` from the current `Person` in scope and passes them as arguments automatically.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Calling functions
+
+Functions are called using regular syntax — arguments are resolved by type from the current scope:
+
+```taxi
+// Types are resolved automatically from the current object in scope
+find { Employee[] } as {
+  display: String = formatName(FirstName, LastName)
+  discounted: Decimal = applyDiscount(Price, DiscountRate)
+}[]
+```
+
+You don't need to pass field names — TaxiQL finds the right value by type.
+
+## Functions vs expression types
+
+Both functions and expression types define reusable logic. The distinction is:
+
+| | Function | Expression type |
+|-|----------|-----------------|
+| Declaration | `function f(params): ReturnType -> expr` | `type T inherits BaseType = expr` |
+| Usage | `field: ReturnType = f(...)` | `field: T` |
+| Suitable for | Transformations with explicit arguments | Derived types used as first-class types |
+
+Expression types are preferred when the derived value has semantic meaning and should be usable anywhere a type is expected (including `::` traversal). Functions are better when you want explicit parameterisation.
+
+```taxi
+// As a function — explicit arguments
+function annualSalary(m: MonthlySalary): Decimal -> m * 12
+
+find { Employee[] } as {
+  annual: Decimal = annualSalary(MonthlySalary)
+}[]
+
+// As an expression type — used like a type
+type AnnualSalary inherits Decimal = (m: MonthlySalary) -> m * 12
+
+find { Employee[] } as {
+  annual: AnnualSalary   // no explicit call needed
+}[]
+```
+
+## Using stdlib functions in composed functions
+
+Composed functions can call standard library functions:
+
+```taxi
+function formatDisplayName(first: FirstName, last: LastName): String ->
+  concat(upperCase(last), ', ', upperCase(first))
+
+function fullAddress(street: StreetAddress, city: City, postcode: PostCode): String ->
+  concat(street, ', ', city, ' ', postcode)
+```
+
+## Common mistakes
+
+**Using raw primitives as parameter types:**
+
+```taxi
+// ❌ Wrong — parameters must be semantic types
+function formatName(first: String, last: String): String -> concat(first, last)
+
+// ✅ Correct — named semantic types
+function formatName(first: FirstName, last: LastName): String -> concat(first, last)
+```
+
+**Using dot syntax for string functions:**
+
+Some string functions support extension syntax (e.g., `.upperCase()` on a string value), but standard library string functions should be called with regular syntax:
+
+```taxi
+// ✅ Regular call syntax (always works)
+upperCase(FirstName)
+
+// Also works as extension on a literal or variable
+concat(last, ', ', first).upperCase()
+```
+
+**Referencing field names instead of types:**
+
+```taxi
+// ❌ Wrong — body must use parameter variables or type names
+function bad(n: CustomerName): String -> this.name.upperCase()
+
+// ✅ Correct — use the parameter variable
+function good(n: CustomerName): String -> upperCase(n)
+```
+
+## Summary
+
+The standard library provides built-in string, math, date, and collection functions usable in any projection. User-defined composed functions define reusable transformations with explicit typed parameters. For derived values with semantic meaning, prefer expression types — they integrate more deeply with TaxiQL's type system.
+
+Next: [Advanced type system](/docs/guides/advanced-type-system) — covers constraints, type aliases, and advanced inheritance patterns.

@@ -1,0 +1,137 @@
+---
+title: Policies
+description: Controlling data access and field-level visibility with Taxi policies
+tags: policies, access control, visibility, data masking, field hiding, tier-1
+tier: 1
+slug: policies
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Policies attach access rules to models. They define what data gets returned when a model is read, and can suppress or null fields based on the read context. Policies are evaluated by the query engine at read time — they are transparent to the query itself.
+
+## Declaring a policy
+
+A policy targets a model and defines rules for read and write operations:
+
+```taxi
+policy FilmsPolicy against Film {
+  read { Film }
+}
+```
+
+The `read` block specifies what to return when `Film` is queried. The expression `{ Film }` is a pass-through — the model is returned unchanged.
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Film {\n  title: Title inherits String\n  yearReleased: YearReleased inherits Int\n}\n\npolicy AllAccessFilms against Film {\n  read external { Film }\n}\n\nservice FilmService {\n  operation getFilms(): Film[]\n}",
+  "query": "find { Film[] }",
+  "parameters": {},
+  "stubs": [{"operationName": "getFilms", "response": "[{\"title\": \"Inception\", \"yearReleased\": 2010}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "{\"title\": \"Inception\", \"yearReleased\": 2010}"
+}}>
+  <PlaygroundSnippet.Description>
+    A pass-through policy that permits full access to `Film` for external reads.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Hiding or nulling fields
+
+Use a projection inside the policy to suppress specific fields. The spread operator (`...`) includes all other fields:
+
+```taxi
+policy FilmsPolicy against Film {
+  read {
+    Film as {
+      internalScore: InternalScore = null  // always nulled for readers
+      ...                                  // all other fields pass through
+    }
+  }
+}
+```
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Film {\n  title: Title inherits String\n  yearReleased: YearReleased inherits Int\n  internalScore: InternalScore inherits Int\n}\n\npolicy FilmsPolicy against Film {\n  read {\n    Film as {\n      internalScore: InternalScore = null\n      ...\n    }\n  }\n}\n\nservice FilmService {\n  operation getFilms(): Film[]\n}",
+  "query": "find { Film[] }",
+  "parameters": {},
+  "stubs": [{"operationName": "getFilms", "response": "[{\"title\": \"Inception\", \"yearReleased\": 2010, \"internalScore\": 95}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "{\"title\": \"Inception\", \"yearReleased\": 2010, \"internalScore\": null}"
+}}>
+  <PlaygroundSnippet.Description>
+    `internalScore` is always nulled by the policy, even though the service returns a value. All other fields pass through via `...`.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Operation scope
+
+Policies can define separate rules for read and write operations, and for internal vs external callers:
+
+```taxi
+policy AccountPolicy against Account {
+  read external {
+    // External callers get a restricted view
+    Account as {
+      internalNotes: InternalNotes = null
+      ...
+    }
+  }
+  read internal {
+    Account   // Internal callers get full access
+  }
+  write {
+    Account   // Writes are permitted
+  }
+}
+```
+
+| Scope | Meaning |
+|-------|---------|
+| `read` | All read operations |
+| `read external` | Reads from outside the service boundary |
+| `read internal` | Reads from within the service boundary |
+| `write` | Write (mutation) operations |
+
+## Conditional policies
+
+Use `when` to return different data based on runtime context. The policy can accept a caller parameter:
+
+```taxi
+policy AccountsPolicy against Account (user: UserAccessToken) -> {
+  read external {
+    when {
+      user.id == this.user -> Account
+      else -> null
+    }
+  }
+}
+```
+
+`user` is the caller's access token; `this` refers to the `Account` being read. If the IDs match, the full account is returned; otherwise `null`.
+
+<Callout type="note" title="Policy enforcement is engine-specific">
+  Taxi compiles and validates policy syntax, but enforcement — including how caller context is provided — is handled by the query engine. Consult your engine's documentation.
+</Callout>
+
+## Common mistakes
+
+**Omitting the spread operator when nulling a field:**
+
+```taxi
+// Wrong — only internalScore is in the output; all other fields are dropped
+policy P against Film {
+  read { Film as { internalScore: InternalScore = null } }
+}
+
+// Right — spread keeps all other fields
+policy P against Film {
+  read { Film as { internalScore: InternalScore = null, ... } }
+}
+```
+
+## Summary
+
+Policies declare read and write rules for models. Use a projection with `...` to null specific fields while passing the rest through. Conditional policies use `when` expressions with a caller parameter for context-sensitive access control.
+
+Next: [Services](/docs/guides/services) — covers declaring operations, HTTP endpoints, and data sources.

@@ -1,0 +1,177 @@
+---
+title: Primitive types, nullability, and collections
+description: Working with Taxi's built-in types, optional values, and lists
+tags: types, primitives, nullability, collections, arrays, String, Int, Decimal, Boolean, tier-1
+tier: 1
+slug: primitive-types
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Taxi's type system is built on a set of primitive types that cover numbers, text, booleans, and dates. Every semantic type in a schema ultimately inherits from one of these primitives.
+
+## Scalar primitives
+
+| Type | Description | Example |
+|------|-------------|---------|
+| `String` | Text | `"hello"` |
+| `Int` | Whole number | `42` |
+| `Long` | Large whole number | `9999999999` |
+| `Decimal` | Decimal number | `9.99` |
+| `Double` | 64-bit float | `3.14159` |
+| `Boolean` | True or false | `true` |
+
+All semantic types inherit from one of these:
+
+```taxi
+type ProductId inherits String
+type Price inherits Decimal
+type Quantity inherits Int
+type InStock inherits Boolean
+```
+
+Use the most specific primitive that fits the data. Use `Decimal` for monetary values (not `Double`, which has floating-point imprecision). Use `Int` for counts and whole-number identifiers.
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Product {\n  id: ProductId inherits String\n  name: ProductName inherits String\n  price: Price inherits Decimal\n  quantity: Quantity inherits Int\n  inStock: InStock inherits Boolean\n}",
+  "query": "given {\n  Product[] = [\n    { id: 'P1', name: 'Widget', price: 9.99, quantity: 100, inStock: true },\n    { id: 'P2', name: 'Gadget', price: 29.99, quantity: 0, inStock: false }\n  ]\n}\nfind { Product[] }",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"id\": \"P1\", \"name\": \"Widget\", \"price\": 9.99, \"quantity\": 100, \"inStock\": true}, {\"id\": \"P2\", \"name\": \"Gadget\", \"price\": 29.99, \"quantity\": 0, \"inStock\": false}]"
+}}>
+  <PlaygroundSnippet.Description>
+    A model using four different primitive base types: String, Decimal, Int, and Boolean.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Nullability
+
+By default, all fields are non-nullable — they must have a value. Use `?` after the type name to make a field optional:
+
+```taxi
+model Customer {
+  id: CustomerId        // required
+  name: CustomerName    // required
+  nickname: Nickname?   // optional — may be null
+  phone: PhoneNumber?   // optional — may be null
+}
+```
+
+<Callout type="note" title="Nullability is declared in the schema">
+  Taxi records which fields are optional. Enforcement depends on the system consuming the schema — Taxi itself does not throw runtime errors for null values on non-nullable fields.
+</Callout>
+
+<PlaygroundSnippet scenario={{
+  "schema": "type Nickname inherits String\ntype PhoneNumber inherits String\nmodel Customer {\n  id: CustomerId inherits String\n  name: CustomerName inherits String\n  nickname: Nickname?\n  phone: PhoneNumber?\n}",
+  "query": "given {\n  Customer[] = [\n    { id: 'C1', name: 'Alice', nickname: 'Ali', phone: null },\n    { id: 'C2', name: 'Bob', nickname: null, phone: '+44700000000' }\n  ]\n}\nfind { Customer[] }",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"id\": \"C1\", \"name\": \"Alice\", \"nickname\": \"Ali\", \"phone\": null}, {\"id\": \"C2\", \"name\": \"Bob\", \"nickname\": null, \"phone\": \"+44700000000\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    Two customers: one with a nickname but no phone, one with a phone but no nickname. Both are valid because those fields are declared optional with `?`.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Collections
+
+Use `[]` after a type name to declare an array field:
+
+```taxi
+type Tag inherits String
+
+model Article {
+  id: ArticleId inherits String
+  title: ArticleTitle inherits String
+  tags: Tag[]                   // array of scalar values
+  relatedArticles: Article[]    // array of model instances
+}
+```
+
+The `Array<T>` generic syntax is equivalent to `T[]`.
+
+<PlaygroundSnippet scenario={{
+  "schema": "type Tag inherits String\nmodel Article {\n  id: ArticleId inherits String\n  title: ArticleTitle inherits String\n  tags: Tag[]\n}",
+  "query": "given {\n  Article[] = [\n    { id: 'A1', title: 'Intro to Taxi', tags: ['beginner', 'types'] },\n    { id: 'A2', title: 'Advanced Queries', tags: ['advanced', 'taxiql'] }\n  ]\n}\nfind { Article[] }",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"id\": \"A1\", \"title\": \"Intro to Taxi\", \"tags\": [\"beginner\", \"types\"]}, {\"id\": \"A2\", \"title\": \"Advanced Queries\", \"tags\": [\"advanced\", \"taxiql\"]}]"
+}}>
+  <PlaygroundSnippet.Description>
+    Each article carries a `Tag[]` array. The arrays are returned as-is in the query result.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Date and time types
+
+Taxi has four built-in types for temporal values:
+
+| Type | Description | Default format | Example |
+|------|-------------|----------------|---------|
+| `Date` | Date only, no time | `yyyy-MM-dd` | `2024-06-15` |
+| `Time` | Time only, no date | `HH:mm:ss` | `14:30:00` |
+| `DateTime` | Date and time, no timezone | `yyyy-MM-dd'T'HH:mm:ss.SSS` | `2024-06-15T14:30:00.000` |
+| `Instant` | Point in time with timezone | `yyyy-MM-dd'T'HH:mm:ss[.SSS]X` | `2024-06-15T14:30:00Z` |
+
+Use `Instant` for timestamps. Use `Date` when only the calendar date matters (e.g. a birth date or order date). Override the default format with `@Format`:
+
+```taxi
+@Format("dd/MM/yyyy")
+type UkDate inherits Date
+
+@Format("yyyy-MM-dd'T'HH:mm:ssXXX")
+type IsoInstant inherits Instant
+```
+
+Date and time types are covered in detail in the [Dates and times](/docs/guides/dates-and-times) guide.
+
+## Common mistakes
+
+**Using `Double` for money:**
+
+```taxi
+// Wrong — floating-point imprecision makes Double unsuitable for currency
+type Price inherits Double
+
+// Right — Decimal preserves exact decimal values
+type Price inherits Decimal
+```
+
+**Forgetting `?` on optional fields:**
+
+```taxi
+// Wrong — if nickname can be absent, omitting ? misleads consumers
+model Customer {
+  nickname: Nickname
+}
+
+// Right
+model Customer {
+  nickname: Nickname?
+}
+```
+
+**Using raw primitives instead of semantic types:**
+
+```taxi
+// Wrong — String tells you nothing about what these fields mean
+model Order {
+  customerId: String
+  productId: String
+}
+
+// Right — each field carries its own meaning
+model Order {
+  customerId: CustomerId
+  productId: ProductId
+}
+```
+
+## Summary
+
+Taxi's scalar primitives (String, Int, Decimal, Boolean, etc.) are the base for every semantic type. Fields are non-nullable by default — append `?` for optional fields, `[]` for arrays. Prefer `Decimal` over `Double` for financial values.
+
+Next: [Dates and times](/docs/guides/dates-and-times) — covers Taxi's four temporal types, format annotations, and date functions.

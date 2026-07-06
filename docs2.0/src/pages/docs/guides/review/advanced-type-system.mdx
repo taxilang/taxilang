@@ -1,0 +1,231 @@
+---
+title: Advanced type system
+description: Constraints, type aliases, expression types, and advanced inheritance patterns in Taxi
+tags: constraints, type-aliases, expression-types, inheritance, advanced, tier-3
+tier: 3
+slug: advanced-type-system
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Taxi's type system goes beyond simple structural typing. This guide covers expression types (computed types defined as calculations), type constraints (restricting valid values), and deeper inheritance patterns that let you build rich semantic models.
+
+## Expression types
+
+Expression types define a type whose value is computed from other types. Once declared, they're used in queries just like any other type — TaxiQL evaluates the expression automatically:
+
+```taxi
+// Declare the expression type
+type AnnualSalary inherits Decimal = (monthly: MonthlySalary) -> monthly * 12
+
+// Use it in a query — no explicit calculation needed
+find { Employee[] } as {
+  name: EmployeeName
+  annualSalary: AnnualSalary   // evaluated automatically
+}[]
+```
+
+### Explicit input declarations
+
+Declare inputs explicitly to make the expression self-documenting and prevent ambiguity:
+
+```taxi
+// With explicit inputs — clear what data is needed
+type RemainingSeats inherits Int = (total: TotalSeats, sold: SoldSeats) -> total - sold
+
+// Shorthand — inputs inferred from scope
+type RemainingSeats inherits Int = TotalSeats - SoldSeats
+```
+
+Both forms work. Explicit inputs are preferred for schema-defined types shared across multiple queries.
+
+### Composed expression types
+
+Expression types can reference other expression types, building up a computation chain:
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Product {\n  name: ProductName inherits String\n  price: Price inherits Decimal\n  taxRate: TaxRate inherits Decimal\n}\n\ntype TaxAmount inherits Decimal = (p: Price, r: TaxRate) -> p * r\ntype PriceWithTax inherits Decimal = (p: Price, t: TaxAmount) -> p + t\n\nservice ProductService {\n  operation getProducts(): Product[]\n}",
+  "query": "find { Product[] } as {\n  name: ProductName\n  price: Price\n  tax: TaxAmount\n  total: PriceWithTax\n}[]",
+  "parameters": {},
+  "stubs": [{"operationName": "getProducts", "response": "[{\"name\": \"Widget\", \"price\": 100.0, \"taxRate\": 0.1}, {\"name\": \"Gadget\", \"price\": 200.0, \"taxRate\": 0.2}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"name\": \"Widget\", \"price\": 100.0, \"tax\": 10.0, \"total\": 110.0}, {\"name\": \"Gadget\", \"price\": 200.0, \"tax\": 40.0, \"total\": 240.0}]"
+}}>
+  <PlaygroundSnippet.Description>
+    `TaxAmount` is computed from `Price` and `TaxRate`. `PriceWithTax` then builds on `TaxAmount`. TaxiQL evaluates them in the correct order automatically.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+### Conditional expression types
+
+Expression types support `when` for reusable categorisation logic:
+
+```taxi
+type CustomerSegment inherits String = when {
+  LifetimeValue > 10000 && DaysSinceLastOrder < 30 -> "VIP Active"
+  LifetimeValue > 10000                            -> "VIP Dormant"
+  DaysSinceLastOrder < 90                          -> "Regular Active"
+  else                                             -> "At Risk"
+}
+```
+
+### Expression types as traversal nodes
+
+Because expression types are types, they can appear in `::` chains:
+
+```taxi
+type PrimaryContact inherits Contact =
+  (contacts: Contact[]) -> contacts.single((IsPrimary) -> IsPrimary == true)
+
+// Navigate through PrimaryContact to a nested type
+type PrimaryEmail inherits EmailAddress = PrimaryContact::EmailAddress
+```
+
+Used in a query:
+
+```taxi
+find { Case[] } as {
+  contactEmail: PrimaryEmail
+  contactName: PrimaryContact::ContactName
+}[]
+```
+
+## Type aliases
+
+A type alias creates an alternative name for an existing type, keeping both semantically interchangeable:
+
+```taxi
+// Both refer to the same underlying String type
+type UserId inherits String
+type AccountId inherits UserId   // AccountId is-a UserId is-a String
+```
+
+This allows TaxiQL to traverse between them: if a service returns a `UserId` and an operation expects an `AccountId`, the engine knows they're compatible.
+
+## Inheritance patterns
+
+### Simple inheritance
+
+A type inherits the base type's semantic meaning:
+
+```taxi
+type Money inherits Decimal        // All money is a decimal
+type Price inherits Money          // A price is a kind of money
+type DiscountedPrice inherits Price // A discounted price is a kind of price
+```
+
+Operations accepting `Money` can be called with a `Price` value, because `Price` is-a `Money`.
+
+### Model inheritance
+
+Models can inherit fields:
+
+```taxi
+model PersonBase {
+  id: PersonId
+  firstName: FirstName
+  lastName: LastName
+}
+
+model Employee inherits PersonBase {
+  employeeId: EmployeeId
+  department: DepartmentName
+}
+
+model Contractor inherits PersonBase {
+  companyName: CompanyName
+  dayRate: DayRate
+}
+```
+
+`Employee` and `Contractor` both have all `PersonBase` fields plus their own additions.
+
+<Callout type="note" title="Prefer composition">
+  Deep inheritance hierarchies create tight coupling. Prefer referencing shared semantic types across separate models rather than building tall inheritance chains.
+</Callout>
+
+### Annotation inheritance
+
+Annotations (like `@Format`) are inherited through the type hierarchy:
+
+```taxi
+@Format("yyyy-MM-dd")
+type BusinessDate inherits Date
+
+type InvoiceDate inherits BusinessDate   // Inherits the @Format annotation
+```
+
+## Boolean aggregation types
+
+Taxi provides `allOf`, `anyOf`, and `noneOf` for combining boolean conditions as types:
+
+```taxi
+type HasPremiumAccess inherits Boolean by allOf(IsActive, HasSufficientFunds, IsVerified)
+type CanBeContacted inherits Boolean by anyOf(HasEmail, HasPhone)
+type IsCleanRecord inherits Boolean by noneOf(HasFraudFlag, HasCCJ, IsBlacklisted)
+```
+
+These are evaluated inline when used in projections:
+
+```taxi
+find { Customer[] } as {
+  name: CustomerName
+  eligible: HasPremiumAccess
+}[]
+```
+
+## Closed types and construction rules
+
+The `closed` modifier prevents TaxiQL from constructing a type by combining fields from multiple sources. It must come from a service call:
+
+```taxi
+closed model AccountStatement {
+  balance: Balance           // Must come from AccountService
+  transactions: Transaction[]  // Must not be synthesised
+  computedAt: Timestamp      // System-managed
+}
+```
+
+Without `closed`, TaxiQL might try to assemble an `AccountStatement` from unrelated services that happen to provide `Balance` and `Transaction[]` separately — producing an incorrect result.
+
+## Type format annotations
+
+Apply `@Format` to date, time, and instant types to control serialisation:
+
+```taxi
+@Format("yyyy-MM-dd")
+type DateOfBirth inherits Date
+
+@Format("yyyy-MM-dd'T'HH:mm:ssXXX")
+type EventTimestamp inherits Instant
+```
+
+When a query returns a field of type `DateOfBirth`, the value is formatted according to the annotation automatically.
+
+## Common mistakes
+
+**Using field names in expression type bodies:**
+
+```taxi
+// ❌ Wrong — cannot reference field names in schema expression types
+type Bad inherits Decimal = this.basePrice * this.quantity
+
+// ✅ Correct — use semantic types with explicit inputs
+type LineTotal inherits Decimal = (p: Price, q: Quantity) -> p * q
+```
+
+**Deep inheritance without semantic justification:**
+
+```taxi
+// ❌ Questionable — InvoiceLinePrice shouldn't inherit from EmployeeSalary
+type EmployeeSalary inherits Money
+type InvoiceLinePrice inherits EmployeeSalary  // They share Money but not meaning
+```
+
+Keep inheritance chains short and semantically meaningful.
+
+## Summary
+
+Expression types let you define computed values as first-class types, composable and reusable across queries. Inheritance gives you semantic compatibility across related types. `closed` prevents incorrect synthesis of models that should only come from specific services. Use these features to build a rich semantic layer that encodes business logic directly in the type system.

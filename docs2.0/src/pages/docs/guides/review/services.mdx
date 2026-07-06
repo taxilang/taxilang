@@ -1,0 +1,181 @@
+---
+title: Services
+description: Declaring services and operations that expose and consume data in Taxi
+tags: services, operations, http, annotations, pathvariable, output-contract, tier-1
+tier: 1
+slug: services
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Services declare the operations your system exposes — REST endpoints, database queries, gRPC calls, message streams. In Taxi, a service is a collection of named operations, each with typed inputs and outputs. The query engine uses service declarations to automatically discover which services to call when resolving a query.
+
+## Defining a service
+
+```taxi
+service CustomerService {
+  operation listCustomers(): Customer[]
+  operation getCustomer(id: CustomerId): Customer
+}
+```
+
+Operations have a name, optional parameters, and a return type. The return type is what TaxiQL uses to match operations to query requests.
+
+## HTTP services
+
+Annotate services and operations with HTTP metadata so the query engine knows how to call them:
+
+```taxi
+import com.orbitalhq.annotations.HttpService
+import com.orbitalhq.annotations.HttpOperation
+import com.orbitalhq.annotations.PathVariable
+
+@HttpService(baseUrl = "https://api.example.com")
+service CustomerService {
+  @HttpOperation(method = "GET", url = "/customers")
+  operation listCustomers(): Customer[]
+
+  @HttpOperation(method = "GET", url = "/customers/{id}")
+  operation getCustomer(
+    @PathVariable(value = "id") id: CustomerId
+  ): Customer
+}
+```
+
+`@HttpService` sets the base URL. `@HttpOperation` binds each operation to a path and HTTP method. `@PathVariable` marks parameters extracted from URL path segments.
+
+<PlaygroundSnippet scenario={{
+  "schema": "import com.orbitalhq.annotations.HttpService\nimport com.orbitalhq.annotations.HttpOperation\n\nmodel Customer {\n  id: CustomerId inherits String\n  name: CustomerName inherits String\n  email: EmailAddress inherits String\n}\n\n@HttpService(baseUrl = \"https://api.example.com\")\nservice CustomerService {\n  @HttpOperation(method = \"GET\", url = \"/customers\")\n  operation listCustomers(): Customer[]\n}",
+  "query": "find { Customer[] }",
+  "parameters": {},
+  "stubs": [{"operationName": "listCustomers", "response": "[{\"id\": \"C1\", \"name\": \"Alice\", \"email\": \"alice@example.com\"}, {\"id\": \"C2\", \"name\": \"Bob\", \"email\": \"bob@example.com\"}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"id\": \"C1\", \"name\": \"Alice\", \"email\": \"alice@example.com\"}, {\"id\": \"C2\", \"name\": \"Bob\", \"email\": \"bob@example.com\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    `find &#123; Customer[] &#125;` asks for all customers. TaxiQL discovers `listCustomers` returns `Customer[]` and calls it automatically.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Output contracts
+
+An output contract tells TaxiQL how the operation's output relates to its inputs. This lets the query engine match a query constraint like `Customer(CustomerId == 'C1')` to the correct operation.
+
+The shorthand `(...)` means "the output is constrained by all input parameters":
+
+```taxi
+operation getCustomer(
+  @PathVariable(value = "id") id: CustomerId
+): Customer(...)
+```
+
+The explicit form names the mapping:
+
+```taxi
+operation getCustomer(
+  @PathVariable(value = "id") id: CustomerId
+): Customer(CustomerId == id)
+```
+
+Both are equivalent. With an output contract declared, you can write a server-side constraint in the query:
+
+```taxi
+find { Customer(CustomerId == 'C1') }
+```
+
+Without the contract, the query engine can't know that passing `CustomerId` to `getCustomer` will return the customer with that ID.
+
+<PlaygroundSnippet scenario={{
+  "schema": "import com.orbitalhq.annotations.HttpService\nimport com.orbitalhq.annotations.HttpOperation\nimport com.orbitalhq.annotations.PathVariable\n\nclosed model Customer {\n  @Id id: CustomerId inherits String\n  name: CustomerName inherits String\n  email: EmailAddress inherits String\n}\n\n@HttpService(baseUrl = \"https://api.example.com\")\nservice CustomerService {\n  @HttpOperation(method = \"GET\", url = \"/customers/{id}\")\n  operation getCustomer(\n    @PathVariable(value = \"id\") id: CustomerId\n  ): Customer(...)\n}",
+  "query": "find { Customer(CustomerId == 'C1') }",
+  "parameters": {},
+  "stubs": [{"operationName": "getCustomer", "response": "{\"id\": \"C1\", \"name\": \"Alice\", \"email\": \"alice@example.com\"}", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "{\"id\": \"C1\", \"name\": \"Alice\", \"email\": \"alice@example.com\"}"
+}}>
+  <PlaygroundSnippet.Description>
+    The output contract `Customer(...)` tells TaxiQL that `getCustomer` returns the customer matching the provided `CustomerId`. The query constraint is pushed down to the service call.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Write operations
+
+Use the `write` keyword for operations that modify data. Write operations must be invoked explicitly with `call` — they are never called implicitly during data discovery:
+
+```taxi
+service CustomerService {
+  // Read — called automatically during queries
+  operation getCustomer(CustomerId): Customer
+
+  // Write — must be invoked explicitly
+  write operation saveCustomer(Customer): Customer
+  write operation deleteCustomer(CustomerId): Boolean
+}
+```
+
+See [Mutations](/docs/guides/mutations) for how to invoke write operations in queries.
+
+## Multiple parameters
+
+Operations can accept multiple parameters. Annotate each with the appropriate HTTP annotation:
+
+```taxi
+import com.orbitalhq.annotations.QueryParameter
+
+service SearchService {
+  @HttpOperation(method = "GET", url = "/search")
+  operation searchProducts(
+    @QueryParameter(value = "q") query: SearchQuery,
+    @QueryParameter(value = "category") category: CategoryName
+  ): Product[]
+}
+```
+
+`@QueryParameter` binds to a URL query string parameter. Other common annotations include `@RequestBody` for POST request bodies.
+
+## @Id and discovery restrictions
+
+Mark a field with `@Id` to restrict how the query engine looks up a model. When `@Id` is set, TaxiQL will only use operations that accept the `@Id` type as input to fetch that model:
+
+```taxi
+model Customer {
+  @Id id: CustomerId
+  name: CustomerName
+  email: EmailAddress
+}
+```
+
+Without `@Id`, any available type in scope could be used as an operation argument, which can lead to semantically incorrect results. With `@Id`, only operations accepting `CustomerId` can be used to fetch `Customer`.
+
+## Common mistakes
+
+**Missing output contract on lookup operations:**
+
+```taxi
+// Wrong — no contract means find { Customer(CustomerId == 'X') } won't work
+operation getCustomer(@PathVariable(value = "id") id: CustomerId): Customer
+
+// Right
+operation getCustomer(@PathVariable(value = "id") id: CustomerId): Customer(...)
+```
+
+**Using `@PathVariable` without the `value` parameter:**
+
+```taxi
+// Wrong — Taxi requires @PathVariable(value = "name")
+operation getCustomer(@PathVariable id: CustomerId): Customer
+
+// Right
+operation getCustomer(@PathVariable(value = "id") id: CustomerId): Customer
+```
+
+**Forgetting `write` on mutation operations:**
+
+Without the `write` keyword, TaxiQL may call the operation during data discovery when it shouldn't. Always mark state-changing operations with `write`.
+
+## Summary
+
+Services declare the operations available to TaxiQL's query engine. Annotate them with HTTP metadata so the engine knows how to call them. Output contracts (`(...)`) let you push constraints to the service level. Mark lookup operations with `@Id` to prevent incorrect cross-entity data fetching.
+
+Next: [Basic querying](/docs/guides/basic-querying) — covers `find`, `given`, filtering, and query structure.

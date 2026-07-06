@@ -1,0 +1,148 @@
+---
+title: Dates and times
+description: Date and time types, formatting, and conversion in Taxi
+tags: dates, times, Date, Time, DateTime, Instant, Format, parseDate, addDays, tier-1
+tier: 1
+slug: dates-and-times
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Taxi provides four built-in types for temporal values, each suited to different use cases. The `@Format` annotation controls how dates are serialized in query output, and a set of stdlib functions enables date arithmetic.
+
+## The four temporal types
+
+| Type | Description | Default format | Example value |
+|------|-------------|----------------|---------------|
+| `Date` | Calendar date only | `yyyy-MM-dd` | `2024-06-15` |
+| `Time` | Time only, no date | `HH:mm:ss` | `14:30:00` |
+| `DateTime` | Date and time, no timezone | `yyyy-MM-dd'T'HH:mm:ss.SSS` | `2024-06-15T14:30:00.000` |
+| `Instant` | Point in time with timezone | `yyyy-MM-dd'T'HH:mm:ss[.SSS]X` | `2024-06-15T14:30:00Z` |
+
+Use `Instant` when you need a precise moment in time (most timestamps). Use `Date` when time and timezone are irrelevant (birth dates, order dates, due dates).
+
+```taxi
+type OrderDate inherits Date
+type CreatedAt inherits Instant
+type AppointmentTime inherits Time
+```
+
+## Formatting dates in queries
+
+Use `@Format` on a projection field to control how the value is serialized in the output. The same source field can appear multiple times with different formats:
+
+<PlaygroundSnippet scenario={{
+  "schema": "",
+  "query": "given { ts: Instant = parseDate('2024-06-15T14:30:00Z') }\nfind {\n  @Format(\"yyyy-MM-dd'T'HH:mm:ssXXX\")\n  isoTime: Instant\n  @Format(\"dd/MM/yyyy HH:mm\")\n  readableTime: Instant\n}",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "{\"isoTime\": \"2024-06-15T14:30:00Z\", \"readableTime\": \"15/06/2024 14:30\"}"
+}}>
+  <PlaygroundSnippet.Description>
+    The same `Instant` value formatted two ways: ISO 8601 and a human-readable format.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+### Format patterns
+
+| Symbol | Meaning | Example |
+|--------|---------|---------|
+| `yyyy` | 4-digit year | `2024` |
+| `MM` | 2-digit month | `06` |
+| `dd` | 2-digit day | `15` |
+| `HH` | 24-hour hour | `14` |
+| `mm` | Minutes | `30` |
+| `ss` | Seconds | `00` |
+| `XXX` | ISO timezone offset | `+00:00` or `Z` |
+| `z` | Timezone name | `UTC` |
+
+### Defining a named formatted type
+
+For reusable formats, define a named type with `@Format` in the schema and cast to it:
+
+```taxi
+@Format("yyyy-MM-dd'T'HH:mm:ssXXX")
+type IsoInstant inherits Instant
+
+@Format("dd/MM/yyyy")
+type UkDate inherits Date
+```
+
+In a query, cast to the formatted type:
+
+```taxi
+find { Event[] } as {
+  timestamp: (IsoInstant) EventTimestamp
+  date: (UkDate) EventDate
+}[]
+```
+
+## Date arithmetic
+
+Use `addDays`, `addMinutes`, and `addSeconds` to compute derived dates:
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Event {\n  name: EventName inherits String\n  eventDate: EventDate inherits Date\n}\nservice EventService {\n  operation getEvents(): Event[]\n}",
+  "query": "find { Event[] } as {\n  name: EventName\n  deadline: Date = addDays(EventDate, 14)\n  @Format(\"dd/MM/yyyy\")\n  displayDate: EventDate\n}[]",
+  "parameters": {},
+  "stubs": [{"operationName": "getEvents", "response": "[{\"name\": \"Conference\", \"eventDate\": \"2024-06-15\"}, {\"name\": \"Workshop\", \"eventDate\": \"2024-07-01\"}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"name\": \"Conference\", \"deadline\": \"2024-06-29\", \"displayDate\": \"15/06/2024\"}, {\"name\": \"Workshop\", \"deadline\": \"2024-07-15\", \"displayDate\": \"01/07/2024\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    `addDays` computes a deadline 14 days after each event date; `@Format` formats the original date for display.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+### Available date functions
+
+| Function | Description |
+|----------|-------------|
+| `parseDate(String)` | Parse a string into a date/time value |
+| `now()` | Current instant (with timezone) |
+| `currentDate()` | Current date |
+| `currentDateTime()` | Current date and time |
+| `currentTime()` | Current time |
+| `addDays(T, Int)` | Add days to a date or instant |
+| `addMinutes(T, Int)` | Add minutes |
+| `addSeconds(T, Int)` | Add seconds |
+
+## Common mistakes
+
+**Mixing up `Date` and `Instant`:**
+
+```taxi
+// Wrong — using Date for a system timestamp loses timezone information
+type CreatedAt inherits Date
+
+// Right — use Instant for timestamps
+type CreatedAt inherits Instant
+```
+
+**Hardcoding format in the type when you need flexibility:**
+
+```taxi
+// Wrong — format is baked into the type; you can't use a different format later
+@Format("dd/MM/yyyy")
+type OrderDate inherits Date
+
+// Right — keep the base type clean; apply @Format at the projection level
+type OrderDate inherits Date
+
+find { Order[] } as {
+  @Format("dd/MM/yyyy")
+  orderDate: OrderDate
+}[]
+```
+
+**Forgetting `@Format` applies to output only:**
+
+`@Format` controls how a date is *serialized* in query output. It does not affect how incoming data is *parsed*. Parsing is handled by the service's own serialization layer.
+
+## Summary
+
+Use `Instant` for timestamps, `Date` for calendar dates, `Time` for times without a date. Control output formatting with `@Format` — either inline on a projection field or on a named type definition. Use `addDays` and related functions for date arithmetic.
+
+Next: [Models](/docs/guides/models) — covers how to define data structures, nested objects, and model modifiers like `closed` and `parameter`.

@@ -1,0 +1,202 @@
+---
+title: The semantic type system
+description: Types, inheritance, and why meaning matters more than structure
+tags: types, semantics, inheritance, type-safety, core, tier-1, inherits
+tier: 1
+slug: semantic-type-system
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+In most type systems, `String` and `String` are the same thing — even if one is a customer ID and the other is an email address. Taxi's semantic type system fixes this: every value has a *meaning*, not just a shape. This meaning is what powers automatic data discovery, type-safe queries, and cross-service composition.
+
+## Defining a semantic type
+
+A semantic type wraps a primitive and gives it a name that describes what it means:
+
+```taxi
+type CustomerId inherits String
+type CustomerName inherits String
+type EmailAddress inherits String
+type OrderTotal inherits Decimal
+```
+
+These four types all hold the same kinds of values as their primitives — but they are distinct types. A `CustomerId` and an `EmailAddress` are both strings, but they cannot be confused with each other.
+
+Use semantic types for every field in a model:
+
+```taxi
+model Customer {
+  id: CustomerId
+  name: CustomerName
+  email: EmailAddress
+}
+```
+
+Compared to:
+
+```taxi
+// Wrong — every field is just String; meaning is lost
+model Customer {
+  id: String
+  name: String
+  email: String
+}
+```
+
+With the second definition, nothing in the system knows that `id` is a customer identifier, or that `email` is an email address. TaxiQL cannot use these fields for discovery or type-safe composition.
+
+## Queries resolve by type, not field name
+
+The most important consequence of semantic types: in a TaxiQL query, values are matched by their *type*, not their field name.
+
+This means that if a model calls its customer ID field `userId` instead of `id`, a query asking for `CustomerId` still finds it:
+
+<PlaygroundSnippet scenario={{
+  "schema": "type CustomerId inherits String\ntype CustomerName inherits String\n\nmodel Customer {\n  userId: CustomerId\n  displayName: CustomerName\n}",
+  "query": "given {\n  Customer[] = [\n    { userId: 'C1', displayName: 'Alice' },\n    { userId: 'C2', displayName: 'Bob' }\n  ]\n}\nfind { Customer[] } as {\n  id: CustomerId\n  name: CustomerName\n}[]",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"id\": \"C1\", \"name\": \"Alice\"}, {\"id\": \"C2\", \"name\": \"Bob\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    The projection asks for `CustomerId` and `CustomerName` — the engine finds them by type, regardless of the source field names (`userId`, `displayName`).
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+This is what "semantic" means: the *meaning* (`CustomerId`) is the contract, not the *structure* (the field name).
+
+## Type inheritance
+
+Types can inherit from other types, forming hierarchies that reflect real semantic relationships:
+
+```taxi
+// Base type for any identifier
+type Identifier inherits String
+
+// Specific identifier types
+type CustomerId inherits Identifier
+type OrderId inherits Identifier
+```
+
+`CustomerId` and `OrderId` are both `Identifier`s, but they are not the same type — you cannot pass a `CustomerId` where an `OrderId` is expected.
+
+Build hierarchies that reflect real relationships:
+
+```taxi
+type PhoneNumber inherits String
+type MobilePhoneNumber inherits PhoneNumber
+type WorkPhoneNumber inherits PhoneNumber
+```
+
+Inheritance is also how services can accept broader types. A service that takes an `Identifier` can be called with a `CustomerId` — the query engine knows `CustomerId` is an `Identifier`:
+
+<PlaygroundSnippet scenario={{
+  "schema": "type Identifier inherits String\ntype CustomerId inherits Identifier\ntype OrderId inherits Identifier\n\nmodel Customer {\n  id: CustomerId\n  name: CustomerName inherits String\n}\n\nservice CustomerService {\n  operation getCustomerById(id: Identifier): Customer\n}",
+  "query": "given { customerId: CustomerId = 'CUST-1' }\nfind { Customer }",
+  "parameters": {},
+  "stubs": [{"operationName": "getCustomerById", "response": "{\"id\": \"CUST-1\", \"name\": \"Alice\"}", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "{\"id\": \"CUST-1\", \"name\": \"Alice\"}"
+}}>
+  <PlaygroundSnippet.Description>
+    `getCustomerById` accepts an `Identifier`. The query provides a `CustomerId`, which inherits from `Identifier` — so the engine uses it as the argument.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Meaning over structure
+
+When two systems share a Taxi schema, they share the *meaning* of their data, not the exact shape. This allows systems to evolve independently while remaining interoperable.
+
+Consider two services that both hold customer data but model it differently:
+
+```taxi
+// Service A's model
+model CustomerV1 {
+  id: CustomerId
+  contact: EmailAddress
+  fullName: CustomerName
+}
+
+// Service B's model
+model CustomerRecord {
+  customerId: CustomerId
+  firstName: FirstName
+  lastName: LastName
+  email: EmailAddress
+}
+```
+
+Both models expose `CustomerId` and `EmailAddress`. A query that asks for those types will work against either model. The field names (`id` vs `customerId`, `contact` vs `email`) are irrelevant — the types are the contract.
+
+<PlaygroundSnippet scenario={{
+  "schema": "type Identifier inherits String\ntype CustomerId inherits Identifier\ntype OrderId inherits Identifier\n\nmodel Order {\n  id: OrderId\n  customerId: CustomerId\n  total: OrderTotal inherits Decimal\n}",
+  "query": "given {\n  Order[] = [\n    { id: 'ORD-001', customerId: 'C1', total: 99.99 },\n    { id: 'ORD-002', customerId: 'C2', total: 149.99 }\n  ]\n}\nfind { Order[] } as {\n  orderId: OrderId\n  total: OrderTotal\n}[]",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"orderId\": \"ORD-001\", \"total\": 99.99}, {\"orderId\": \"ORD-002\", \"total\": 149.99}]"
+}}>
+  <PlaygroundSnippet.Description>
+    Both `OrderId` and `CustomerId` inherit from `Identifier`, but they are distinct types. The projection asks for `OrderId` specifically — `CustomerId` is not returned in its place.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Common mistakes
+
+### Using a primitive where a semantic type belongs
+
+```taxi
+// Wrong — two Strings are indistinguishable; the query engine cannot
+// tell a CustomerId from an EmailAddress
+model Order {
+  customerId: String
+  customerEmail: String
+}
+
+// Right — each field carries meaning
+model Order {
+  customerId: CustomerId
+  customerEmail: EmailAddress
+}
+```
+
+### Putting fields inside a type
+
+```taxi
+// Wrong — types should be scalar; use a model for structured data
+type CustomerInfo {
+  name: String
+  email: String
+}
+
+// Right — define structure in a model, meaning in types
+type CustomerName inherits String
+type EmailAddress inherits String
+model Customer {
+  name: CustomerName
+  email: EmailAddress
+}
+```
+
+Types are intended to be shared across services as semantic contracts. When types carry fields, they become structural contracts — and you lose the loose coupling that makes Taxi useful.
+
+**Building inheritance hierarchies that don't reflect reality:**
+
+```taxi
+// Wrong — inheritance doesn't add meaning here
+type CustomerData inherits String
+
+// Right — each level of the hierarchy is a real specialisation
+type Identifier inherits String
+type CustomerId inherits Identifier
+```
+
+## Summary
+
+Semantic types give values meaning beyond their primitive representation. Defining types like `CustomerId inherits String` rather than using `String` directly is what allows the query engine to resolve data across services, and what keeps systems decoupled as they evolve.
+
+Next: [Primitive types, nullability, and collections](/docs/guides/primitive-types) — covers Taxi's built-in primitives, how to make fields optional, and working with arrays.
+
+For reference, see the [Semantic Types](/docs/language/semantic-types) and [Basic Types](/docs/language/basic-types) reference docs.

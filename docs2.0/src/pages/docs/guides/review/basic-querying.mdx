@@ -1,0 +1,206 @@
+---
+title: Basic querying
+description: Writing TaxiQL queries with find, given, filtering, and constraints
+tags: taxiql, find, given, filter, constraints, querying, tier-2
+tier: 2
+slug: basic-querying
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+TaxiQL queries declare *what* you want, not *how* to get it. You specify the types you need and the query engine discovers which services to call, in what order, to produce the result. This guide covers the fundamentals: `find`, `given`, filtering, and constraints.
+
+## The find block
+
+`find {}` is the core of every TaxiQL query. You declare what type you want, and TaxiQL works out how to retrieve it:
+
+```taxi
+// Fetch all customers
+find { Customer[] }
+
+// Fetch a single customer
+find { Customer }
+```
+
+`Type[]` returns a collection; `Type` (without brackets) returns a single instance.
+
+## Providing input with given
+
+`given {}` makes data available to the query context. You can provide a single value, an object, or an array:
+
+```taxi
+// Provide a scalar value
+given { customerId: CustomerId = 'C1' }
+find { Customer }
+
+// Provide an object
+given {
+  order: Order = { id: 'O1', status: 'PENDING', total: 150 }
+}
+find { Order }
+
+// Provide an array inline
+given {
+  people: Person[] = [
+    { name: 'Alice', age: 30 },
+    { name: 'Bob', age: 17 }
+  ]
+}
+find { Person[] }
+```
+
+<Callout type="warning" title="given does not filter">
+  `given` makes data *available* — it does not filter results. To restrict what comes back, use `.filter()` or a query constraint.
+</Callout>
+
+## Client-side filtering with .filter()
+
+Use `.filter()` inside `find {}` to restrict results after they've been fetched:
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Person {\n  name: PersonName inherits String\n  age: Age inherits Int\n}",
+  "query": "given {\n  people: Person[] = [\n    { name: 'Alice', age: 30 },\n    { name: 'Bob', age: 17 },\n    { name: 'Charlie', age: 25 }\n  ]\n}\nfind {\n  Person[].filter((Age) -> Age >= 18)\n}",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"name\": \"Alice\", \"age\": 30}, {\"name\": \"Charlie\", \"age\": 25}]"
+}}>
+  <PlaygroundSnippet.Description>
+    `.filter()` takes a lambda with a type parameter. The engine finds the field with that type and evaluates the predicate. `Bob` is excluded because his age is under 18.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+The `.filter()` call must be **inside** the `find {}` braces:
+
+```taxi
+// ✅ Correct
+find {
+  Person[].filter((Age) -> Age >= 18)
+}
+
+// ❌ Syntax error — filter is outside the braces
+find { Person[] }.filter((Age) -> Age >= 18)
+```
+
+### Chaining filters and combining conditions
+
+```taxi
+find {
+  Product[]
+    .filter((InStock) -> InStock == true)
+    .filter((Price) -> Price < 50)
+}
+
+// Or combine with && / ||
+find {
+  Customer[].filter((Customer) ->
+    Customer::Age > 18 && Customer::City == 'London'
+  )
+}
+```
+
+## Server-side constraints
+
+When a service operation declares an output contract, you can push a constraint to the server rather than fetching all data and filtering locally:
+
+```taxi
+// Server-side: only fetches the matching customer
+find { Person(FirstName == 'Alice') }
+
+// Client-side: fetches everyone then filters
+find { Person[].filter((FirstName) -> FirstName == 'Alice') }
+```
+
+Server-side constraints only work when the operation has a matching output contract declared:
+
+```taxi
+service PersonService {
+  // Shorthand contract — enables server-side constraint
+  operation findByName(
+    @PathVariable(value = "name") name: FirstName
+  ): Person(...)
+}
+```
+
+<PlaygroundSnippet scenario={{
+  "schema": "import com.orbitalhq.annotations.HttpService\nimport com.orbitalhq.annotations.HttpOperation\nimport com.orbitalhq.annotations.PathVariable\n\nmodel Person {\n  firstName: FirstName inherits String\n  lastName: LastName inherits String\n  age: Age inherits Int\n}\n\n@HttpService(baseUrl = \"https://api.example.com\")\nservice PersonService {\n  @HttpOperation(method = \"GET\", url = \"/people/{name}\")\n  operation findByName(\n    @PathVariable(value = \"name\") name: FirstName\n  ): Person(...)\n}",
+  "query": "find { Person(FirstName == 'Alice') }",
+  "parameters": {},
+  "stubs": [{"operationName": "findByName", "response": "{\"firstName\": \"Alice\", \"lastName\": \"Smith\", \"age\": 30}", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "{\"firstName\": \"Alice\", \"lastName\": \"Smith\", \"age\": 30}"
+}}>
+  <PlaygroundSnippet.Description>
+    The output contract `Person(...)` on `findByName` allows the `FirstName == 'Alice'` constraint to be matched and the correct operation called directly.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Choosing between given, constraints, and filter
+
+| Situation | Approach |
+|-----------|----------|
+| Operation has no parameters | `.filter()` after fetching all data |
+| Operation takes a parameter, no output contract | `given { X = value }` to supply input |
+| Operation has an output contract | `find { Type(X == value) }` constraint |
+
+When in doubt, check how the operation is declared in the schema. The contract (or lack of one) determines which approach is valid.
+
+## Named queries
+
+Wrap a query in a `query` block to give it a name and reuse it:
+
+```taxi
+query ActiveCustomers {
+  find {
+    Customer[].filter((AccountStatus) -> AccountStatus == 'active')
+  }
+}
+```
+
+Named queries can also be published as HTTP endpoints — see [Publishing queries](/docs/guides/mutations).
+
+## Supported filter operators
+
+| Operator | Meaning |
+|----------|---------|
+| `==` | Equal to |
+| `!=` | Not equal to |
+| `>` | Greater than |
+| `>=` | Greater than or equal to |
+| `<` | Less than |
+| `<=` | Less than or equal to |
+| `&&` | Logical AND |
+| `\|\|` | Logical OR |
+| `in` | Contained in list |
+| `!in` | Not in list |
+
+## Common mistakes
+
+**Putting `filter` outside `find {}`:**
+
+```taxi
+// ❌ Syntax error
+find { Order[] }.filter((OrderStatus) -> OrderStatus == 'PENDING')
+
+// ✅ Correct
+find { Order[].filter((OrderStatus) -> OrderStatus == 'PENDING') }
+```
+
+**Using `given` to filter results:**
+
+```taxi
+// ❌ given makes data AVAILABLE — it does not filter
+given { status: OrderStatus = 'PENDING' }
+find { Order[] }
+// Returns all orders regardless of status
+
+// ✅ Use filter or constraint to restrict results
+find { Order[].filter((OrderStatus) -> OrderStatus == 'PENDING') }
+```
+
+## Summary
+
+TaxiQL queries are type-driven: declare what you want, and the engine discovers how to get it. Use `.filter()` for client-side filtering, and constraints for server-side filtering when operations declare output contracts. `given` supplies input data to the query context but does not filter results.
+
+Next: [Projections](/docs/guides/projections) — covers reshaping and transforming query results with `as`.

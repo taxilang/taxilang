@@ -1,0 +1,172 @@
+---
+title: Mutations
+description: Writing data with call and write operations in TaxiQL
+tags: mutations, write, call, operations, tier-2
+tier: 2
+slug: mutations
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+TaxiQL never modifies data implicitly. Read operations are discovered and called automatically during queries, but write operations must always be invoked explicitly with the `call` directive. This separation ensures mutations only happen when you intend them.
+
+## Declaring write operations
+
+Mark a service operation with the `write` keyword to indicate it modifies data:
+
+```taxi
+service CustomerDb {
+  // Read — called automatically during data discovery
+  operation getCustomer(CustomerId): Customer
+
+  // Write — must be invoked explicitly with call
+  write operation saveCustomer(Customer): Customer
+
+  // Write with no return value
+  write operation deleteCustomer(CustomerId): Boolean
+}
+```
+
+The `write` keyword prevents the query engine from invoking these operations during automatic data discovery.
+
+## Calling write operations
+
+Use `call Service::operationName` to invoke a write operation:
+
+```taxi
+// 1. Supply data with given, then call the write operation
+given {
+  customer: Customer = { id: 'CUST-001', name: 'Alice' }
+}
+call CustomerDb::saveCustomer
+
+// 2. Find data, then write it
+find { Person }
+call PersonService::updatePerson
+
+// 3. Find, transform, then write
+find { Film[] } as {
+  id: FilmId
+  title: Title
+  normalizedTitle: String = upperCase(Title)
+}
+call FilmDatabase::saveFilm
+```
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Customer {\n  id: CustomerId inherits String\n  name: CustomerName inherits String\n  email: EmailAddress inherits String\n}\nservice CustomerDb {\n  write operation saveCustomer(Customer): Customer\n}",
+  "query": "given {\n  customer: Customer = { id: 'CUST-001', name: 'Alice', email: 'alice@example.com' }\n}\ncall CustomerDb::saveCustomer",
+  "parameters": {},
+  "stubs": [{"operationName": "saveCustomer", "response": "", "echoInput": true}],
+  "expectedJson": "{\"id\": \"CUST-001\", \"name\": \"Alice\", \"email\": \"alice@example.com\"}"
+}}>
+  <PlaygroundSnippet.Description>
+    `given` provides the `Customer` data, and `call` invokes `saveCustomer`. TaxiQL passes the `Customer` from context as the operation argument automatically.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## How inputs are constructed
+
+TaxiQL automatically builds the operation's input from data available in the query context. If the write operation takes a `Customer`, TaxiQL looks for `Customer` (or the types needed to construct one) in scope.
+
+This means you can combine a `find` with a projection and a `call`:
+
+```taxi
+find { RawImport[] } as {
+  id: CustomerId
+  name: CustomerName
+  email: EmailAddress
+} as Customer[]
+call CustomerDb::saveCustomer
+```
+
+TaxiQL discovers `RawImport`, transforms it into `Customer`, and passes each result to `saveCustomer`.
+
+## Single vs batch operations
+
+The input type determines whether the operation processes items one at a time or in a batch:
+
+```taxi
+service FilmService {
+  // Processes one Film at a time
+  write operation saveSingle(Film): Film
+
+  // Processes the entire collection at once
+  write operation saveBatch(Film[]): Film[]
+}
+```
+
+When you write `call FilmService::saveSingle` after a `find { Film[] }`, TaxiQL calls `saveSingle` once per film. With `saveBatch`, it calls the operation once with the entire array.
+
+## Publishing write operations as HTTP endpoints
+
+Combine `@HttpOperation` and `@RequestBody` to expose a mutation as a POST endpoint:
+
+```taxi
+import taxi.http.HttpOperation
+import taxi.http.RequestBody
+
+@HttpOperation(method = "POST", url = "/api/q/customers")
+query CreateCustomer(@RequestBody body: Customer) {
+  given { body }
+  call CustomerDb::saveCustomer
+}
+```
+
+## Mutations with projections
+
+You can project the write operation's result just like a read query:
+
+```taxi
+given {
+  customer: Customer = { id: 'C1', name: 'Alice' }
+}
+call CustomerDb::saveCustomer
+find { Customer } as {
+  id: CustomerId
+  name: CustomerName
+  savedAt: CreatedAt
+}
+```
+
+<Callout type="note" title="Order of execution">
+  When a query contains both `find {}` and `call`, the `find` populates context first, then `call` is executed. The result of the `call` is what gets projected or returned.
+</Callout>
+
+## Common mistakes
+
+**Forgetting the `write` keyword:**
+
+```taxi
+// ❌ Without write, TaxiQL may call this during discovery
+service MyService {
+  operation saveCustomer(Customer): Customer
+}
+
+// ✅ Mark it write to prevent implicit invocation
+service MyService {
+  write operation saveCustomer(Customer): Customer
+}
+```
+
+**Trying to use find constraints with write operations:**
+
+```taxi
+// ❌ find constraints don't apply to write operations
+find { Customer(CustomerId == 'C1') }
+call CustomerDb::saveCustomer
+
+// ✅ Supply input with given, then call
+given { id: CustomerId = 'C1' }
+find { Customer }
+call CustomerDb::saveCustomer
+```
+
+## Summary
+
+Write operations are declared with the `write` keyword and must be invoked explicitly with `call`. TaxiQL automatically constructs inputs from the available query context. Use `given {}` to supply data for calls that don't need a preceding `find`.
+
+Next: [Functions](/docs/guides/functions) — covers defining and using reusable functions in schemas and queries.

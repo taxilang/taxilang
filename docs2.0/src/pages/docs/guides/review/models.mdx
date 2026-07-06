@@ -1,0 +1,174 @@
+---
+title: Models
+description: Defining data shapes, field types, and model modifiers in Taxi
+tags: models, fields, closed, parameter, nested, inheritance, structure, tier-1
+tier: 1
+slug: models
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Models define the data structures that your services produce and consume — JSON responses, database records, event payloads. Every field in a model should use a semantic type rather than a raw primitive.
+
+## Defining a model
+
+```taxi
+model Customer {
+  id: CustomerId
+  name: CustomerName
+  email: EmailAddress
+}
+```
+
+Fields reference semantic types. You can declare inline types directly in the model:
+
+```taxi
+model Customer {
+  id: CustomerId inherits String
+  name: CustomerName inherits String
+  email: EmailAddress inherits String
+}
+```
+
+Both forms are equivalent. The inline declaration is convenient for quick definitions; named type declarations are better for types shared across multiple models.
+
+## Nested models and optional fields
+
+Models can reference other models. Fields are non-nullable by default; append `?` for optional ones:
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Address {\n  street: StreetAddress inherits String\n  city: City inherits String\n  postcode: PostCode inherits String\n}\nmodel Customer {\n  id: CustomerId inherits String\n  name: CustomerName inherits String\n  email: EmailAddress inherits String\n  address: Address\n  phone: PhoneNumber? inherits String\n}",
+  "query": "given {\n  Customer[] = [\n    { id: 'C1', name: 'Alice', email: 'alice@example.com', address: { street: '10 Main St', city: 'London', postcode: 'SW1A 1AA' }, phone: null },\n    { id: 'C2', name: 'Bob', email: 'bob@example.com', address: { street: '5 Park Rd', city: 'Manchester', postcode: 'M1 1AE' }, phone: '+441234567890' }\n  ]\n}\nfind { Customer[] } as {\n  id: CustomerId\n  name: CustomerName\n  city: City\n}[]",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"id\": \"C1\", \"name\": \"Alice\", \"city\": \"London\"}, {\"id\": \"C2\", \"name\": \"Bob\", \"city\": \"Manchester\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    The projection asks for `City`, which is nested inside `Address`. TaxiQL traverses the structure by type, so you don't need to navigate `customer.address.city` explicitly.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Inline nested objects
+
+You can define a nested structure inline without creating a separate named model:
+
+```taxi
+model Order {
+  orderId: OrderId
+  shippingAddress: {
+    street: StreetAddress
+    city: City
+    country: CountryCode
+  }
+}
+```
+
+Named models are preferred when the structure is shared — inline objects are useful for one-off shapes that won't be reused.
+
+## Model modifiers: closed and parameter
+
+By default, TaxiQL can construct a model by combining available data and calling services to populate missing fields. Two modifiers restrict this behaviour.
+
+### closed
+
+A `closed` model can only be obtained from a service call — TaxiQL will never try to construct it by combining fields from other sources. Use this for models with system-managed fields (timestamps, internal scores, computed fields):
+
+```taxi
+closed model CustomerRecord {
+  id: CustomerId
+  name: CustomerName
+  score: InternalScore    // computed by the system — must not be synthesised
+  createdAt: Timestamp    // system-managed — must not be synthesised
+}
+```
+
+<PlaygroundSnippet scenario={{
+  "schema": "closed model CustomerRecord {\n  id: CustomerId inherits String\n  name: CustomerName inherits String\n  score: InternalScore inherits Int\n}\nservice CustomerService {\n  operation getCustomer(CustomerId): CustomerRecord\n}",
+  "query": "given { customerId: CustomerId = 'C1' }\nfind { CustomerRecord }",
+  "parameters": {},
+  "stubs": [{"operationName": "getCustomer", "response": "{\"id\": \"C1\", \"name\": \"Alice\", \"score\": 95}", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "{\"id\": \"C1\", \"name\": \"Alice\", \"score\": 95}"
+}}>
+  <PlaygroundSnippet.Description>
+    `closed` ensures `CustomerRecord` can only come from `getCustomer` — TaxiQL won't try to synthesise it.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+### parameter
+
+A `parameter` model is only constructed when it's needed as input to a service call — not for general query results:
+
+```taxi
+parameter model CreateOrderRequest {
+  customerId: CustomerId
+  items: OrderItem[]
+  shippingAddress: Address
+}
+
+service OrderService {
+  operation createOrder(CreateOrderRequest): Order
+}
+```
+
+TaxiQL will build a `CreateOrderRequest` from available data only when it needs to call `createOrder`. It won't construct this model as a query result.
+
+### Model types summary
+
+| Modifier | Behaviour |
+|----------|-----------|
+| *(none)* | TaxiQL constructs freely for queries and projections |
+| `closed` | Only obtained from service calls; never constructed |
+| `parameter` | Only constructed as input to service calls |
+| `parameter closed` | Constructed as operation input; never as query result |
+
+## Model inheritance
+
+Models can inherit fields from a base model:
+
+```taxi
+model PersonBase {
+  id: PersonId
+  firstName: FirstName
+  lastName: LastName
+}
+
+model Employee inherits PersonBase {
+  employeeId: EmployeeId
+  department: DepartmentName
+}
+```
+
+<Callout type="note" title="Prefer composition over inheritance">
+  Model inheritance creates coupling between models. Prefer referencing shared types across separate models rather than building deep inheritance chains.
+</Callout>
+
+## Common mistakes
+
+**Using raw primitive types for fields:**
+
+```taxi
+// Wrong — id and email are just Strings; no semantic meaning
+model Customer {
+  id: String
+  email: String
+}
+
+// Right
+model Customer {
+  id: CustomerId
+  email: EmailAddress
+}
+```
+
+**Omitting `closed` on system-managed models:**
+
+If a model has fields that should only come from a specific service (computed scores, system timestamps), mark it `closed`. Without it, TaxiQL may try to synthesise the model from unrelated data sources.
+
+## Summary
+
+Models define the structure of your data using semantic-typed fields. Nested models are traversed by type in queries — you don't need to navigate by field name. Use `closed` for models that should only ever come from a service, and `parameter` for models used only as operation inputs.
+
+Next: [Enums](/docs/guides/enums) — covers defining enumerated values, enum synonyms, and mapping between enum sets.

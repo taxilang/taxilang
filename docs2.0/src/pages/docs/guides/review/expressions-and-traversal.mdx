@@ -1,0 +1,262 @@
+---
+title: Expressions and traversal
+description: Type traversal with ::, inline expressions, when conditionals, and expression types
+tags: expressions, traversal, when, conditional, inline, expression-types, type-traversal, tier-2
+tier: 2
+slug: expressions-and-traversal
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+TaxiQL lets you compute derived values inline inside projections, navigate nested structures by type with `::`, and define reusable business logic as expression types in the schema. This guide covers all three.
+
+## Type traversal with ::
+
+The `::` operator performs deep type traversal — it searches recursively through all nesting levels to find a field of the given type. This keeps queries resilient to schema changes:
+
+```taxi
+// Navigate to PostCode anywhere inside Customer
+Customer::PostCode
+
+// Be more specific if needed
+Customer::Address::PostCode
+```
+
+Compare with field-name access (`.`), which requires exact structural knowledge:
+
+```taxi
+// Requires knowing the exact field path
+customer.address.postcode
+```
+
+Prefer `::` over `.` in projections — it stays correct even when field names change.
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Address {\n  street: StreetAddress inherits String\n  city: City inherits String\n  postcode: PostCode inherits String\n}\nmodel Customer {\n  id: CustomerId inherits String\n  name: CustomerName inherits String\n  address: Address\n}",
+  "query": "given {\n  Customer[] = [\n    { id: 'C1', name: 'Alice', address: { street: '10 Main St', city: 'London', postcode: 'SW1A 1AA' } },\n    { id: 'C2', name: 'Bob', address: { street: '5 Park Rd', city: 'Manchester', postcode: 'M1 1AE' } }\n  ]\n}\nfind { Customer[] } as {\n  name: CustomerName\n  postcode: PostCode\n  city: City\n}[]",
+  "parameters": {},
+  "stubs": [],
+  "expectedJson": "[{\"name\": \"Alice\", \"postcode\": \"SW1A 1AA\", \"city\": \"London\"}, {\"name\": \"Bob\", \"postcode\": \"M1 1AE\", \"city\": \"Manchester\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    `PostCode` and `City` are nested inside `Address`, which is inside `Customer`. The projection resolves them by type without requiring explicit path navigation.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+### Ambiguous traversal
+
+When `::` finds multiple fields of the requested type, the result is `null` rather than an error. This happens when the same type appears on multiple instances — for example, multiple passengers each having a `PersonName`:
+
+```taxi
+// ❌ Returns null if PersonName appears on multiple passengers
+passengerName: PersonName
+
+// ✅ Return all as an array
+allNames: PersonName[]
+
+// ✅ Navigate to a specific item
+firstName: flight.passengers.getAtIndex(0)::PersonName
+```
+
+## Inline expressions
+
+Compute values directly inside projections using arithmetic, string functions, and comparisons:
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Employee {\n  firstName: FirstName inherits String\n  lastName: LastName inherits String\n  monthlySalary: MonthlySalary inherits Decimal\n}\nservice EmployeeService {\n  operation getEmployees(): Employee[]\n}",
+  "query": "find { Employee[] } as {\n  fullName: String = concat(FirstName, ' ', LastName)\n  annualSalary: Decimal = MonthlySalary * 12\n}[]",
+  "parameters": {},
+  "stubs": [{"operationName": "getEmployees", "response": "[{\"firstName\": \"Alice\", \"lastName\": \"Smith\", \"monthlySalary\": 5000.0}, {\"firstName\": \"Bob\", \"lastName\": \"Jones\", \"monthlySalary\": 4500.0}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"fullName\": \"Alice Smith\", \"annualSalary\": 60000.0}, {\"fullName\": \"Bob Jones\", \"annualSalary\": 54000.0}]"
+}}>
+  <PlaygroundSnippet.Description>
+    `concat` joins strings together. `MonthlySalary * 12` computes the annual salary inline. Both reference types directly — TaxiQL resolves them from the current `Employee` in scope.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+### Using type references in expressions
+
+Reference values by type in expressions (preferred) rather than by field name:
+
+```taxi
+// ✅ Type-based — resilient to field renames
+utilization: Decimal = (SoldSeats / TotalSeats) * 100
+
+// ⚠️ Field-based — requires named scope variable
+utilization: Decimal = (f.soldSeats / f.totalSeats) * 100
+```
+
+Use `this.fieldName` or named scope variables only when the same type appears on multiple fields and you need to disambiguate:
+
+```taxi
+model Transfer {
+  sourceAmount: Money
+  targetAmount: Money
+}
+
+// Money is ambiguous — use named scope to disambiguate
+find { Transfer[] } as (t: Transfer) -> {
+  difference: Decimal = t.sourceAmount - t.targetAmount
+}[]
+```
+
+## when expressions
+
+Use `when` for conditional logic in projections. Always include an `else` branch:
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Order {\n  id: OrderId inherits String\n  total: OrderTotal inherits Decimal\n}\nservice OrderService {\n  operation getOrders(): Order[]\n}",
+  "query": "find { Order[] } as {\n  id: OrderId\n  tier: String = when {\n    OrderTotal >= 1000 -> \"Premium\"\n    OrderTotal >= 100  -> \"Standard\"\n    else               -> \"Basic\"\n  }\n}[]",
+  "parameters": {},
+  "stubs": [{"operationName": "getOrders", "response": "[{\"id\": \"O1\", \"total\": 1500.0}, {\"id\": \"O2\", \"total\": 50.0}, {\"id\": \"O3\", \"total\": 300.0}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"id\": \"O1\", \"tier\": \"Premium\"}, {\"id\": \"O2\", \"tier\": \"Basic\"}, {\"id\": \"O3\", \"tier\": \"Standard\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    Conditions are evaluated top-to-bottom; the first match wins. The `else` branch handles any order not matched by the previous conditions.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+### when with multiple conditions
+
+Combine conditions with `&&` and `||`:
+
+```taxi
+segment: String = when {
+  LifetimeValue > 10000 && DaysSinceLastOrder < 30 -> "VIP Active"
+  LifetimeValue > 10000                            -> "VIP Dormant"
+  DaysSinceLastOrder < 90                          -> "Regular Active"
+  else                                             -> "At Risk"
+}
+```
+
+<Callout type="warning" title="Always include else">
+  A `when` expression without an `else` branch is a compile error.
+</Callout>
+
+## Expression types
+
+Define reusable calculations as types in the schema. Once defined, use them like any other type in queries:
+
+```taxi
+// Define in schema
+type AnnualSalary inherits Decimal = (monthly: MonthlySalary) -> monthly * 12
+type FullName inherits String = (first: FirstName, last: LastName) -> concat(first, ' ', last)
+
+// Use in queries
+find { Employee[] } as {
+  name: FullName
+  annualPay: AnnualSalary
+}[]
+```
+
+The engine evaluates the expression automatically whenever the type is needed.
+
+### Composing expression types
+
+Expression types can reference other expression types:
+
+```taxi
+type TaxAmount inherits Decimal = (p: Price, r: TaxRate) -> p * r
+type PriceWithTax inherits Decimal = (p: Price, t: TaxAmount) -> p + t
+```
+
+TaxiQL resolves `TaxAmount` first, then uses it to compute `PriceWithTax`.
+
+### Conditional expression types
+
+Use `when` in an expression type for reusable categorisation logic:
+
+```taxi
+type CustomerSegment inherits String = when {
+  LifetimeValue > 10000 && DaysSinceLastOrder < 30 -> "VIP Active"
+  LifetimeValue > 10000                            -> "VIP Dormant"
+  else                                             -> "Standard"
+}
+```
+
+### Expression types reference types, not field names
+
+Expression types can only reference semantic types — not raw field names or `this`:
+
+```taxi
+// ❌ Wrong — field names not valid in expression types
+type Bad inherits Decimal = this.totalSeats - this.soldSeats
+
+// ✅ Correct — semantic types
+type RemainingSeats inherits Int = (total: TotalSeats, sold: SoldSeats) -> total - sold
+```
+
+## Expression types as traversal nodes
+
+Because expression types are types, they can appear in `::` chains:
+
+```taxi
+type PrimaryContact inherits Contact =
+  (contacts: Contact[]) -> contacts.single((IsPrimary) -> IsPrimary == true)
+
+// Navigate through PrimaryContact to reach EmailAddress
+type PrimaryEmail inherits EmailAddress = PrimaryContact::EmailAddress
+```
+
+In a query:
+
+```taxi
+find { Case[] } as {
+  contactEmail: PrimaryEmail
+  // Or inline:
+  contactName: PrimaryContact::ContactName
+}[]
+```
+
+## Date formatting
+
+Use `@Format` to control how date and time values appear in output:
+
+```taxi
+find { Event[] } as {
+  name: EventName
+  @Format("dd/MM/yyyy HH:mm")
+  displayTime: OccurredAt
+
+  @Format("yyyy-MM-dd'T'HH:mm:ssXXX")
+  isoTime: OccurredAt
+}[]
+```
+
+The same source type (`OccurredAt`) can appear multiple times with different formats.
+
+## Common mistakes
+
+**Missing `else` in when:**
+
+```taxi
+// ❌ Compile error — missing else
+tier: String = when {
+  OrderTotal > 1000 -> "Premium"
+}
+
+// ✅ Always include else
+tier: String = when {
+  OrderTotal > 1000 -> "Premium"
+  else -> "Standard"
+}
+```
+
+**Using field names in expression types:**
+
+```taxi
+// ❌ Cannot reference field names in schema-defined expression types
+type Broken inherits Decimal = this.price * this.quantity
+
+// ✅ Use semantic types with explicit inputs
+type LineTotal inherits Decimal = (p: Price, q: Quantity) -> p * q
+```
+
+## Summary
+
+`::` traverses nested structures by type, keeping queries resilient to field renames. Inline expressions let you compute derived values using arithmetic, string functions, and `when` conditionals. Expression types make business logic reusable across queries by defining calculations as named types in the schema.
+
+Next: [Mutations](/docs/guides/mutations) — covers writing data with `call` and write operations.

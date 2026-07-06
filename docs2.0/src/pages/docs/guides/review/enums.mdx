@@ -1,0 +1,155 @@
+---
+title: Enums
+description: Defining enumerated values and mapping between enum sets in Taxi
+tags: enums, synonym, mapping, values, filtering, tier-1
+tier: 1
+slug: enums
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Enums define a fixed set of named values. In Taxi they go further than most languages — you can attach raw values to enum members, and declare synonym relationships between enums from different systems so TaxiQL can map between them automatically.
+
+## Basic enums
+
+```taxi
+enum OrderStatus {
+  PENDING,
+  PROCESSING,
+  SHIPPED,
+  DELIVERED
+}
+```
+
+Reference an enum in a model like any other type:
+
+```taxi
+model Order {
+  id: OrderId
+  status: OrderStatus
+}
+```
+
+<PlaygroundSnippet scenario={{
+  "schema": "enum OrderStatus {\n  PENDING,\n  PROCESSING,\n  SHIPPED,\n  DELIVERED\n}\nmodel Order {\n  id: OrderId inherits String\n  status: OrderStatus\n  total: OrderTotal inherits Decimal\n}\nservice OrderService {\n  operation getOrders(): Order[]\n}",
+  "query": "find { Order[].filter((OrderStatus) -> OrderStatus == 'PENDING') }",
+  "parameters": {},
+  "stubs": [{"operationName": "getOrders", "response": "[{\"id\": \"O1\", \"status\": \"PENDING\", \"total\": 99.99}, {\"id\": \"O2\", \"status\": \"SHIPPED\", \"total\": 49.50}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "{\"id\": \"O1\", \"status\": \"PENDING\", \"total\": 99.99}"
+}}>
+  <PlaygroundSnippet.Description>
+    Filtering orders by `OrderStatus`. Enum values are compared as strings matching the member name.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Enums with explicit values
+
+Attach a raw value to each member. This is useful when your system uses codes or abbreviations that differ from the human-readable name:
+
+```taxi
+enum CountryCode {
+  UK("GBP"),
+  US("USD"),
+  EU("EUR")
+}
+```
+
+The raw value (`"GBP"`) is what appears in serialized data. When TaxiQL parses `"GBP"` from a service response, it matches to `CountryCode.UK`.
+
+<PlaygroundSnippet scenario={{
+  "schema": "enum CountryCode {\n  UK(\"GBP\"),\n  US(\"USD\"),\n  EU(\"EUR\")\n}\nmodel Payment {\n  amount: Amount inherits Decimal\n  currency: CountryCode\n}\nservice PaymentService {\n  operation getPayments(): Payment[]\n}",
+  "query": "find { Payment[] } as {\n  amount: Amount\n  currency: CountryCode\n}[]",
+  "parameters": {},
+  "stubs": [{"operationName": "getPayments", "response": "[{\"amount\": 100.0, \"currency\": \"GBP\"}, {\"amount\": 200.0, \"currency\": \"USD\"}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"amount\": 100.0, \"currency\": \"GBP\"}, {\"amount\": 200.0, \"currency\": \"USD\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    The service returns currency codes as `"GBP"` and `"USD"`. TaxiQL matches them to the enum by raw value.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Enum synonyms
+
+Different systems often use different names for the same concept. Synonyms let you declare that two enum members mean the same thing — TaxiQL then maps between them automatically:
+
+```taxi
+enum StatusEn {
+  Active,
+  Inactive
+}
+
+enum StatusFr {
+  Actif synonym of StatusEn.Active,
+  Inactif synonym of StatusEn.Inactive
+}
+```
+
+Synonym relationships are **bidirectional**: if `Actif` is a synonym of `Active`, then `Active` is also a synonym of `Actif`. They are also **transitive**: if A synonyms B and B synonyms C, then A synonyms C.
+
+<PlaygroundSnippet scenario={{
+  "schema": "enum StatusEn {\n  Active,\n  Inactive\n}\nenum StatusFr {\n  Actif synonym of StatusEn.Active,\n  Inactif synonym of StatusEn.Inactive\n}\nmodel Account {\n  id: AccountId inherits String\n  status: StatusFr\n}\nservice AccountService {\n  operation getAccounts(): Account[]\n}",
+  "query": "find { Account[] } as {\n  id: AccountId\n  status: StatusEn\n}[]",
+  "parameters": {},
+  "stubs": [{"operationName": "getAccounts", "response": "[{\"id\": \"A1\", \"status\": \"Actif\"}, {\"id\": \"A2\", \"status\": \"Inactif\"}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"id\": \"A1\", \"status\": \"Active\"}, {\"id\": \"A2\", \"status\": \"Inactive\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    The service returns French status values. The projection asks for `StatusEn` — TaxiQL maps `Actif` → `Active` and `Inactif` → `Inactive` using the synonym declaration.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Lenient matching
+
+By default, enum matching is exact (case-sensitive). Use `lenient` to allow case-insensitive matching:
+
+```taxi
+lenient enum Country {
+  NZ("New Zealand"),
+  AU("Australia")
+}
+```
+
+With `lenient`, `"new zealand"`, `"NEW ZEALAND"`, and `"New Zealand"` all match `Country.NZ`.
+
+## Default values
+
+Use `default` to specify a fallback for unrecognised values:
+
+```taxi
+enum OrderStatus {
+  PENDING,
+  SHIPPED,
+  default UNKNOWN
+}
+```
+
+If a service returns a status value that doesn't match any member, TaxiQL uses `UNKNOWN` instead of erroring.
+
+## Common mistakes
+
+**Comparing enum values to their name vs their raw value:**
+
+When an enum has explicit values, filtering compares against the raw value (what's in the data), not the member name:
+
+```taxi
+enum Priority {
+  HIGH("H"),
+  LOW("L")
+}
+
+// Correct — compare to the raw value as it appears in the data
+find { Task[].filter((Priority) -> Priority == 'H') }
+```
+
+**Forgetting synonym direction:**
+
+Synonyms are declared in one direction but are bidirectional. You don't need to repeat the declaration on both enums.
+
+## Summary
+
+Enums define fixed value sets. Attach raw values when your data uses codes that differ from member names. Use synonyms to map between equivalent enum sets from different systems — TaxiQL handles the conversion automatically.
+
+Next: [Policies](/docs/guides/policies) — covers controlling data access and field-level visibility.

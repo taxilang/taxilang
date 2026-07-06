@@ -1,0 +1,209 @@
+---
+title: Projections
+description: Reshaping and transforming query output with as blocks in TaxiQL
+tags: projections, as, reshape, transform, spread, iteration, aggregation, tier-2
+tier: 2
+slug: projections
+---
+
+import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
+
+## Overview
+
+Projections reshape query results using the `as` keyword. You define the output structure you want, and TaxiQL maps the source data into it — renaming fields, computing values, and automatically calling services to populate missing data.
+
+## Basic projections
+
+Append `as { ... }[]` after a `find {}` to define the output shape:
+
+```taxi
+find { Film[] } as {
+  title: Title
+  year: YearReleased
+}[]
+```
+
+Each entry maps an output field name to a source type. TaxiQL resolves each type from the current object in scope — here, each `Film`.
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Film {\n  id: FilmId inherits Int\n  title: Title inherits String\n  year: YearReleased inherits Int\n  director: DirectorName inherits String\n}\nservice FilmService {\n  operation getFilms(): Film[]\n}",
+  "query": "find { Film[] } as {\n  title: Title\n  year: YearReleased\n  director: DirectorName\n}[]",
+  "parameters": {},
+  "stubs": [{"operationName": "getFilms", "response": "[{\"id\": 1, \"title\": \"Inception\", \"year\": 2010, \"director\": \"Christopher Nolan\"}, {\"id\": 2, \"title\": \"The Matrix\", \"year\": 1999, \"director\": \"The Wachowskis\"}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"title\": \"Inception\", \"year\": 2010, \"director\": \"Christopher Nolan\"}, {\"title\": \"The Matrix\", \"year\": 1999, \"director\": \"The Wachowskis\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    The projection selects three fields from `Film`, excluding `id`. The output uses the field names defined in the projection, while values are resolved by semantic type.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## The [] suffix matters
+
+When projecting a collection, the `[]` at the end of the `as {}` block is essential:
+
+```taxi
+// ✅ Iterates over each Film — returns Film[]
+find { Film[] } as {
+  title: Title
+}[]
+
+// ❌ Aggregates the whole collection — returns a single object
+find { Film[] } as {
+  title: Title
+}
+```
+
+Without `[]`, TaxiQL treats the entire collection as the input to a single transformation.
+
+## Projecting to a named type
+
+Instead of an inline block, project to an existing model:
+
+```taxi
+model FilmSummary {
+  title: Title
+  year: YearReleased
+}
+
+find { Film[] } as FilmSummary[]
+```
+
+TaxiQL maps each `Film` to `FilmSummary` by matching field types.
+
+## The spread operator
+
+Include all source fields without listing them individually:
+
+```taxi
+// Include everything
+find { Film[] } as {
+  ...
+}[]
+
+// Include everything except specific fields
+find { Film[] } as {
+  ... except { id, internalRating }
+}[]
+
+// Add a new field and include the rest
+find { Film[] } as {
+  upperTitle: String = upperCase(Title)
+  ...
+}[]
+```
+
+<Callout type="note" title="Spread position">
+  The spread operator (`...`) must be the last entry in the field list.
+</Callout>
+
+<PlaygroundSnippet scenario={{
+  "schema": "model Film {\n  id: FilmId inherits Int\n  title: Title inherits String\n  year: YearReleased inherits Int\n  director: DirectorName inherits String\n  internalRating: InternalRating inherits Decimal\n}\nservice FilmService {\n  operation getFilms(): Film[]\n}",
+  "query": "find { Film[] } as {\n  ... except { id, internalRating }\n}[]",
+  "parameters": {},
+  "stubs": [{"operationName": "getFilms", "response": "[{\"id\": 1, \"title\": \"Inception\", \"year\": 2010, \"director\": \"Christopher Nolan\", \"internalRating\": 9.5}]", "echoInput": false, "conditionalResponses": []}],
+  "expectedJson": "[{\"title\": \"Inception\", \"year\": 2010, \"director\": \"Christopher Nolan\"}]"
+}}>
+  <PlaygroundSnippet.Description>
+    `... except` includes all fields from `Film` and then removes `id` and `internalRating` from the output.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+## Projections and data discovery
+
+Projections can request types not present on the source model. TaxiQL automatically calls services to populate missing fields:
+
+```taxi
+model Purchase {
+  customerId: CustomerId
+  amount: Money
+}
+model Customer {
+  @Id id: CustomerId
+  name: CustomerName
+}
+
+// CustomerName is not on Purchase — TaxiQL calls CustomerService to find it
+find { Purchase[] } as {
+  amount: Money
+  customerName: CustomerName
+}[]
+```
+
+## Iteration vs transformation
+
+The behaviour of `as` depends on the types involved:
+
+| Pattern | Behaviour |
+|---------|-----------|
+| `A[] as B[]` | Iterates — each element of `A[]` becomes a `B` |
+| `A as B` | Transforms — single `A` becomes single `B` |
+| `A[] as B` | Aggregates — whole collection becomes one `B` |
+| `A as B[]` | Transforms — single `A` produces `B[]` (does not iterate) |
+
+A common mistake is expecting `A as B[]` to iterate. It doesn't — it transforms the single object `A` into a collection `B[]`. To iterate over nested items, chain projections:
+
+```taxi
+// ❌ FilmResponse is a single object — does not iterate
+find { FilmResponse } as {
+  title: Title
+}[]
+
+// ✅ First extract Film[], then iterate
+find { FilmResponse } as Film[] as {
+  title: Title
+}[]
+```
+
+## Extending existing models
+
+Add extra fields to an existing model without modifying it:
+
+```taxi
+find { Book[] } as BookRecord {
+  rottenTomatoesScore: ReviewScore  // Extra field added inline
+}[]
+```
+
+All fields from `BookRecord` are included, plus the additional field.
+
+## Named scope variables
+
+Use a named scope variable when you need to access fields by name (rather than by type):
+
+```taxi
+find { Customer[] } as (customer: Customer) -> {
+  upperName: String = upperCase(customer.name)
+  city: City
+}[]
+```
+
+The `(customer: Customer) ->` syntax names the current object `customer`, letting you use `customer.name` in expressions.
+
+## Common mistakes
+
+**Missing `[]` on a collection projection:**
+
+```taxi
+// ❌ Returns one aggregated object, not an array of Film objects
+find { Film[] } as { title: Title }
+
+// ✅ Returns one object per Film
+find { Film[] } as { title: Title }[]
+```
+
+**Expecting `as (Type[]) ->` to iterate:**
+
+```taxi
+// ❌ Does NOT iterate — puts Actor[] in scope as aggregate
+find { Film } as (Actor[]) -> { actorName: ActorName }[]
+
+// ✅ Correct — chain projections to iterate
+find { Film } as Actor[] as { actorName: ActorName }[]
+```
+
+## Summary
+
+Projections reshape query results using `as`. The `[]` suffix controls whether you get iteration or aggregation. Use the spread operator to include all fields with optional exclusions. TaxiQL automatically calls services to populate fields not on the source model.
+
+Next: [Expressions and traversal](/docs/guides/expressions-and-traversal) — covers inline expressions, `when` conditionals, and `::` type traversal.
