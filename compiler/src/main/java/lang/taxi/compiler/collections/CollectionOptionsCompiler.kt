@@ -10,6 +10,7 @@ import lang.taxi.compiler.ExpressionCompiler
 import lang.taxi.toCompilationUnit
 import lang.taxi.types.CollectionOptions
 import lang.taxi.types.Collections
+import lang.taxi.types.SortDirection
 import lang.taxi.types.Type
 
 /**
@@ -39,6 +40,29 @@ class CollectionOptionsCompiler(
       )
       private val strategiesByName: Map<String, CollectionOptionStrategy> = strategies.associateBy { it.optionName }
       val validOptionNames: List<String> = strategies.map { it.optionName }
+
+      /**
+       * The set of sort directions accepted by ordering options (`orderBy`).
+       * Sourced from [SortDirection] so tooling stays in step with the language.
+       */
+      val sortDirections: List<String> = SortDirection.values().map { it.symbol }
+
+      /**
+       * The vocabulary of collection options that the compiler recognises, as a tooling-facing
+       * description.  Built from the [strategies] list, so a newly-registered strategy automatically
+       * appears here (and, being derived from the same source, can never drift from [validOptionNames]).
+       *
+       * Intended for consumers such as the language server, which need option names, the value each
+       * expects, and human-readable docs for completion / hover without re-hardcoding a list the
+       * compiler already owns.
+       */
+      fun vocabulary(): List<CollectionOptionSpec> = strategies.map { strategy ->
+         CollectionOptionSpec(
+            name = strategy.optionName,
+            description = strategy.description,
+            valueDescription = strategy.valueDescription
+         )
+      }
    }
 
    fun compile(
@@ -147,3 +171,16 @@ class CollectionOptionsCompiler(
       return warnings
    }
 }
+
+/**
+ * A tooling-facing description of a single collection option (eg for language-server completion / hover).
+ * Produced by [CollectionOptionsCompiler.vocabulary].
+ */
+data class CollectionOptionSpec(
+   /** The taxi keyword that selects this option (eg `limit`). */
+   val name: String,
+   /** A one or two sentence, human-readable description of what the option does. */
+   val description: String,
+   /** A short description of the value the option expects (eg `"Int expression"`). */
+   val valueDescription: String
+)
