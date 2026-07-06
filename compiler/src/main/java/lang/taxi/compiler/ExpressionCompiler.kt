@@ -89,6 +89,15 @@ class ExpressionCompiler(
       errors.addAll(messages)
    }
 
+   /**
+    * Resolves a bare type reference (not an expression) against the type system.
+    * Used by collaborators (eg the qualifier-assignment compiler) that need to
+    * resolve the type named on the LHS of an entry like `Language = 'en'`.
+    */
+   internal fun resolveTypeReference(typeReference: TaxiParser.TypeReferenceContext): Either<List<CompilationError>, Type> {
+      return tokenProcessor.parseType(typeReference.findNamespace(), typeReference)
+   }
+
    fun compile(
       expressionGroup: ExpressionGroupContext,
       // The type we'll be attempting to assign the result of this expression to.

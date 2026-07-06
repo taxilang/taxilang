@@ -467,6 +467,7 @@ class FieldCompiler(
             tokenProcessor.mapConstraints(
                fieldDeclaration?.typeExpression()?.parameterConstraint(),
                this,
+               fieldType.type,
                this.resolutionContext.argumentsInScope
             ).flatMap { constraints ->
 

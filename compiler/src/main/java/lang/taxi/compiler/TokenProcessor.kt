@@ -27,10 +27,12 @@ import lang.taxi.query.FactValue
 import lang.taxi.query.Parameter
 import lang.taxi.query.TaxiQlQuery
 import lang.taxi.services.*
+import lang.taxi.query.ConstraintBuilder
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ExpressionConstraintBuilder
 import lang.taxi.services.operations.constraints.OperationConstraintConverter
 import lang.taxi.services.operations.constraints.InstanceArgument
+import lang.taxi.services.operations.constraints.QualifierAssignment
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
 import lang.taxi.types.Arrays
@@ -762,6 +764,14 @@ class TokenProcessor(
    ): List<Type> {
       if (listOfInheritedTypes == null) return emptyList()
       return listOfInheritedTypes.inheritedTypeReference().mapNotNull { inheritedTypeReference ->
+         inheritedTypeReference.parameterConstraint()?.let { constraint ->
+            this.errors.add(
+               CompilationError(
+                  constraint.start,
+                  "Constraint blocks are not permitted on annotation inheritance"
+               )
+            )
+         }
          parseInheritedType(namespace, inheritedTypeReference.typeReference()) { it.right() }
       }.distinct()
    }
@@ -824,6 +834,11 @@ class TokenProcessor(
          )
             .left()
       }
+      // Parse the 'qualified by' clause before compiling fields, so that
+      // self-referencing fields observe the correct qualifiers on the
+      // interim (under construction) type.
+      val qualifiedBy = parseQualifiedBy(namespace, ctx.qualifiedByDeclaration())
+
       val fields = ctx.typeBody()?.let { typeBody ->
          val typeBodyContext = TypeBodyContext(typeBody, namespace)
          FieldCompiler(this, typeBodyContext, typeName, this.errors)
@@ -833,6 +848,7 @@ class TokenProcessor(
       val annotations = collateAnnotations(ctx.annotation())
       val modifiers = parseModifiers(ctx.typeModifier())
       val declaredInheritence = parseTypeInheritance(namespace, ctx.listOfInheritedTypes())
+      val qualifierDischarges = parseQualifierDischarges(namespace, ctx.listOfInheritedTypes())
 
       val interimDefinition = ObjectTypeDefinition(
          fields = fields.toSet(),
@@ -843,6 +859,8 @@ class TokenProcessor(
          typeDoc = "This type is currently under construction",
          typeKind = typeKind,
          expression = null, // We'll parse the expression in a bit...
+         qualifiedBy = qualifiedBy,
+         qualifierDischarges = qualifierDischarges,
          compilationUnit = ctx.toCompilationUnit(),
          definitionUnderConstruction = true
       )
@@ -899,6 +917,8 @@ class TokenProcessor(
          typeDoc = typeDoc,
          typeKind = typeKind,
          expression = expression,
+         qualifiedBy = qualifiedBy,
+         qualifierDischarges = qualifierDischarges,
          compilationUnit = ctx.toCompilationUnit(dependantTypeNames)
       )
       val type = ObjectType(
@@ -1111,6 +1131,84 @@ class TokenProcessor(
          }
 
       }.distinct()
+   }
+
+   /**
+    * Parses the 'qualified by' clause of a type declaration - eg:
+    * type ProductName inherits String qualified by Language
+    * See design-notes/taxi-qualified-values.md §2
+    */
+   private fun parseQualifiedBy(
+      namespace: Namespace,
+      ctx: QualifiedByDeclarationContext?
+   ): List<Type> {
+      if (ctx == null) return emptyList()
+      val qualifiers = ctx.typeReference().mapNotNull { typeReference ->
+         parseType(namespace, typeReference)
+            .getOrElse {
+               this.errors.addAll(it)
+               null
+            }
+      }
+      // Same-typed multiple qualifiers are illegal (§2.1) - the semantic type is
+      // the qualifier's name, so two qualifiers of one type are indistinguishable.
+      qualifiers.groupBy { it.qualifiedName }
+         .filterValues { it.size > 1 }
+         .keys
+         .forEach { duplicateName ->
+            this.errors.add(
+               CompilationError(
+                  ctx.start,
+                  "A type may not declare the same qualifier type twice: $duplicateName. Use semantic subtypes to distinguish them (eg: type BaseCurrency inherits Currency)"
+               )
+            )
+         }
+      return qualifiers.distinctBy { it.qualifiedName }
+   }
+
+   /**
+    * Parses qualifier discharges declared in an inheritance clause - eg:
+    * type EnglishProductName inherits ProductName(Language = 'en')
+    * The discharged qualifier is permanently bound on the subtype (§2.3).
+    */
+   private fun parseQualifierDischarges(
+      namespace: Namespace,
+      listOfInheritedTypes: ListOfInheritedTypesContext?
+   ): List<QualifierAssignment> {
+      if (listOfInheritedTypes == null) return emptyList()
+      return listOfInheritedTypes.inheritedTypeReference()
+         .filter { it.parameterConstraint() != null }
+         .flatMap { inheritedTypeReference ->
+            val parameterConstraint = inheritedTypeReference.parameterConstraint()
+            parameterConstraint.expressionGroups().forEach { predicate ->
+               this.errors.add(
+                  CompilationError(
+                     predicate.start,
+                     "Only qualifier assignments (eg: Language = 'en') are permitted on an inherited type reference"
+                  )
+               )
+            }
+            parameterConstraint.collectionOptionList()?.let { options ->
+               this.errors.add(
+                  CompilationError(
+                     options.start,
+                     "Collection options are not permitted on an inherited type reference"
+                  )
+               )
+            }
+            val supertype = parseType(namespace, inheritedTypeReference.typeReference())
+               .getOrElse {
+                  // Errors already reported when parsing inheritance
+                  return@flatMap emptyList<QualifierAssignment>()
+               }
+            QualifierAssignmentCompiler(expressionCompiler()).compile(
+               parameterConstraint.qualifierAssignments(),
+               supertype
+            ).getOrElse {
+               this.errors.addAll(it)
+               emptyList()
+            }
+         }
    }
 
    private fun parseEnumInheritance(
@@ -2785,6 +2883,7 @@ class TokenProcessor(
          mapConstraints(
             operationParameterContext.parameterConstraintEntryList(),
             null,
+            paramType,
             listOf(InstanceArgument(paramType)) // expose the param as "this" in expressions
          ).flatMap { constraints ->
             compileNullableExpression(
@@ -2914,19 +3013,25 @@ class TokenProcessor(
    internal fun mapConstraints(
       entryList: TaxiParser.ParameterConstraintEntryListContext?,
       fieldCompiler: FieldCompiler?,
+      constrainedType: Type,
       activeScopes: List<Argument> = emptyList()
    ): Either<List<CompilationError>, List<Constraint>> {
-      return validateSinglePredicate(entryList.expressionGroups()).flatMap { predicate ->
-         mapConstraints(predicate, fieldCompiler, activeScopes)
-      }
+      val expressionCompiler = expressionCompiler(fieldCompiler, activeScopes)
+      return ConstraintBuilder(expressionCompiler).build(entryList, constrainedType)
    }
 
    internal fun mapConstraints(
       parameterConstraint: TaxiParser.ParameterConstraintContext?,
       fieldCompiler: FieldCompiler?,
+      constrainedType: Type,
       activeScopes: List<Argument> = emptyList()
    ): Either<List<CompilationError>, List<Constraint>> {
-      return mapConstraints(parameterConstraint?.parameterConstraintEntryList(), fieldCompiler, activeScopes)
+      return mapConstraints(
+         parameterConstraint?.parameterConstraintEntryList(),
+         fieldCompiler,
+         constrainedType,
+         activeScopes
+      )
    }
 
    /**

@@ -9,6 +9,7 @@ import lang.taxi.expressions.Expression
 import lang.taxi.expressions.ProjectingExpression
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ConstraintTarget
+import lang.taxi.services.operations.constraints.QualifierAssignment
 import lang.taxi.types.PrimitiveType.Companion.INHERITS_FROM_ANY
 import lang.taxi.utils.memoizedProperty
 import lang.taxi.utils.quotedIfNecessary
@@ -51,6 +52,19 @@ data class ObjectTypeDefinition(
     * that this is a partial of.
     */
    val partialOfType: Type? = null,
+   /**
+    * The qualifiers this type requires - declared with 'qualified by':
+    * type ProductName inherits String qualified by Language
+    * Values of this type are semantically incomplete without a fact of each
+    * qualifier type. See design-notes/taxi-qualified-values.md
+    */
+   val qualifiedBy: List<Type> = emptyList(),
+   /**
+    * Qualifier obligations (inherited from a supertype) that this type
+    * discharges in its inheritance clause:
+    * type EnglishProductName inherits ProductName(Language = 'en')
+    */
+   val qualifierDischarges: List<QualifierAssignment> = emptyList(),
    override val typeDoc: String? = null,
    override val compilationUnit: CompilationUnit,
    val definitionUnderConstruction: Boolean = false
@@ -69,9 +83,15 @@ data class ObjectTypeDefinition(
       // So, compare the source
       ObjectTypeDefinition::expressionSource,
       ObjectTypeDefinition::inheritedFromTypeNames,
+      // As above - compare qualifiers by name, and discharges by source, to
+      // avoid recursing through type references.
+      ObjectTypeDefinition::qualifiedByTypeNames,
+      ObjectTypeDefinition::qualifierDischargeSources,
    )
 
    private val inheritedFromTypeNames = inheritsFrom.map { it.qualifiedName }
+   private val qualifiedByTypeNames = qualifiedBy.map { it.qualifiedName }
+   private val qualifierDischargeSources = qualifierDischarges.map { it.asTaxi() }
 
    private val expressionSource: String?
       get() {

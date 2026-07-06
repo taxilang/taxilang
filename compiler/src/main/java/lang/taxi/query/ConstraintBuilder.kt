@@ -7,8 +7,10 @@ import lang.taxi.CompilationError
 import lang.taxi.TaxiParser
 import lang.taxi.TaxiParser.ParameterConstraintContext
 import lang.taxi.compiler.ExpressionCompiler
+import lang.taxi.compiler.QualifierAssignmentCompiler
 import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.expressionGroups
+import lang.taxi.compiler.qualifierAssignments
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.types.CollectionOptions
@@ -20,6 +22,7 @@ class ConstraintBuilder(
 ) {
 
    private val collectionOptionsCompiler = CollectionOptionsCompiler(expressionCompiler)
+   private val qualifierAssignmentCompiler = QualifierAssignmentCompiler(expressionCompiler)
 
    fun build(
       parameterConstraint: ParameterConstraintContext?,
@@ -28,18 +31,43 @@ class ConstraintBuilder(
       if (parameterConstraint == null) {
          return emptyList<Constraint>().right()
       }
+      return build(parameterConstraint.parameterConstraintEntryList(), type)
+   }
 
-      val predicates = parameterConstraint.expressionGroups()
-      return when {
-         predicates.isEmpty() -> emptyList<Constraint>().right()
-         predicates.size == 1 -> buildExpressionConstraint(predicates.single(), type)
-         else -> listOf(
+   /**
+    * Compiles the entries of a constraint block against the [type] it's
+    * attached to: at most one predicate expression (an [ExpressionConstraint])
+    * plus any number of qualifier assignments ([lang.taxi.services.operations.constraints.QualifierAssignment]).
+    */
+   fun build(
+      entryList: TaxiParser.ParameterConstraintEntryListContext?,
+      type: Type
+   ): Either<List<CompilationError>, List<Constraint>> {
+      if (entryList == null) {
+         return emptyList<Constraint>().right()
+      }
+      val errors = mutableListOf<CompilationError>()
+      val constraints = mutableListOf<Constraint>()
+
+      val predicates = entryList.expressionGroups()
+      when {
+         predicates.size > 1 -> errors.add(
             CompilationError(
                predicates[1].start,
                "A constraint block may contain at most one predicate expression. Combine expressions using && or ||"
             )
-         ).left()
+         )
+
+         predicates.size == 1 -> buildExpressionConstraint(predicates.single(), type)
+            .map { constraints.addAll(it) }
+            .mapLeft { errors.addAll(it) }
       }
+
+      qualifierAssignmentCompiler.compile(entryList.qualifierAssignments(), type)
+         .map { constraints.addAll(it) }
+         .mapLeft { errors.addAll(it) }
+
+      return if (errors.isNotEmpty()) errors.left() else constraints.toList().right()
    }
 
    /**
