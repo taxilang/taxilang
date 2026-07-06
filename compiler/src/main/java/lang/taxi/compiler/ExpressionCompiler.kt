@@ -10,6 +10,7 @@ import lang.taxi.accessors.Accessor
 import lang.taxi.accessors.Argument
 import lang.taxi.accessors.LiteralAccessor
 import lang.taxi.accessors.ProjectionFunctionScope
+import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.expressions.*
@@ -79,6 +80,15 @@ class ExpressionCompiler(
       )
    }
 
+   /**
+    * Emits messages (typically non-fatal warnings) into the shared compilation
+    * message stream.  Used by collaborators such as the collection-options compiler
+    * that produce warnings alongside their Either-based result.
+    */
+   internal fun reportMessages(messages: List<CompilationError>) {
+      errors.addAll(messages)
+   }
+
    fun compile(
       expressionGroup: ExpressionGroupContext,
       // The type we'll be attempting to assign the result of this expression to.
@@ -103,14 +113,21 @@ class ExpressionCompiler(
             ?.typeProjection() != null && discoveryType != null -> {
             val anonymousTypeName = NameGenerator.generate()
             val fieldTypeSpec = FieldTypeSpec.forDiscoveryTypes(discoveryType)
+            val typeProjection = expressionGroup.expressionAtom()!!.typeProjection()!!
             compileExpressionProjectionWithoutField(
-               expressionGroup.expressionAtom()!!.typeProjection()!!,
+               typeProjection,
                fieldTypeSpec,
                anonymousTypeName
-            ).map { projectedTypeAndScope ->
+            ).flatMap { projectedTypeAndScope ->
                // TODO: Constraints?
-               val projection = FieldProjection.forNullable(discoveryType.type, emptyList(), projectedTypeAndScope)!!
-               ProjectingExpression(discoveryType.expression, projection)
+               CollectionOptionsCompiler(this)
+                  .compile(typeProjection.anonymousTypeDefinition()?.parameterConstraint(), projectedTypeAndScope.first)
+                  .map { collectionOptions ->
+                     val projection = FieldProjection.forNullable(
+                        discoveryType.type, emptyList(), projectedTypeAndScope, collectionOptions
+                     )!!
+                     ProjectingExpression(discoveryType.expression, projection)
+                  }
             }
          }
 
@@ -124,21 +141,32 @@ class ExpressionCompiler(
                   expression,
                   expressionGroup.typeProjection()!!
                ).flatMap { projectedTypeAndScope ->
-                  // ...and stick it all together as a ProjectingExpression
-                  val constraints = if (expression is TypeExpression) {
-                     expression.constraints
-                  } else emptyList()
-                  val projection =
-                     FieldProjection.forNullable(expression.returnType, constraints, projectedTypeAndScope)!!
-                  val projectingExpression = ProjectingExpression(expression, projection)
-                  if (enforceTypeChecks) {
-                     typeChecker.ifAssignableOrErrorList(
-                        projectingExpression.returnType,
-                        targetType,
-                        expressionGroup
-                     ) { projectingExpression }
-                  } else projectingExpression.right()
-
+                  // Collection options (limit, orderBy, etc.) declared on the projection
+                  // result collection (eg: as { ... }[](limit: 10)) shape the projected
+                  // collection, and are distinct from the discovery-side options.
+                  CollectionOptionsCompiler(this)
+                     .compile(
+                        expressionGroup.typeProjection()!!.anonymousTypeDefinition()?.parameterConstraint(),
+                        projectedTypeAndScope.first
+                     )
+                     .flatMap { collectionOptions ->
+                        // ...and stick it all together as a ProjectingExpression
+                        val constraints = if (expression is TypeExpression) {
+                           expression.constraints
+                        } else emptyList()
+                        val projection =
+                           FieldProjection.forNullable(
+                              expression.returnType, constraints, projectedTypeAndScope, collectionOptions
+                           )!!
+                        val projectingExpression = ProjectingExpression(expression, projection)
+                        if (enforceTypeChecks) {
+                           typeChecker.ifAssignableOrErrorList(
+                              projectingExpression.returnType,
+                              targetType,
+                              expressionGroup
+                           ) { projectingExpression }
+                        } else projectingExpression.right()
+                     }
                }
             }
          }
@@ -1076,6 +1104,18 @@ class ExpressionCompiler(
                   }
             } else {
                errors.left()
+            }
+         }
+         // Collection options (limit, orderBy, etc.) shape the collection, and are distinct
+         // from the predicate constraint.  Compiled after the type is resolved so we can
+         // validate that the options are only applied to a collection type.
+         .flatMap { expression ->
+            if (expression is TypeExpression) {
+               CollectionOptionsCompiler(this)
+                  .compile(typeExpression.parameterConstraint(), expression.returnType)
+                  .map { options -> if (options.isEmpty) expression else expression.copy(collectionOptions = options) }
+            } else {
+               expression.right()
             }
          }
       // MP: 15-Sep-25: The error handling here seems messed up.

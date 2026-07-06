@@ -178,7 +178,12 @@ data class MemberAccessExpression(
 data class TypeExpression(
    val type: Type,
    val constraints: List<Constraint>,
-   override val compilationUnits: List<CompilationUnit>
+   override val compilationUnits: List<CompilationUnit>,
+   /**
+    * Result-shaping options (limit, offset, orderBy, uniqueBy, cursor pagination)
+    * declared against this collection.  Empty for non-collection expressions.
+    */
+   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY
 ) : Expression() {
    override val returnType: Type = type
 }

@@ -11,6 +11,7 @@ import lang.taxi.TaxiParser.*
 import lang.taxi.accessors.Argument
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.annotations.AnnotationTypeBodyContent
+import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.compiler.fields.TypeBodyContext
@@ -2908,6 +2909,16 @@ class TokenProcessor(
       return ExpressionConstraintBuilder.build(
          expressionGroup, expressionCompiler
       )
+   }
+
+   internal fun mapCollectionOptions(
+      parameterConstraint: TaxiParser.ParameterConstraintContext?,
+      fieldCompiler: FieldCompiler?,
+      collectionType: Type,
+      activeScopes: List<Argument> = emptyList()
+   ): Either<List<CompilationError>, CollectionOptions> {
+      val expressionCompiler = expressionCompiler(fieldCompiler, activeScopes)
+      return CollectionOptionsCompiler(expressionCompiler).compile(parameterConstraint, collectionType)
    }
 
    private fun compilePolicies() {

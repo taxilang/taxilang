@@ -273,12 +273,16 @@ internal class QueryCompiler(
          resolutionContext = ResolutionContext(parameters = parameters)
       ).flatMap { anonymousType ->
          constraintBuilder.build(anonymousTypeDefinition.parameterConstraint(), anonymousType)
-            .map { constraints ->
-               TypeExpression(
-                  anonymousType,
-                  constraints,
-                  anonymousTypeDefinition.toCompilationUnits()
-               )
+            .flatMap { constraints ->
+               constraintBuilder.buildCollectionOptions(anonymousTypeDefinition.parameterConstraint(), anonymousType)
+                  .map { collectionOptions ->
+                     TypeExpression(
+                        anonymousType,
+                        constraints,
+                        anonymousTypeDefinition.toCompilationUnits(),
+                        collectionOptions
+                     )
+                  }
             }
 
       }

@@ -89,6 +89,34 @@ find { Order[] } as {
   The spread operator must be the last entry in your field list.
 </Callout>
 
+## Shaping projected collections
+
+Just like a `find`, a projected collection can carry [collection options](/docs/taxiql/querying#collection-options) — `limit`, `offset`, `orderBy`, `uniqueBy` and cursor pagination.
+Attach them to the projection's array marker to shape the *projected* result, which runs as a distinct phase from any source-side shaping:
+
+```taxi
+// Fetch up to 100 people, project each, then return the 10 with the latest birthdays
+find { Person[](limit: 100) } as {
+   name : PersonName
+   dateOfBirth : DateOfBirth
+}[](limit: 10, orderBy: DateOfBirth desc)
+```
+
+Because these options sit on the projection's `[]`, they apply *after* projection.
+That's a different phase from limiting the source fetch: `find { Person[](limit: 100) } as { ... }[](limit: 10)` fetches 100 and returns 10, whereas `find { Person[](limit: 10) } as { ... }[]` only ever fetches 10.
+
+Nested collection fields can be shaped the same way:
+
+```taxi
+find { Customer[] } as {
+   name : CustomerName
+   // The ten most recent orders for each customer
+   orders : Order[](orderBy: OrderDate desc, limit: 10)
+}[]
+```
+
+See [collection options](/docs/taxiql/querying#collection-options) for the full reference, including the logical order in which options are applied and the compile-time rules.
+
 ## Iterating vs Transforming
 
 Projections in TaxiQL can either:

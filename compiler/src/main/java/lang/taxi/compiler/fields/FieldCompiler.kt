@@ -468,7 +468,7 @@ class FieldCompiler(
                fieldDeclaration?.typeExpression()?.parameterConstraint()?.expressionGroup(),
                this,
                this.resolutionContext.argumentsInScope
-            ).map { constraints ->
+            ).flatMap { constraints ->
 
                val fieldAccessor = accessor ?: fieldType.accessor
 
@@ -486,20 +486,29 @@ class FieldCompiler(
                } else {
                   constraints
                }
-               Field(
-                  name = TokenProcessor.unescape(member.fieldDeclaration().identifier().text),
-                  type = fieldProjection?.projectedType ?: fieldType.type,
-                  fieldProjection = fieldProjection,
-                  nullable = simpleType?.Nullable() != null,
-                  modifiers = mapFieldModifiers(member.fieldDeclaration().fieldModifier()),
-                  annotations = fieldAnnotations,
-                  constraints = fieldConstraints,
-                  accessor = fieldAccessor,
-                  typeDoc = typeDoc,
-                  fieldFormat = format,
+               val resolvedFieldType = fieldProjection?.projectedType ?: fieldType.type
+               tokenProcessor.mapCollectionOptions(
+                  fieldDeclaration?.typeExpression()?.parameterConstraint(),
+                  this,
+                  resolvedFieldType,
+                  this.resolutionContext.argumentsInScope
+               ).map { collectionOptions ->
+                  Field(
+                     name = TokenProcessor.unescape(member.fieldDeclaration().identifier().text),
+                     type = resolvedFieldType,
+                     fieldProjection = fieldProjection,
+                     nullable = simpleType?.Nullable() != null,
+                     modifiers = mapFieldModifiers(member.fieldDeclaration().fieldModifier()),
+                     annotations = fieldAnnotations,
+                     constraints = fieldConstraints,
+                     accessor = fieldAccessor,
+                     typeDoc = typeDoc,
+                     fieldFormat = format,
 //                  projectionScopeTypes = projectionScopeTypes,
-                  compilationUnit = member.fieldDeclaration().toCompilationUnit()
-               )
+                     compilationUnit = member.fieldDeclaration().toCompilationUnit(),
+                     collectionOptions = collectionOptions
+                  )
+               }
             }
          }
       }

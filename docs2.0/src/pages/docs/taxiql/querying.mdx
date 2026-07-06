@@ -372,6 +372,171 @@ find {
   Server-side constraints are more efficient as they reduce data transfer. Client-side filtering is more flexible but may result in more data being transferred.
 </Callout>
 
+## Collection options
+
+Any collection expression can be shaped with **collection options** — named arguments that limit, order, paginate and de-duplicate results.
+They're written after the array marker, alongside an optional predicate:
+
+```taxi
+find { Person[](CountryCode == 'GB', limit: 10, orderBy: DateOfBirth desc) }
+```
+
+Collection options describe *what* the result should look like, not *how* to compute it.
+An option-carrying collection reads as: an optional single predicate first (`CountryCode == 'GB'`, which restricts which values match), followed by zero or more named options (`limit: 10`, `orderBy: DateOfBirth desc`, which shape the resulting collection).
+
+### Syntax
+
+```taxi
+Type[]( predicate?, option: value, ... )
+```
+
+- The predicate, if present, must come first.
+- Options are named (`name: value`) and unordered among themselves.
+- Each option may appear at most once.
+
+To combine multiple conditions, write a single boolean expression rather than several predicates:
+
+```taxi
+// Valid - one boolean predicate, then options
+find { Person[](CountryCode == 'GB' && Status == 'Active', limit: 10) }
+```
+
+### Available options
+
+| Option | Type | Meaning | Notes |
+|--------|------|---------|-------|
+| `limit` | `Int` | Return at most N items | "At most" — fewer may be returned if fewer are available. Must be non-negative. |
+| `offset` | `Int` | Skip the first N items | Must be non-negative. Warns if used without `orderBy`. |
+| `after` | `String` | Return the page after an opaque cursor | Mutually exclusive with `before`; can't be combined with `offset`. |
+| `before` | `String` | Return the page before an opaque cursor | Mutually exclusive with `after`; can't be combined with `offset`. |
+| `orderBy` | order term(s) | Order the collection by one or more expressions | `Type asc\|desc`; direction defaults to `asc`. Single term or list. |
+| `uniqueBy` | expression(s) | Keep at most one item per unique key | Single expression or list. |
+
+### Ordering
+
+`orderBy` takes a single term, or a list of terms for multi-field ordering.
+Each term is an expression (usually a type) with an optional direction — `asc` or `desc`, defaulting to `asc`:
+
+```taxi
+// Single field, explicit direction
+find { Person[](orderBy: DateOfBirth desc) }
+
+// Direction defaults to ascending
+find { Person[](orderBy: PersonName) }
+
+// Multiple fields - use a list to avoid comma ambiguity
+find { Person[](orderBy: [DateOfBirth desc, PersonName asc]) }
+```
+
+Multiple order terms must be wrapped in a list.
+Writing them as bare comma-separated terms isn't allowed, as the comma is ambiguous with the surrounding option list.
+
+### Deduplicating with uniqueBy
+
+`uniqueBy` keeps at most one item for each distinct key.
+Pass a single expression, or a list to key on a combination:
+
+```taxi
+// One person per PersonId
+find { Person[](uniqueBy: PersonId) }
+
+// One person per (CountryCode, NationalInsuranceNumber) pair
+find { Person[](uniqueBy: [CountryCode, NationalInsuranceNumber]) }
+```
+
+Because it keys on semantic value, `uniqueBy` isn't the same as a generic `.distinct()` — it de-duplicates by the meaning of the requested type(s).
+
+### Cursor pagination
+
+`after` and `before` request a page of results relative to an opaque cursor string.
+They're mutually exclusive, and can't be combined with `offset`:
+
+```taxi
+query FindPeople(cursor: String, pageSize: Int) {
+   find { Person[](after: cursor, limit: pageSize, orderBy: PersonName asc) }
+}
+```
+
+Taxi treats the cursor value as opaque.
+Whether cursors are honoured at runtime depends on the engine and the underlying source — support is currently limited, so check your engine's capabilities before relying on them.
+
+### Parameterised values
+
+Option values can be literals or any expression that's resolvable *before* the collection is fetched — most commonly a query parameter:
+
+```taxi
+query FindPeople(maxRows: Int) {
+   find { Person[](limit: maxRows) }
+}
+```
+
+An option may reference query arguments and values from an enclosing scope, but not values produced by the collection it configures.
+For example `Person[](limit: PersonAge)` is invalid, because `PersonAge` belongs to the very `Person` values being fetched.
+
+### Logical order
+
+However you write them, options are applied in a fixed logical order:
+
+```
+predicate → uniqueBy → orderBy → offset → limit
+```
+
+This matters for correctness. For example:
+
+```taxi
+find { Person[](uniqueBy: EmailAddress, limit: 10) }
+```
+
+returns up to 10 *unique* people — deduplication happens first, then the limit — rather than 10 people that are then deduplicated down to fewer.
+Likewise `orderBy` always precedes `limit`, so `orderBy: DateOfBirth desc, limit: 10` means "order everything, then take 10", not "take 10 arbitrary rows, then sort them".
+
+### Where options apply — source vs projection
+
+Options attach to the specific collection they follow, and their **position determines which phase they shape**.
+On a `find`, they shape the source fetch. On a projection's array marker, they shape the projected result:
+
+```taxi
+// Fetch up to 100 people, project them, then return up to 10 projected results
+find { Person[](limit: 100) } as {
+   name: PersonName
+}[](limit: 10)
+```
+
+<Callout type="note" title="Position determines the phase">
+  The two are **not** interchangeable. An option on the source `Person[]` limits what's fetched; an option on the projection's `[]` limits what's returned after projecting. Limiting the source to 100 and the projection to 10 fetches up to 100 rows and returns 10 — limiting the source to 10 would only ever fetch 10.
+</Callout>
+
+Options also work on nested collection fields inside a projection:
+
+```taxi
+find { Person[](CountryCode == 'GB', limit: 10, orderBy: PersonName asc) } as {
+   name: PersonName
+   transactions: Transaction[](limit: 20, orderBy: TransactionDate desc)
+}[]
+```
+
+### Compile-time rules
+
+Options are checked when your query compiles. The compiler rejects:
+
+- Options on a non-collection type (`Person(limit: 10)` — `limit` needs `Person[]`).
+- Unknown option names, and any option specified more than once.
+- Values of the wrong type (`limit`/`offset` must be `Int`; `after`/`before` must be `String`).
+- Statically-negative `limit` or `offset` (dynamic values are validated at runtime instead).
+- Sort directions other than `asc` / `desc`.
+- `after` and `before` together, or either cursor combined with `offset`.
+- A predicate written after named options.
+
+<Callout type="warning" title="offset without orderBy">
+  Using `offset` without an `orderBy` compiles with a warning: without a stable order, the result window may shift between calls, so successive pages aren't guaranteed to line up.
+</Callout>
+
+### Runtime behaviour
+
+Collection options define the *meaning* of a result; the runtime semantics are engine-dependent.
+A query engine such as [Orbital](https://orbitalhq.com) decides whether to push each option down to the data source, apply it within the engine, or reject combinations it can't satisfy safely.
+For instance, `limit` on a stream simply takes the first N items and completes, whereas a global `orderBy` or `uniqueBy` over an unbounded stream is generally rejected.
+
 ## Given statements
 
 Given statements make data available to your query without constraining which operations are called:
