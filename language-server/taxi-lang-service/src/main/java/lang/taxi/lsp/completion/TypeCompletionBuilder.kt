@@ -148,6 +148,14 @@ class TypeCompletionBuilder(
    fun getEnumTypes(typeRepository: TypeRepository, decorators: List<CompletionDecorator>): List<CompletionItem> {
       return getTypes(typeRepository, decorators) { _, type -> type is EnumType }
    }
+
+   /**
+    * Only the annotation types, for the `@<caret>` annotation-name slot. Mirrors [getEnumTypes].
+    * [buildCompletionItem] already special-cases [AnnotationType] (inserting with a leading `@`).
+    */
+   fun getAnnotationTypes(typeRepository: TypeRepository, decorators: List<CompletionDecorator>): List<CompletionItem> {
+      return getTypes(typeRepository, decorators) { _, type -> type is AnnotationType }
+   }
 }
 
 interface CompletionDecorator {

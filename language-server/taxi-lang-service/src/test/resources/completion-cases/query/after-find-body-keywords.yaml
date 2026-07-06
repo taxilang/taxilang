@@ -1,0 +1,19 @@
+# Ticket 4a: `find { Film } <caret>` - the trailing slot after the query body, where the (optional)
+# projection expression is still legal. The tail keywords `call` / `using` / `excluding` are offered
+# ALONGSIDE (augmenting, not replacing) the type list that a projection expression could use.
+# BEFORE: only the type + function list. AFTER: the same list, plus the keywords.
+source: |
+  model Film {
+     title : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find { Film } <caret>
+expect:
+  contains:
+    - "call"
+    - "using"
+    - "excluding"
+    - "Film"
+    - "String"

@@ -7,6 +7,7 @@ import lang.taxi.lsp.completion.CompilationResultTypeRepository
 import lang.taxi.lsp.completion.CompletionDecorator
 import lang.taxi.lsp.completion.TypeCompletionBuilder
 import lang.taxi.lsp.completion.TypeRepository
+import lang.taxi.lsp.completion.toMarkup
 import lang.taxi.lsp.completion.engine.CompletionContext
 import lang.taxi.lsp.completion.engine.CompletionRuleProvider
 import lang.taxi.searchUpForRule
@@ -81,6 +82,8 @@ class AnnotationFieldCompletionProvider(
                   "Default: $default "
                } else ""
                detail = optionalPrefix + defaultPrefix + field.type.toQualifiedName().typeName
+               // The field's typedoc (markdown), mirroring how signature help renders parameter docs.
+               documentation = field.typeDoc.toMarkup()
             }
          }
       }.getOrNull() ?: emptyList()

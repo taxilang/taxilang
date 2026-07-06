@@ -1,0 +1,21 @@
+# Ticket 4c: `query Q { <caret> }` - the top of a named query body. An empty body does not parse into
+# a query context (it reparses as a top-level object value), so the slot is detected by a source
+# lookbehind (`query <name> {` before the enclosing brace). The query directives are offered and the
+# generic type/function provider stands down.
+# BEFORE: the whole type + stdlib function list was dumped here. AFTER: `find` / `stream` / `given`.
+source: |
+  model Film {
+     title : String
+  }
+  query Q {
+     <caret>
+  }
+expect:
+  contains:
+    - "find"
+    - "stream"
+    - "given"
+  absent:
+    - "String"
+    - "Film"
+    - "upperCase"

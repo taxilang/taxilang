@@ -3,10 +3,18 @@
 Status: IN PROGRESS — implemented on this branch (uncommitted): Phase 1 (compiler:
 `partialCompilationEnabled` flag, per-declaration guards, token-cache invalidation fix,
 collection-options vocabulary API), Phase 0 (golden-file completion corpus + grammar
-tripwire), Phase 2 core (provider-registry engine, legacy dispatchers ported), and the
-collection-options proving case with partial compilation enabled in the LSP. Remaining:
-§5.2 consolidation of Orbital's query-completion structure, §5.3 state model, §6
-feature migrations.
+tripwire), Phase 2 core (provider-registry engine, legacy dispatchers ported), the
+collection-options proving case with partial compilation enabled in the LSP, and **§5.2
+query-completion consolidation**: Orbital's `QueryCodeCompletionProvider` structure now
+lives OSS-side as per-context providers (annotation-name, `call` service/member targets,
+`using`/`excluding` service restrictions, post-query-body and query-directive keywords),
+backed by a pluggable `QueryCompletionDataSource` seam. OSS ships a
+`CompilationResult`/`TaxiDocument`-backed default (with last-successful fallback); Orbital's
+integration point is to implement that interface over its federated `Schema` + query-engine
+graph search (the one OSS-empty capability, `discoverableModelsGivenFacts`) and delete its
+~600-line provider. The seam is injected via `ProviderRegistryCompletionService.withDefaults`
+/ `LspServicesConfig`. Remaining: §5.3 state model, §6 feature migrations, and the
+function-argument-type-aware completion stretch (deliberately deferred).
 Branch: `language-server-revisit`
 
 ## 1. Problem statement
@@ -333,15 +341,21 @@ Key properties:
 - Router and providers wrapped in catch-and-log so one bad provider degrades to "no
   completions for this keystroke", never a dead session.
 
-**Consolidation (query + schema under one roof).** Orbital's
+**Consolidation (query + schema under one roof).** *(Implemented on this branch.)* Orbital's
 `QueryCodeCompletionProvider` decomposes into per-context OSS providers
-(query directives, `given` clauses, discoverable types, constraint slots, mutation
-targets…). The *structure* — which context yields which kind of suggestion — moves to
-OSS, so plain-taxi users get query completions backed by the workspace's own
-`TaxiDocument` (services/operations are all in there). The *data sources* stay pluggable:
-Orbital swaps in its `Schema`-backed `TypeRepository` and a discovery service (wrapping
-`Algorithms.findAccessibleModels`) behind OSS interfaces. Orbital's LSP package shrinks
-to: data-source adapters + schema-change reload + auth.
+(query directives, `call` mutation targets, `using`/`excluding` service restrictions,
+annotation names, post-query-body keywords…). The *structure* — which context yields which
+kind of suggestion — moves to OSS, so plain-taxi users get query completions backed by the
+workspace's own `TaxiDocument` (services/operations are all in there). The *data sources*
+stay pluggable behind one OSS interface, `QueryCompletionDataSource` (services / operations /
+query operations / streams / models-returnable-from-operations, plus an explicitly optional
+`discoverableModelsGivenFacts` that returns empty in OSS): OSS ships a
+`CompilationResultQueryCompletionDataSource` (with last-successful fallback); Orbital
+implements the same interface over its federated `Schema` and its query-engine graph search
+(wrapping `Algorithms.findAccessibleModels`), injecting it via a
+`QueryCompletionDataSourceFactory` through `ProviderRegistryCompletionService` /
+`LspServicesConfig`. Orbital's LSP package shrinks to: the data-source adapter +
+schema-change reload + auth, and its ~600-line provider is deleted.
 
 ### 5.3 Pillar 3 — state model: parse eagerly, compile lazily, cancel cheaply
 

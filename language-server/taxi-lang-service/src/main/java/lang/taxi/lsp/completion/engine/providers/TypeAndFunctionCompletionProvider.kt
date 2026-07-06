@@ -11,8 +11,10 @@ import org.eclipse.lsp4j.CompletionItem
  * The catch-all for the generic positions (the field-declaration family, inherited-types list,
  * qualified-name and identifier handling): offers the full type list plus the stdlib function list.
  * It covers the [DEFAULT_GENERIC_CONTEXT_CLASSES] and stands down where a more specific provider owns
- * the caret (inside an annotation, inside an import, in a collection-option sort-direction slot, or
- * completing a `synonym of` target), so its broad type list does not drown those narrower answers.
+ * the caret (inside an annotation's parens, inside an import, in a collection-option sort-direction
+ * slot, completing a `synonym of` target, at an `@` annotation-name slot, inside a service member
+ * reference / `using` block, or in a `query { }` directive body), so its broad type list does not
+ * drown those narrower answers.
  *
  * Function suggestions come from the current (possibly empty) document, so whether stdlib functions
  * appear depends on how much of the file compiled: a badly-broken source yields no document and hence
@@ -29,7 +31,11 @@ class TypeAndFunctionCompletionProvider(
       return !context.isInsideAnnotationParens(node) &&
          !context.isInsideImportStatement(node) &&
          !isCollectionSortDirectionSlot(context, node) &&
-         !isEnumSynonymValueSlot(node)
+         !isEnumSynonymValueSlot(node) &&
+         !context.isAnnotationNameSlot() &&
+         !context.isServiceMemberReferenceSlot(node) &&
+         !context.isInsideServiceRestrictions(node) &&
+         !context.isQueryDirectiveBodySlot()
    }
 
    override fun provide(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> {

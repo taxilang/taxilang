@@ -2,11 +2,15 @@ package lang.taxi.lsp.completion.engine
 
 import lang.taxi.lsp.completion.TypeCompletionBuilder
 import lang.taxi.lsp.completion.engine.providers.AnnotationFieldCompletionProvider
+import lang.taxi.lsp.completion.engine.providers.AnnotationNameCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.CollectionOptionsCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.EnumAndSynonymCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.ExpressionCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.ImportStatementCompletionProvider
+import lang.taxi.lsp.completion.engine.providers.QueryCallCompletionProvider
+import lang.taxi.lsp.completion.engine.providers.QueryKeywordCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.QueryTypeListCompletionProvider
+import lang.taxi.lsp.completion.engine.providers.ServiceRestrictionsCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.TopLevelCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.TypeAndFunctionCompletionProvider
 import org.antlr.v4.runtime.ParserRuleContext
@@ -51,7 +55,13 @@ class CompletionProviderRegistry(
          ExpressionCompletionProvider(),
          CollectionOptionsCompletionProvider(typeCompletionBuilder),
          AnnotationFieldCompletionProvider(typeCompletionBuilder),
+         AnnotationNameCompletionProvider(typeCompletionBuilder),
          ImportStatementCompletionProvider(typeCompletionBuilder),
+         // Query authoring: keywords first (so they sort ahead of any augmented type list), then the
+         // call / member and using/excluding data-source-backed providers.
+         QueryKeywordCompletionProvider(),
+         QueryCallCompletionProvider(typeCompletionBuilder),
+         ServiceRestrictionsCompletionProvider(typeCompletionBuilder),
          TopLevelCompletionProvider(),
          TypeAndFunctionCompletionProvider(typeCompletionBuilder),
       )

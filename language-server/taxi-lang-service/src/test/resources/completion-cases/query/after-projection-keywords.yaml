@@ -1,0 +1,19 @@
+# Ticket 4a: `find { Film } as { bar: Bar } <caret>` - after a projection. `call` / `using` /
+# `excluding` are all still grammatically viable (no mutation or service-restriction present yet), so
+# all three are offered, augmenting the existing suggestions.
+source: |
+  model Film {
+     title : String
+  }
+  model Bar {
+     name : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find { Film } as { bar: Bar } <caret>
+expect:
+  contains:
+    - "call"
+    - "using"
+    - "excluding"

@@ -7,6 +7,7 @@ import lang.taxi.lsp.completion.CompletionDecorator
 import lang.taxi.lsp.completion.ImportCompletionDecorator
 import lang.taxi.lsp.completion.TypeRepository
 import org.antlr.v4.runtime.ParserRuleContext
+import org.antlr.v4.runtime.misc.Interval
 import org.eclipse.lsp4j.CompletionParams
 import org.eclipse.lsp4j.Position
 
@@ -31,6 +32,13 @@ class CompletionContext(
    val typeRepository: TypeRepository,
    val importDecorator: ImportCompletionDecorator,
    val decorators: List<CompletionDecorator> = listOf(importDecorator),
+   /**
+    * Where query-authoring completions (services, operations, discoverable models) source their data.
+    * Defaults to the OSS compilation-backed source; downstream injects its own via the registry
+    * wiring. See [QueryCompletionDataSource].
+    */
+   val queryDataSource: QueryCompletionDataSource =
+      CompilationResultQueryCompletionDataSource(compilationResult, lastSuccessfulCompilation),
 ) {
    val position: Position get() = params.position
 
@@ -41,6 +49,38 @@ class CompletionContext(
     * The visited-node chain, used by the router to prevent loops as it walks up the tree.
     */
    val visited: MutableSet<ParserRuleContext> = mutableSetOf()
+
+   /**
+    * The full text of the file being edited, if the compiler still holds its source stream.
+    *
+    * A few completions cannot be keyed off the (mid-typing, often broken) parse tree at all - an
+    * annotation-name slot has no `AnnotationContext` when only `@` is typed, and a `query { }` body
+    * loses its query context while empty. Those providers fall back to a raw-token lookbehind over
+    * this text, the same way `NoContextCompletionFallback` reads `getNearestToken`.
+    */
+   val sourceText: String? by lazy {
+      val stream = compilationResult.getSource(params.textDocument) ?: return@lazy null
+      val size = stream.size()
+      if (size <= 0) "" else stream.getText(Interval.of(0, size - 1))
+   }
+
+   /** The text on [position]'s line up to (not including) the caret column. */
+   val lineTextBeforeCaret: String? by lazy {
+      val text = sourceText ?: return@lazy null
+      val lines = text.split("\n")
+      val line = lines.getOrNull(position.line) ?: return@lazy null
+      line.substring(0, minOf(position.character, line.length))
+   }
+
+   /** The whole source text up to (not including) the caret, across lines. */
+   val textBeforeCaret: String? by lazy {
+      val text = sourceText ?: return@lazy null
+      val lines = text.split("\n")
+      if (position.line >= lines.size) return@lazy text
+      val precedingLineChars = lines.subList(0, position.line).sumOf { it.length + 1 } // + 1 per '\n'
+      val col = minOf(position.character, lines[position.line].length)
+      text.substring(0, minOf(precedingLineChars + col, text.length))
+   }
 }
 
 /**

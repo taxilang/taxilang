@@ -25,6 +25,12 @@ class ProviderRegistryCompletionService(
    private val registry: CompletionProviderRegistry,
    typeCompletionBuilder: TypeCompletionBuilder,
    private val typeRepositoryProvider: TypeRepositoryProvider = DefaultTypeRepositoryProvider,
+   /**
+    * Where query-authoring completions source their services / operations / models. The OSS default
+    * reads them from the compilation; downstream (e.g. Orbital) injects a `Schema`-backed factory
+    * here to serve completions from the deployed schema instead. See [QueryCompletionDataSource].
+    */
+   private val queryDataSourceFactory: QueryCompletionDataSourceFactory = DefaultQueryCompletionDataSourceFactory,
 ) : CompletionService {
 
    private val router = CompletionRouter(registry, NoContextCompletionFallback(typeCompletionBuilder))
@@ -47,6 +53,7 @@ class ProviderRegistryCompletionService(
             lastSuccessfulCompilation = lastSuccessfulCompilation,
             typeRepository = typeRepository,
             importDecorator = importDecorator,
+            queryDataSource = queryDataSourceFactory.create(compilationResult, lastSuccessfulCompilation),
          )
          router.complete(context)
       } catch (e: Exception) {
@@ -57,11 +64,19 @@ class ProviderRegistryCompletionService(
    }
 
    companion object {
-      /** The OSS default wiring - the new engine over the default provider registry. */
-      fun withDefaults(typeCompletionBuilder: TypeCompletionBuilder): ProviderRegistryCompletionService =
+      /**
+       * The OSS default wiring - the new engine over the default provider registry. Downstream can
+       * pass a [QueryCompletionDataSourceFactory] to back query completions with their own source
+       * (e.g. Orbital's federated `Schema`) while keeping the OSS provider structure.
+       */
+      fun withDefaults(
+         typeCompletionBuilder: TypeCompletionBuilder,
+         queryDataSourceFactory: QueryCompletionDataSourceFactory = DefaultQueryCompletionDataSourceFactory,
+      ): ProviderRegistryCompletionService =
          ProviderRegistryCompletionService(
             CompletionProviderRegistry.default(typeCompletionBuilder),
-            typeCompletionBuilder
+            typeCompletionBuilder,
+            queryDataSourceFactory = queryDataSourceFactory,
          )
    }
 }

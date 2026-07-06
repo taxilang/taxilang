@@ -1,0 +1,19 @@
+# Ticket 1: `@<caret>` above a field inside a model. The caret resolves to the field declaration and
+# the generic provider would otherwise dump the whole type + function list; the `@` lookbehind
+# recognises the annotation-name slot and only annotation types are offered.
+# BEFORE: the whole type + stdlib function list. AFTER: only annotation types (`Foo`).
+source: |
+  annotation Foo {
+     bar : String
+  }
+  model Person {
+     @<caret>
+     name : String
+  }
+expect:
+  contains:
+    - "Foo"
+  absent:
+    - "String"
+    - "Person"
+    - "upperCase"
