@@ -655,7 +655,16 @@ data class Field(
     * eg: `transactions : Transaction[](limit: 20, orderBy: TransactionDate desc)`
     * Empty for non-collection fields.
     */
-   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY
+   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY,
+
+   /**
+    * When this field is a qualified value (its type declares 'qualified by'),
+    * the statically-resolved binding path for each of its qualifiers.
+    * Derived by the compiler's resolution pass - one binding per qualifier
+    * (see design-notes/taxi-qualified-values.md §3). Deliberately excluded
+    * from equality: bindings are derived from other, compared state.
+    */
+   val qualifierBindings: List<QualifierBinding> = emptyList()
 ) : Annotatable, Formattable, ConstraintTarget, Documented, NameTypePair, TokenDefinition {
 
    override val description: String = "field $name"

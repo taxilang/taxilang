@@ -908,8 +908,23 @@ class TokenProcessor(
             .map { it.toQualifiedName() }
 
 
+      // Resolve qualifier bindings for every qualified leaf in this model body
+      // (design §3). This must run once the fields, the model's 'qualified by'
+      // clause and inheritance are all known. Anonymous types (query projections)
+      // compile through compileAnonymousType and are deliberately not resolved
+      // here - query scope rules are a later phase.
+      // The 'declared but unused qualifier' warning only applies to model bodies:
+      // a bodyless 'type X inherits String qualified by Language' declares the
+      // requirement itself (§2.1), which is never 'unused'.
+      val resolvedFields = QualifierResolver(this.errors).resolveFieldBindings(
+         typeName,
+         fields,
+         qualifiedBy,
+         qualifiedByDeclaration = if (ctx.typeBody() != null) ctx.qualifiedByDeclaration() else null
+      )
+
       val definition = ObjectTypeDefinition(
-         fields = fields.toSet(),
+         fields = resolvedFields.toSet(),
          annotations = annotations.toSet(),
          modifiers = modifiers,
          inheritsFrom = inherits,
@@ -1179,36 +1194,48 @@ class TokenProcessor(
       return listOfInheritedTypes.inheritedTypeReference()
          .filter { it.parameterConstraint() != null }
          .flatMap { inheritedTypeReference ->
-            val parameterConstraint = inheritedTypeReference.parameterConstraint()
-            parameterConstraint.expressionGroups().forEach { predicate ->
-               this.errors.add(
-                  CompilationError(
-                     predicate.start,
-                     "Only qualifier assignments (eg: Language = 'en') are permitted on an inherited type reference"
-                  )
-               )
-            }
-            parameterConstraint.collectionOptionList()?.let { options ->
-               this.errors.add(
-                  CompilationError(
-                     options.start,
-                     "Collection options are not permitted on an inherited type reference"
-                  )
-               )
-            }
             val supertype = parseType(namespace, inheritedTypeReference.typeReference())
                .getOrElse {
                   // Errors already reported when parsing inheritance
                   return@flatMap emptyList<QualifierAssignment>()
                }
-            QualifierAssignmentCompiler(expressionCompiler()).compile(
-               parameterConstraint.qualifierAssignments(),
-               supertype
-            ).getOrElse {
-               this.errors.addAll(it)
-               emptyList()
-            }
+            compileQualifierDischarges(inheritedTypeReference.parameterConstraint(), supertype)
          }
+   }
+
+   /**
+    * Compiles the qualifier discharges expressed in a constraint block on a
+    * supertype reference - eg the `(Language = 'en')` in
+    * `inherits ProductName(Language = 'en')`. Only assignments are legal in this
+    * position (§2.3); predicates and collection options are reported as errors.
+    */
+   private fun compileQualifierDischarges(
+      parameterConstraint: ParameterConstraintContext,
+      supertype: Type
+   ): List<QualifierAssignment> {
+      parameterConstraint.expressionGroups().forEach { predicate ->
+         this.errors.add(
+            CompilationError(
+               predicate.start,
+               "Only qualifier assignments (eg: Language = 'en') are permitted on an inherited type reference"
+            )
+         )
+      }
+      parameterConstraint.collectionOptionList()?.let { options ->
+         this.errors.add(
+            CompilationError(
+               options.start,
+               "Collection options are not permitted on an inherited type reference"
+            )
+         )
+      }
+      return QualifierAssignmentCompiler(expressionCompiler()).compile(
+         parameterConstraint.qualifierAssignments(),
+         supertype
+      ).getOrElse {
+         this.errors.addAll(it)
+         emptyList()
+      }
    }
 
    private fun parseEnumInheritance(
@@ -1909,15 +1936,24 @@ class TokenProcessor(
       namespace: Namespace,
       typeType: FieldTypeDeclarationContext
    ): Either<List<CompilationError>, Type> {
-      return parseType(namespace, typeType.inlineInheritedType().typeReference()).map { inlineInheritedType ->
+      val inlineInheritedTypeCtx = typeType.inlineInheritedType()
+      return parseType(namespace, inlineInheritedTypeCtx.typeReference()).map { inlineInheritedType ->
          val declaredTypeName =
             typeType.typeExpression().nullableTypeReference().typeReference().qualifiedName().identifier().text()
+
+         // An inline inherited type may discharge a qualifier obligation, eg:
+         //    name : EnglishName inherits ProductName(Language = 'en')
+         // Only assignments are legal here (mirroring §2.3 subtype discharge).
+         val qualifierDischarges = inlineInheritedTypeCtx.parameterConstraint()
+            ?.let { compileQualifierDischarges(it, inlineInheritedType) }
+            ?: emptyList()
 
          typeSystem.register(
             ObjectType(
                QualifiedName(namespace, declaredTypeName).fullyQualifiedName,
                ObjectTypeDefinition(
                   inheritsFrom = listOf(inlineInheritedType),
+                  qualifierDischarges = qualifierDischarges,
                   compilationUnit = typeType.toCompilationUnit()
                )
             )

@@ -166,3 +166,36 @@ Round-trip tests via `shouldCompileTheSameAs`.
 Kotest `DescribeSpec`; `"src".compiled()` for success paths, `"src".validated()` +
 `shouldContainMessage` / `severity shouldBe Severity.WARNING` for diagnostics;
 `compiledWithQuery` for TaxiQL; `shouldCompileTheSameAs` for writer round-trips.
+
+## Known limitations
+
+**Case E (generic containers, design §8-E) is not statically resolvable.**
+The design's §8-E producer variation relies on a generic container model:
+
+```taxi
+model LocalisedValue<T> {
+   language : Language
+   value : T
+}
+model CompanyEProduct {
+   name : LocalisedValue<ProductName>[]
+}
+```
+
+Investigated in Phase 3 (see `QualifierResolutionSpec` › "case E"). Taxi models do
+**not** support generic type parameters today — this is a pre-existing limitation
+independent of qualified values. `model LocalisedValue<T> { ... value : T }` fails to
+compile with `T is not defined` (the type parameter is not resolvable as a field
+type), and a parameterized usage `LocalisedValue<ProductName>` fails with
+`Type LocalisedValue does not permit type arguments`.
+
+Consequences for qualifier resolution:
+- The qualifier pass adds **no** error of its own on the generic declaration (`value`'s
+  type `T` is not a qualified value, so there is nothing to resolve), and does not crash
+  or loop on the parameterized usage — it simply never sees a concrete `value : ProductName`.
+- Because there is no per-instantiation concrete type, there is no point at which the
+  `value` leaf's `Language` qualifier could be statically discharged from the `language`
+  sibling. **Static resolution through generic instantiation is therefore not achievable**
+  until Taxi grows generic-model support. If/when that lands, the resolution pass would
+  need to run against the *instantiated* member type (where `value : ProductName`), at
+  which point Case E resolves exactly like Case D (sibling discriminator).

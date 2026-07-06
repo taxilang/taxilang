@@ -235,6 +235,9 @@ class QualifiedValuesSpec : DescribeSpec({
             $taxonomy
             type ProductLabel inherits String qualified by Language, Region
             model Product {
+               // Region is provided by the sibling, so the '== GB' predicate is
+               // a resolvable constraint; Language is asserted via assignment.
+               region : Region
                label : ProductLabel(Language = 'en', Region == 'GB')
             }
          """.compiled()
@@ -365,6 +368,9 @@ class QualifiedValuesSpec : DescribeSpec({
          val field = """
             $taxonomy
             model Product {
+               // Language resolves from the sibling, so the '== en' predicate is
+               // a resolvable constraint (not a never-resolvable qualifier).
+               language : Language
                name : ProductName(Language == 'en')
             }
          """.compiled()
