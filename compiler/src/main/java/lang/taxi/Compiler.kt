@@ -258,7 +258,18 @@ data class CompilerConfig(
    @Deprecated("Type checking is now always enabled and cannot be disabled")
    val typeCheckerEnabled: FeatureToggle = FeatureToggle.ENABLED,
    val linterRuleConfiguration: List<LinterRuleConfiguration> = emptyList(),
-   val compilerOptions: lang.taxi.packages.CompilerOptions = lang.taxi.packages.CompilerOptions.DEFAULT
+   val compilerOptions: lang.taxi.packages.CompilerOptions = lang.taxi.packages.CompilerOptions.DEFAULT,
+
+   /**
+    * When enabled, the compiler attempts to produce a partial semantic model in the
+    * presence of syntax errors, rather than short-circuiting to an empty document.
+    *
+    * This is intended for tooling (eg., the language server), where returning semantics
+    * for the parts of a document that did parse is more useful than returning nothing.
+    *
+    * Defaults to off, preserving the all-or-nothing behaviour existing consumers rely on.
+    */
+   val partialCompilationEnabled: Boolean = false
 ) {
    val linter: Linter by lazy { Linter(linterRuleConfiguration) }
 }
@@ -458,7 +469,8 @@ class Compiler(
          importSources + builtInCompiledTaxi.get(),
          typeChecker = typeChecker,
          linter = config.linter,
-         importFilter = importSymbolFilter
+         importFilter = importSymbolFilter,
+         partialCompilationEnabled = config.partialCompilationEnabled
       )
    }
    private val tokenProcessorWithoutImports: TokenProcessor by lazy {
@@ -467,7 +479,8 @@ class Compiler(
          collectImports = false,
          typeChecker = typeChecker,
          linter = config.linter,
-         importFilter = importSymbolFilter
+         importFilter = importSymbolFilter,
+         partialCompilationEnabled = config.partialCompilationEnabled
       )
    }
 
@@ -569,27 +582,33 @@ class Compiler(
    }
 
    fun queriesWithErrorMessages(): Pair<List<CompilationError>, List<TaxiQlQuery>> {
-      if (syntaxErrors.isNotEmpty()) {
+      // In partial-compilation mode we continue with the tokens we do have,
+      // rather than short-circuiting to no queries when syntax errors are present.
+      if (!config.partialCompilationEnabled && syntaxErrors.isNotEmpty()) {
          return syntaxErrors to listOf()
       }
       val builder = tokenProcessorWithImports
       val (errors, queries) = builder.buildQueries()
-      return errors to queries
+      // In the clean-parse path syntaxErrors is empty here, so this preserves the
+      // original behaviour; in partial mode it surfaces the parser's syntax errors too.
+      return (errors + syntaxErrors) to queries
    }
 
 
    fun compileWithMessages(): Pair<List<CompilationError>, TaxiDocument> {
       // Note - leaving this approach for backwards compatiability
-      // We could try to continue compiling, with the tokens we do have
-      if (syntaxErrors.errors().isNotEmpty()) {
+      // We could try to continue compiling, with the tokens we do have.
+      // In partial-compilation mode we do exactly that, rather than returning an empty document.
+      if (!config.partialCompilationEnabled && syntaxErrors.errors().isNotEmpty()) {
          return syntaxErrors to TaxiDocument.empty()
       }
       val builder = tokenProcessorWithImports
       val (errors, document) = builder.buildTaxiDocument()
 
-      // Combine the errors (from the compiler) and syntaxErrors (from the parser)
-      // At this point, the syntaxErrors are just warnings / info - as actual errors would've prevented
-      // compilation
+      // Combine the errors (from the compiler) and syntaxErrors (from the parser).
+      // On the clean-parse path the syntaxErrors are just warnings / info - as actual errors
+      // would've prevented compilation.  In partial mode, syntaxErrors retain their original
+      // (possibly ERROR) severities.
       return (errors + syntaxErrors).filter { it.severity != Severity.DISABLED } to document
    }
 

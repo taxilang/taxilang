@@ -50,12 +50,26 @@ class TokenProcessor(
    collectImports: Boolean = true,
    val typeChecker: TypeChecker,
    private val linter: Linter,
-   private val importFilter: ImportSymbolFilter
+   private val importFilter: ImportSymbolFilter,
+   /**
+    * When enabled, per-declaration compilation is wrapped in a crash guard, and declarations
+    * whose names carry ANTLR missing-token markers are skipped, so that a single broken
+    * declaration degrades to "this declaration is absent" rather than failing the whole document.
+    * See CompilerConfig.partialCompilationEnabled.
+    */
+   private val partialCompilationEnabled: Boolean = false
 ) {
 
    companion object {
       @Deprecated("Unescaping reserved words is handled at the grammar level now, and is not neccessary")
       fun unescape(text: String): String = text.unescaped()
+
+      /**
+       * The marker text ANTLR uses for tokens synthesised during inline error recovery
+       * (single-token insertion), eg. "<missing IDENTIFIER>".  A declaration whose qualified
+       * name contains this is a fragment of mid-edit source and should not enter the document.
+       */
+      private const val ANTLR_MISSING_TOKEN_MARKER = "<missing"
 
    }
 
@@ -293,65 +307,153 @@ class TokenProcessor(
       //
    }
 
+   /**
+    * True when [name] carries an ANTLR missing-token marker (only ever true in partial mode).
+    * Such names are fragments of mid-edit source and are excluded from the document; the
+    * underlying syntax error is already reported by the parser.
+    */
+   private fun hasMissingTokenMarker(name: String): Boolean {
+      return partialCompilationEnabled && name.contains(ANTLR_MISSING_TOKEN_MARKER)
+   }
+
+   private fun declarationCompilationError(
+      context: ParserRuleContext,
+      declarationName: String,
+      throwable: Throwable
+   ): CompilationError {
+      return CompilationError(
+         context.toCompilationUnit(),
+         "Declaration '$declarationName' could not be compiled: ${throwable.message ?: throwable::class.simpleName}",
+         throwable = throwable
+      )
+   }
+
+   /**
+    * Runs [block]. In partial-compilation mode, an unexpected exception thrown while compiling the
+    * declaration is recorded as a CompilationError against [context] and compilation continues with
+    * the next declaration; otherwise (partial mode off) the exception propagates unchanged.
+    *
+    * Catches Throwable, not Exception: mid-edit sources can reach unfinished compiler paths that
+    * throw NotImplementedError (an Error). VirtualMachineErrors are rethrown.
+    */
+   private fun runCatchingDeclarationErrors(context: ParserRuleContext, declarationName: String, block: () -> Unit) {
+      if (!partialCompilationEnabled) {
+         block()
+         return
+      }
+      try {
+         block()
+      } catch (e: Throwable) {
+         if (e is VirtualMachineError) throw e
+         errors.add(declarationCompilationError(context, declarationName, e))
+      }
+   }
+
+   /**
+    * As [runCatchingDeclarationErrors], for phases whose per-declaration step yields an Either. In
+    * partial mode a caught exception is returned as a Left CompilationError so it flows through the
+    * existing error-collection machinery; otherwise it propagates unchanged.
+    */
+   private fun <T> runCatchingDeclarationErrorsEither(
+      context: ParserRuleContext,
+      declarationName: String,
+      block: () -> Either<List<CompilationError>, T>
+   ): Either<List<CompilationError>, T> {
+      if (!partialCompilationEnabled) {
+         return block()
+      }
+      return try {
+         block()
+      } catch (e: Throwable) {
+         if (e is VirtualMachineError) throw e
+         listOf(declarationCompilationError(context, declarationName, e)).left()
+      }
+   }
+
+   /**
+    * As [runCatchingDeclarationErrors], for the type-extension phase whose per-declaration step
+    * yields a nullable CompilationError. In partial mode a caught exception is returned as that
+    * CompilationError; otherwise it propagates unchanged.
+    */
+   private fun runCatchingExtensionErrors(context: ParserRuleContext, block: () -> CompilationError?): CompilationError? {
+      if (!partialCompilationEnabled) {
+         return block()
+      }
+      return try {
+         block()
+      } catch (e: Throwable) {
+         if (e is VirtualMachineError) throw e
+         declarationCompilationError(context, "type extension", e)
+      }
+   }
+
    private fun compileTopLevelExpressions() {
       this.tokens.topLevelExpressions.forEach { expression ->
-         expressionCompiler(null)
-            .compile(expression)
-            .collectErrors(errors)
-            .map { topLevelExpressions.add(it) }
+         runCatchingDeclarationErrors(expression, "expression") {
+            expressionCompiler(null)
+               .compile(expression)
+               .collectErrors(errors)
+               .map { topLevelExpressions.add(it) }
+         }
       }
    }
 
    private fun compileQueries() {
       this.tokens.anonymousQueries.forEach { (namespace, anonymousQueryContex) ->
-         val queryName = QualifiedName(namespace, NameGenerator.generate("AnonymousQuery"))
-         QueryCompiler(this, expressionCompiler())
-            .parseQueryBody(
-               name = queryName,
-               parameters = emptyList(),
-               annotations = collateAnnotations(anonymousQueryContex.queryBody().annotation()),
-               docs = null,
-               ctx = anonymousQueryContex.queryBody(),
-               compilationUnit = anonymousQueryContex.toCompilationUnit(includeImportsPresentInFile = true)
-            )
-            .mapLeft { compilationErrors -> errors.addAll(compilationErrors) }
-            .map { taxiQlQuery ->
-               queries.add(taxiQlQuery)
-            }
+         runCatchingDeclarationErrors(anonymousQueryContex, "anonymous query") {
+            val queryName = QualifiedName(namespace, NameGenerator.generate("AnonymousQuery"))
+            QueryCompiler(this, expressionCompiler())
+               .parseQueryBody(
+                  name = queryName,
+                  parameters = emptyList(),
+                  annotations = collateAnnotations(anonymousQueryContex.queryBody().annotation()),
+                  docs = null,
+                  ctx = anonymousQueryContex.queryBody(),
+                  compilationUnit = anonymousQueryContex.toCompilationUnit(includeImportsPresentInFile = true)
+               )
+               .mapLeft { compilationErrors -> errors.addAll(compilationErrors) }
+               .map { taxiQlQuery ->
+                  queries.add(taxiQlQuery)
+               }
+         }
       }
 
-      this.tokens.namedQueries.forEach { (qualifiedName, namespace, namedQueryContext) ->
-         val queryQualifiedName = QualifiedName.from(qualifiedName)
-         val annotations = collateAnnotations(namedQueryContext.annotation())
-         val docs = parseTypeDoc(namedQueryContext.typeDoc())
-         val parametersOrErrors =
-            namedQueryContext.queryName().queryParameters()?.queryParamList()?.queryParam()
-               ?.mapIndexed { idx, queryParam ->
-                  val annotations = collateAnnotations(queryParam.annotation())
-                  val parameterName = queryParam.identifier().text ?: "p$idx"
-                  val queryParameter: Either<List<CompilationError>, Parameter> =
-                     typeOrError(namedQueryContext.findNamespace(), queryParam.nullableTypeReference().typeReference()).map { parameterType ->
-                        val isNullable = queryParam.nullableTypeReference().Nullable() != null
-                        Parameter(parameterName, FactValue.Variable(parameterType, parameterName), annotations, isNullable)
-                     }
-                  queryParameter
-               }?.invertEitherList() ?: emptyList<Parameter>().right()
-         parametersOrErrors
-            .mapLeft { compilationErrors -> errors.addAll(compilationErrors.flatten()) }
-            .map { parameters ->
-               QueryCompiler(this, expressionCompiler())
-                  .parseQueryBody(
-                     name = queryQualifiedName,
-                     parameters = parameters,
-                     annotations = annotations,
-                     docs = docs,
-                     ctx = namedQueryContext.queryBody(),
-                     compilationUnit = namedQueryContext.toCompilationUnit(includeImportsPresentInFile = true)
-                  )
-                  .mapLeft { compilationErrors -> errors.addAll(compilationErrors) }
-                  .map { taxiQlQuery -> queries.add(taxiQlQuery) }
+      this.tokens.namedQueries
+         .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
+         .forEach { (qualifiedName, namespace, namedQueryContext) ->
+            runCatchingDeclarationErrors(namedQueryContext, qualifiedName) {
+               val queryQualifiedName = QualifiedName.from(qualifiedName)
+               val annotations = collateAnnotations(namedQueryContext.annotation())
+               val docs = parseTypeDoc(namedQueryContext.typeDoc())
+               val parametersOrErrors =
+                  namedQueryContext.queryName().queryParameters()?.queryParamList()?.queryParam()
+                     ?.mapIndexed { idx, queryParam ->
+                        val annotations = collateAnnotations(queryParam.annotation())
+                        val parameterName = queryParam.identifier().text ?: "p$idx"
+                        val queryParameter: Either<List<CompilationError>, Parameter> =
+                           typeOrError(namedQueryContext.findNamespace(), queryParam.nullableTypeReference().typeReference()).map { parameterType ->
+                              val isNullable = queryParam.nullableTypeReference().Nullable() != null
+                              Parameter(parameterName, FactValue.Variable(parameterType, parameterName), annotations, isNullable)
+                           }
+                        queryParameter
+                     }?.invertEitherList() ?: emptyList<Parameter>().right()
+               parametersOrErrors
+                  .mapLeft { compilationErrors -> errors.addAll(compilationErrors.flatten()) }
+                  .map { parameters ->
+                     QueryCompiler(this, expressionCompiler())
+                        .parseQueryBody(
+                           name = queryQualifiedName,
+                           parameters = parameters,
+                           annotations = annotations,
+                           docs = docs,
+                           ctx = namedQueryContext.queryBody(),
+                           compilationUnit = namedQueryContext.toCompilationUnit(includeImportsPresentInFile = true)
+                        )
+                        .mapLeft { compilationErrors -> errors.addAll(compilationErrors) }
+                        .map { taxiQlQuery -> queries.add(taxiQlQuery) }
+                  }
             }
-      }
+         }
    }
 
    private fun applySynonymsToEnums() {
@@ -425,10 +527,14 @@ class TokenProcessor(
       if (createEmptyTypesPerformed) {
          return
       }
-      tokens.unparsedFunctions.forEach { (tokenName, _, token) ->
+      tokens.unparsedFunctions
+         .filterNot { (tokenName, _, _) -> hasMissingTokenMarker(tokenName) }
+         .forEach { (tokenName, _, token) ->
          typeSystem.register(Function.undefined(tokenName))
       }
-      tokens.unparsedTypes.forEach { (tokenName, _, token) ->
+      tokens.unparsedTypes
+         .filterNot { (tokenName, _, _) -> hasMissingTokenMarker(tokenName) }
+         .forEach { (tokenName, _, token) ->
          when (token) {
             is AnnotationTypeDeclarationContext -> typeSystem.register(AnnotationType.undefined(tokenName))
             is EnumDeclarationContext -> typeSystem.register(EnumType.undefined(tokenName))
@@ -436,7 +542,9 @@ class TokenProcessor(
             is TypeAliasDeclarationContext -> typeSystem.register(TypeAlias.undefined(tokenName))
          }
       }
-      val serviceDefinitions = tokens.unparsedServices.map { (qualifiedName, _, context) ->
+      val serviceDefinitions = tokens.unparsedServices
+         .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
+         .map { (qualifiedName, _, context) ->
          val serviceBody = context.serviceBody()
          val operations = serviceBody?.serviceBodyMember()
             ?.mapNotNull { it.serviceOperationDeclaration() }
@@ -459,8 +567,11 @@ class TokenProcessor(
 
       enumUnparsedTypes
          .plus(nonEnumParsedTypes)
+         .filterNot { (tokenName, _, _) -> hasMissingTokenMarker(tokenName) }
          .forEach { (tokenName, _, token) ->
-            compileToken(tokenName, token)
+            runCatchingDeclarationErrors(token, tokenName) {
+               compileToken(tokenName, token)
+            }
          }
    }
 
@@ -528,11 +639,13 @@ class TokenProcessor(
 
    private fun compileTypeExtensions() {
       val errors = tokens.unparsedExtensions.mapNotNull { (namespace, typeRule) ->
-         when (typeRule) {
-            is TypeExtensionDeclarationContext -> compileTypeExtension(namespace, typeRule)
-            is TypeAliasExtensionDeclarationContext -> compileTypeAliasExtension(namespace, typeRule)
-            is EnumExtensionDeclarationContext -> compileEnumExtension(namespace, typeRule)
-            else -> TODO("Not handled: $typeRule")
+         runCatchingExtensionErrors(typeRule) {
+            when (typeRule) {
+               is TypeExtensionDeclarationContext -> compileTypeExtension(namespace, typeRule)
+               is TypeAliasExtensionDeclarationContext -> compileTypeAliasExtension(namespace, typeRule)
+               is EnumExtensionDeclarationContext -> compileEnumExtension(namespace, typeRule)
+               else -> TODO("Not handled: $typeRule")
+            }
          }
       }
       this.errors.addAll(errors)
@@ -2502,9 +2615,13 @@ class TokenProcessor(
    }
 
    private fun compileFunctions() {
-      val compiledFunctions = this.tokens.unparsedFunctions.map { (qualifiedName, namespace, context) ->
-         compileFunction(Pair(namespace, context), qualifiedName)
-      }.invertEitherList()
+      val compiledFunctions = this.tokens.unparsedFunctions
+         .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
+         .map { (qualifiedName, namespace, context) ->
+            runCatchingDeclarationErrorsEither(context, qualifiedName) {
+               compileFunction(Pair(namespace, context), qualifiedName)
+            }
+         }.invertEitherList()
          .flattenErrors()
          .collectErrors(errors)
    }
@@ -2609,9 +2726,13 @@ class TokenProcessor(
 
 
    private fun compileServices() {
-      val services = this.tokens.unparsedServices.map { (qualifiedName, _, _) ->
-         getOrCompileService(qualifiedName)
-      }
+      val services = this.tokens.unparsedServices
+         .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
+         .map { (qualifiedName, _, context) ->
+            runCatchingDeclarationErrorsEither(context, qualifiedName) {
+               getOrCompileService(qualifiedName)
+            }
+         }
 
       services.invertEitherList()
          .flattenErrors()
@@ -2923,11 +3044,15 @@ class TokenProcessor(
 
    private fun compilePolicies() {
       val policyCompiler = PolicyCompiler(this)
-      this.tokens.unparsedPolicies.map { (name, namespace, token) ->
-         parseType(namespace, token.typeReference()).flatMap { targetType ->
-            policyCompiler.compilerPolicy(name, token, targetType)
-         }
-      }.invertEitherList().flattenErrors()
+      this.tokens.unparsedPolicies
+         .filterNot { (name, _, _) -> hasMissingTokenMarker(name) }
+         .map { (name, namespace, token) ->
+            runCatchingDeclarationErrorsEither(token, name) {
+               parseType(namespace, token.typeReference()).flatMap { targetType ->
+                  policyCompiler.compilerPolicy(name, token, targetType)
+               }
+            }
+         }.invertEitherList().flattenErrors()
          .mapLeft { this.errors.addAll(it) }
          .map { this.policies.addAll(it) }
    }
