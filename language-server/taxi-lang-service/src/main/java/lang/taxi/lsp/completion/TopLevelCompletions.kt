@@ -45,7 +45,7 @@ object TopLevelCompletions {
             |}
             |```
         """.trimMargin()))
-        label = "type"
+        label = "model"
     }
     private val enum = CompletionItem().apply {
         insertText = """enum $1 {

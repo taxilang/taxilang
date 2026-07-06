@@ -148,6 +148,22 @@ class CompositeCompletionService(
    }
 
    companion object {
+      /**
+       * The legacy default wiring: the two hand-written `when` dispatchers unioned together.
+       *
+       * Superseded in Phase 2 by
+       * [lang.taxi.lsp.completion.engine.ProviderRegistryCompletionService.withDefaults], which is
+       * now the default in [lang.taxi.lsp.LspServicesConfig]. This factory (and the
+       * [CompositeCompletionService] class / constructor) remain for downstream compatibility -
+       * callers that compose their own [CompletionProvider] list are unaffected.
+       */
+      @Deprecated(
+         "Superseded by the provider-registry engine (ProviderRegistryCompletionService.withDefaults).",
+         ReplaceWith(
+            "ProviderRegistryCompletionService.withDefaults(typeCompletionBuilder)",
+            "lang.taxi.lsp.completion.engine.ProviderRegistryCompletionService"
+         )
+      )
       fun withDefaults(typeCompletionBuilder: TypeCompletionBuilder): CompositeCompletionService {
          return CompositeCompletionService(
             listOf(

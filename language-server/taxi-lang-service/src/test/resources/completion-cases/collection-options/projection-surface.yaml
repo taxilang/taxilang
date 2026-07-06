@@ -1,0 +1,34 @@
+# Collection options on a projected array (`... as { ... }[](<caret>)`). The options apply to the
+# projected collection here (a different collection phase than the find source), and the provider
+# handles this surface exactly as the find source: option names + type list.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[] } as {
+     n : String
+  }[](<caret>)
+expect:
+  contains:
+    - "Any"
+    - "Boolean"
+    - "Date"
+    - "DateTime"
+    - "Decimal"
+    - "Double"
+    - "Instant"
+    - "Int"
+    - "Long"
+    - "Nothing"
+    - "Person"
+    - "String"
+    - "Time"
+    - "Void"
+    - "after:"
+    - "before:"
+    - "limit:"
+    - "offset:"
+    - "orderBy:"
+    - "uniqueBy:"
+  absent:
+    - "concat"

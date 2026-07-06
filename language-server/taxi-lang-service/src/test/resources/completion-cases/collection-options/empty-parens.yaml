@@ -1,0 +1,34 @@
+# `find { Person[](<caret>) }` - the empty collection-arguments slot. A predicate is still legal here,
+# so the type list is offered alongside all six collection-option names. The option names come from
+# the compiler's collection-options vocabulary, not a hard-coded list. No stdlib functions appear (the
+# node resolves to a ParameterConstraint, which contributes only the type list).
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](<caret>) }
+expect:
+  contains:
+    - "Any"
+    - "Boolean"
+    - "Date"
+    - "DateTime"
+    - "Decimal"
+    - "Double"
+    - "Instant"
+    - "Int"
+    - "Long"
+    - "Nothing"
+    - "Person"
+    - "String"
+    - "Time"
+    - "Void"
+    - "after:"
+    - "before:"
+    - "limit:"
+    - "offset:"
+    - "orderBy:"
+    - "uniqueBy:"
+  absent:
+    # No stdlib functions in this slot (node resolves to ParameterConstraintContext -> type list only).
+    - "concat"

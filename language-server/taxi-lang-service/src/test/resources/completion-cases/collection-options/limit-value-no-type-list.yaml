@@ -1,0 +1,12 @@
+# `find { Person[](orderBy: name asc, limit: 1<caret>) }` - typing a `limit` value. `limit` takes an
+# Int literal/variable, not a type, so nothing is offered here (the node resolves inside the scalar
+# value) rather than a misleading type list. Contrast with the empty-value case
+# (gap-empty-scalar-value.yaml), where the option context is not yet reachable.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](orderBy: name asc, limit: 1<caret>) }
+expect:
+  contains: []
+  exact: true

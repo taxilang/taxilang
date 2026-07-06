@@ -142,8 +142,7 @@ class TypeCompletionBuilder(
 
 
       val enumTypeQualifiedName = getTypeName(typeRepository, enumTypeName) ?: return emptyList()
-      return getEnumValues(typeRepository, decorators, enumTypeName)
-
+      return getEnumValues(typeRepository, decorators, enumTypeQualifiedName)
    }
 
    fun getEnumTypes(typeRepository: TypeRepository, decorators: List<CompletionDecorator>): List<CompletionItem> {

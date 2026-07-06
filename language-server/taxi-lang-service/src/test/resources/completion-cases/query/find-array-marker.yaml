@@ -1,0 +1,24 @@
+# `find { Person[<caret>] }` - the array-marker slot offers the type list, no functions.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[<caret>] }
+expect:
+  contains:
+    - "Any"
+    - "Boolean"
+    - "Date"
+    - "DateTime"
+    - "Decimal"
+    - "Double"
+    - "Instant"
+    - "Int"
+    - "Long"
+    - "Nothing"
+    - "Person"
+    - "String"
+    - "Time"
+    - "Void"
+  absent:
+    - "concat"

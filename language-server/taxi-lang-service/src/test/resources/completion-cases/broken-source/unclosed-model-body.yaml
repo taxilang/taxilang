@@ -1,0 +1,6 @@
+# Caret immediately inside an unclosed model body (`model Person {`) offers nothing at this mid-typing
+# state.
+source: |
+  model Person {<caret>
+expect:
+  contains: []

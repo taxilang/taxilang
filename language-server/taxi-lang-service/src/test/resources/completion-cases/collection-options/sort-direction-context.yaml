@@ -1,0 +1,16 @@
+# `find { Person[](orderBy: name de<caret>) }` - typing the sort direction itself. `asc` / `desc` are
+# offered (the client narrows by the `de` prefix); the generic type list is suppressed in this slot.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](orderBy: name de<caret>) }
+expect:
+  contains:
+    - "asc"
+    - "desc"
+  absent:
+    - "Int"
+    - "Person"
+    - "concat"
+  exact: true

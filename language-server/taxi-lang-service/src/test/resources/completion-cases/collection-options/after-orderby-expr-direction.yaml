@@ -1,0 +1,19 @@
+# `find { Person[](orderBy: name <caret>) }` - the caret sits after a completed orderBy expression,
+# in the gap where a sort direction goes. Only `asc` / `desc` are offered; the generic type/function
+# providers stand down in this slot so the misleading type list does not appear.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](orderBy: name <caret>) }
+expect:
+  contains:
+    - "asc"
+    - "desc"
+  absent:
+    - "Int"
+    - "Person"
+    - "String"
+    - "concat"
+    - "orderBy:"
+  exact: true
