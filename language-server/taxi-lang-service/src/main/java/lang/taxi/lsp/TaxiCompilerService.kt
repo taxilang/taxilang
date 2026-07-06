@@ -37,7 +37,10 @@ import java.util.*
 import java.util.concurrent.atomic.AtomicReference
 
 class TaxiCompilerService(
-   private val compilerConfig: CompilerConfig = CompilerConfig(),
+   // Pillar 1 (design note 5.1(a)): the language server runs the compiler in partial/tooling mode, so
+   // a syntax error in one declaration no longer wipes out semantics for the rest of the file and
+   // workspace. Interactive features (completion, hover, definition) keep working mid-keystroke.
+   private val compilerConfig: CompilerConfig = CompilerConfig(partialCompilationEnabled = true),
 ) {
    private var taxiProjects: List<TaxiPackageProject> = emptyList()
    private lateinit var workspaceSourceService: WorkspaceSourceService
