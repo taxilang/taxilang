@@ -2073,12 +2073,75 @@ class TokenProcessor(
                            "Type ${type.qualifiedName} does not permit type arguments"
                         ).asList().left()
                      } else {
+                        // Named binders and per-argument constraint blocks are only
+                        // meaningful on a Map's key/value positions (§3.2). Reject
+                        // them anywhere else so they error rather than being silently
+                        // dropped. The value-position constraint on a map is left for
+                        // the field-level binder machinery (see MapKeyBinderCompiler).
+                        validateTypeArgumentBinderPositions(typeArgumentCtx, type)
                         type.withParameters(typeArguments)
                            .mapLeft { listOf(CompilationError(typeArgumentCtx.start, it.message)) }
                      }
                   }
                }
          }
+   }
+
+   /**
+    * Structural validation of binders / per-argument constraints in a type
+    * argument list (design §3.2). A binder names a *map key*, and a per-argument
+    * constraint block binds a *map value* - so:
+    *  - on a non-Map generic (Array, Stream, ...), neither is permitted;
+    *  - on a Map, a binder is only permitted on the key (first) argument, and a
+    *    constraint block only on the value (second) argument.
+    *
+    * The actual binding compilation (declaring the binder, compiling the value
+    * constraints) happens per-field in [MapKeyBinderCompiler]; this only rejects
+    * illegal positions, and covers every call site (fields, operation params,
+    * inheritance, ...) so binder syntax errors rather than silently vanishing.
+    */
+   private fun validateTypeArgumentBinderPositions(
+      typeArgumentCtx: TypeArgumentsContext,
+      genericType: Type
+   ) {
+      val typeArguments = typeArgumentCtx.typeArgument()
+      if (genericType.isMapType()) {
+         typeArguments.getOrNull(0)?.parameterConstraint()?.let { keyConstraint ->
+            errors.add(
+               CompilationError(
+                  keyConstraint.start,
+                  "A constraint block is not permitted on a map's key. Only the value position carries qualifier bindings (design §3.2)"
+               )
+            )
+         }
+         typeArguments.getOrNull(1)?.identifier()?.let { valueBinder ->
+            errors.add(
+               CompilationError(
+                  valueBinder.start,
+                  "A binder names a map's key, not its value (design §3.2). Move the binder to the key: Map<${valueBinder.text}: ...>"
+               )
+            )
+         }
+      } else {
+         typeArguments.forEach { typeArgument ->
+            typeArgument.identifier()?.let { binder ->
+               errors.add(
+                  CompilationError(
+                     binder.start,
+                     "A binder names a map's key. ${genericType.toQualifiedName().typeName} is not a Map, so its type arguments cannot declare a binder"
+                  )
+               )
+            }
+            typeArgument.parameterConstraint()?.let { constraint ->
+               errors.add(
+                  CompilationError(
+                     constraint.start,
+                     "A constraint block on a type argument is only permitted on a map value. ${genericType.toQualifiedName().typeName} is not a Map"
+                  )
+               )
+            }
+         }
+      }
    }
 
    fun resolveUserType(

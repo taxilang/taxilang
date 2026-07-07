@@ -77,6 +77,12 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
       modelQualifiers: List<Type>,
       consumedModelQualifiers: MutableSet<String>
    ): List<QualifierBinding> {
+      // Map-typed fields discharge their value's qualifiers via the key binder
+      // machinery (§3.2), not sibling/model scoping - a map entry is not an
+      // implicit scope. Resolve them from the map's compiled value constraints.
+      mapTypeOf(field.type)?.let { mapType ->
+         return resolveMapBindings(field, mapType)
+      }
       val leafType = leafType(field.type) ?: return emptyList()
       val requiredQualifiers = leafType.effectiveQualifiers
       // Deduplicate discharges by qualifier type - diamond inheritance can
@@ -179,20 +185,77 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
 
    /**
     * The type whose qualifiers this field must discharge. Constraint blocks on
-    * collections apply to members. Map values are handled by the binder
-    * machinery (§3.2), not sibling scoping - a map entry is not an implicit scope.
-    *
-    * TODO(Phase 4): Map-typed fields are excluded from this pass entirely - the
-    * binder machinery that discharges a qualifier on a map value (eg:
-    * `Map<Language, ProductName(Language = key)>`) lands in Phase 4. Until then a
-    * bare `Map<Language, ProductName>` with an undischarged qualifier is left
-    * unresolved here (no error, no binding) rather than being wrongly rejected.
+    * collections apply to members. Map-typed fields are routed to
+    * [resolveMapBindings] before this is called - a map entry is not an implicit
+    * scope (§3.2), so its value's qualifiers bind only via the key binder.
     */
    private fun leafType(type: Type): Type? {
       return when (type) {
          is ArrayType -> leafType(type.memberType)
          is MapType -> null
          else -> type
+      }
+   }
+
+   /**
+    * The [MapType] this field ultimately holds (unwrapping array wrappers), or
+    * null if the field is not a map. eg: `Map<..>`, `Map<..>[]`.
+    */
+   private fun mapTypeOf(type: Type): MapType? {
+      return when (type) {
+         is ArrayType -> mapTypeOf(type.memberType)
+         is MapType -> type
+         else -> null
+      }
+   }
+
+   /**
+    * Binds the qualifiers of a map's value type from the map's compiled value
+    * constraints (§3.2). Unlike model-body leaves, there is no sibling or
+    * model-obligation tier through the map boundary: each value qualifier must be
+    * discharged by an explicit assignment in the value constraint block, or it is
+    * an error. Recurses through nested maps (`Map<K, Map<K2, V>>`) and map values
+    * wrapped in arrays.
+    */
+   private fun resolveMapBindings(field: Field, mapType: MapType): List<QualifierBinding> {
+      val bindings = mutableListOf<QualifierBinding>()
+      collectMapBindings(field, mapType, bindings)
+      return bindings
+   }
+
+   private fun collectMapBindings(field: Field, mapType: MapType, bindings: MutableList<QualifierBinding>) {
+      // Nested map: the obligation lives on the innermost value.
+      mapTypeOf(mapType.valueType)?.let { nestedMap ->
+         collectMapBindings(field, nestedMap, bindings)
+         return
+      }
+
+      val valueLeaf = ArrayType.memberTypeIfArray(mapType.valueType)
+      val requiredQualifiers = valueLeaf.effectiveQualifiers
+      val discharges = valueLeaf.qualifierDischarges.distinctBy { it.qualifierType.qualifiedName }
+      discharges.forEach { discharge ->
+         bindings.add(QualifierBinding.InheritedDischarge(discharge))
+      }
+      if (requiredQualifiers.isEmpty()) {
+         return
+      }
+
+      val assignments = mapType.valueConstraints.filterIsInstance<QualifierAssignment>()
+         .associateBy { it.qualifierType.qualifiedName }
+
+      requiredQualifiers.forEach { qualifier ->
+         val qualifierName = qualifier.toQualifiedName().typeName
+         val assignment = assignments[qualifier.qualifiedName]
+         if (assignment != null) {
+            bindings.add(QualifierBinding.ExplicitAssignment(assignment))
+         } else {
+            errors.add(
+               CompilationError(
+                  field.compilationUnit,
+                  "No resolvable qualifier $qualifierName for the value of map field '${field.name}'. A map entry is not an implicit scope - bind it via the key binder (eg: ${valueLeaf.toQualifiedName().typeName}($qualifierName = key))"
+               )
+            )
+         }
       }
    }
 

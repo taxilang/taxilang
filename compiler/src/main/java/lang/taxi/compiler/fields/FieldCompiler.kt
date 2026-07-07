@@ -487,7 +487,8 @@ class FieldCompiler(
                } else {
                   constraints
                }
-               val resolvedFieldType = fieldProjection?.projectedType ?: fieldType.type
+               val resolvedFieldType =
+                  bindMapKeys(member, fieldDeclaration, fieldProjection?.projectedType ?: fieldType.type)
                tokenProcessor.mapCollectionOptions(
                   fieldDeclaration?.typeExpression()?.parameterConstraint(),
                   this,
@@ -535,6 +536,28 @@ class FieldCompiler(
 //         this.tokenProcessor.typeOrError(typeType.findNamespace(), typeType)
 //               .map { listOf(it) }
 //      } ?: Either.right(emptyList())
+
+   /**
+    * If this field declares a Map (optionally array-wrapped) whose value type is
+    * a qualified value, attaches the key binder and compiled value constraints to
+    * the [MapType] (design §3.2). A no-op for non-map fields.
+    *
+    * The binder machinery needs the sibling field names (for clash / implicit-key
+    * checks) and the field's expression-compilation scope, which live here on the
+    * FieldCompiler - so binding is done here rather than deep in type resolution.
+    */
+   private fun bindMapKeys(
+      member: TaxiParser.TypeMemberDeclarationContext,
+      fieldDeclaration: TaxiParser.FieldTypeDeclarationContext?,
+      fieldType: Type
+   ): Type {
+      val typeReference = fieldDeclaration?.typeExpression()?.nullableTypeReference()?.typeReference()
+         ?: return fieldType
+      val fieldName = member.fieldDeclaration().identifier().text
+      val siblingFieldNames = fieldNamesToDefinitions.keys.filterNotTo(mutableSetOf()) { it == fieldName }
+      return MapKeyBinderCompiler(tokenProcessor, this, errors)
+         .bindMapKeys(fieldType, typeReference, siblingFieldNames, resolutionContext.argumentsInScope)
+   }
 
    private fun mapFieldModifiers(fieldModifier: TaxiParser.FieldModifierContext?): List<FieldModifier> {
       if (fieldModifier == null) return emptyList()
