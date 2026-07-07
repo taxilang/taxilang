@@ -337,6 +337,147 @@ annotation GeneratedSource {
       generated.trimNewLines().should.equal(expected.trimNewLines())
    }
 
+   // --- Qualified values (design-notes/taxi-qualified-values.md) round-trips ---
+
+   @Test
+   fun `emits qualified by on a scalar type`() {
+      val generated = """
+         type Language inherits String
+         type ProductName inherits String qualified by Language
+      """.trimIndent().compileAndRegenerateSource()
+      // exact-string assertion for the clause emission
+      generated.trimNewLines().should.contain("type ProductName inherits String qualified by Language")
+      generated.shouldCompile()
+   }
+
+   @Test
+   fun `emits qualified by with multiple qualifiers`() {
+      val generated = """
+         type Currency inherits String
+         type TaxTreatment inherits String
+         type Price inherits Decimal qualified by Currency, TaxTreatment
+      """.trimIndent().compileAndRegenerateSource()
+      generated.trimNewLines().should.contain("type Price inherits Decimal qualified by Currency, TaxTreatment")
+      generated.shouldCompile()
+   }
+
+   @Test
+   fun `emits qualified by on a model and round-trips`() {
+      val src = """
+         type Sku inherits String
+         type Language inherits String
+         type ProductName inherits String qualified by Language
+         type ProductDescription inherits String qualified by Language
+         model CompanyAProduct qualified by Language {
+            sku : Sku
+            name : ProductName
+            description : ProductDescription
+         }
+      """.trimIndent()
+      val generated = src.compileAndRegenerateSource()
+      generated.trimNewLines().should.contain("model CompanyAProduct qualified by Language")
+      generated.shouldCompileTheSameAs(src)
+   }
+
+   @Test
+   fun `round-trips an inheritance discharge`() {
+      val src = """
+         type Language inherits String
+         type ProductName inherits String qualified by Language
+         type EnglishProductName inherits ProductName(Language = 'en')
+      """.trimIndent()
+      val generated = src.compileAndRegenerateSource()
+      generated.trimNewLines().should.contain("type EnglishProductName inherits ProductName(")
+      generated.shouldCompileTheSameAs(src)
+   }
+
+   @Test
+   fun `round-trips a usage-site qualifier assignment on a field`() {
+      // §8 case C - field-name convention, model-level assignment at usage site
+      val src = """
+         type Sku inherits String
+         type Language inherits String
+         type ProductName inherits String qualified by Language
+         type ProductDescription inherits String qualified by Language
+         model Details qualified by Language {
+            name : ProductName
+            description : ProductDescription
+         }
+         model CompanyCProduct {
+            sku : Sku
+            englishDetails : Details(Language = 'en')
+            germanDetails : Details(Language = 'de')
+         }
+      """.trimIndent()
+      val generated = src.compileAndRegenerateSource()
+      generated.shouldCompileTheSameAs(src)
+   }
+
+   @Test
+   fun `round-trips a map with an implicit key binder`() {
+      // §8 case B - the implicit `key` binder round-trips as an explicit `key:` binder
+      val src = """
+         type Sku inherits String
+         type Language inherits String
+         type ProductName inherits String qualified by Language
+         type ProductDescription inherits String qualified by Language
+         model CompanyBProduct {
+            sku : Sku
+            name : Map<Language, ProductName(Language = key)>
+            description : Map<Language, ProductDescription(Language = key)>
+         }
+      """.trimIndent()
+      val generated = src.compileAndRegenerateSource()
+      generated.trimNewLines().should.contain("Map<key: Language,")
+      generated.shouldCompileTheSameAs(src)
+      generated.shouldCompile()
+   }
+
+   @Test
+   fun `round-trips a map with an explicit binder`() {
+      val src = """
+         type Language inherits String
+         type ProductName inherits String qualified by Language
+         model Product {
+            name : Map<lang: Language, ProductName(Language = lang)>
+         }
+      """.trimIndent()
+      val generated = src.compileAndRegenerateSource()
+      generated.trimNewLines().should.contain("Map<lang: Language,")
+      generated.shouldCompileTheSameAs(src)
+   }
+
+   @Test
+   fun `round-trips nested map binders`() {
+      val src = """
+         type Language inherits String
+         type Region inherits String
+         type ProductLabel inherits String qualified by Language, Region
+         model Product {
+            name : Map<lang: Language, Map<region: Region, ProductLabel(Language = lang, Region = region)>>
+         }
+      """.trimIndent()
+      val generated = src.compileAndRegenerateSource()
+      generated.trimNewLines().should.contain("Map<lang: Language, Map<region: Region,")
+      generated.shouldCompileTheSameAs(src)
+   }
+
+   @Test
+   fun `leaves a plain map untouched`() {
+      // A map that carries no qualifier info keeps the legacy rendering (fully
+      // qualified parameter names) - regression guard for the shared typeAsTaxi path.
+      val src = """
+         type Name inherits String
+         type Age inherits Int
+         model Foo {
+            friends : Map<Name, Age>
+         }
+      """.trimIndent()
+      val generated = src.compileAndRegenerateSource()
+      generated.trimNewLines().should.contain("Map<Name,Age>")
+      generated.shouldCompileTheSameAs(src)
+   }
+
    @Test
    fun `outputs complex when statements statements under a namespace`() {
       val generated = """

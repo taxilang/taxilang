@@ -353,6 +353,7 @@ $enumValueDeclarations
          .joinToString(" ") { it.token }
 
       val inheritanceString = getInheritanceString(type, currentNamespace)
+      val qualifiedByString = getQualifiedByString(type, currentNamespace)
 
       // When writing formats, we only care about the ones declared on this type, not inherited elsewhere
       val inheritedFormats = type.inheritsFrom.flatMap { it.format ?: emptyList() }
@@ -364,17 +365,44 @@ $enumValueDeclarations
       val typeKind = if (type.fields.isEmpty()) "type" else "model"
       return """$typeDoc
          |$annotations
-         |$modifiers $typeKind ${type.toQualifiedName().typeName.reservedWordEscaped()}$inheritanceString $body"""
+         |$modifiers $typeKind ${type.toQualifiedName().typeName.reservedWordEscaped()}$inheritanceString$qualifiedByString $body"""
          .trimMargin()
          .trimEmptyLines()
    }
 
-   private fun getInheritanceString(type: Type, currentNamespace: String): String {
-      val declaredInheritance = type.inheritsFrom.filter { it != PrimitiveType.ANY }
-      return if (declaredInheritance.isEmpty()) {
+   /**
+    * Renders the 'qualified by' clause (design §2) declared directly on this type -
+    * eg 'qualified by Language', or 'qualified by Currency, TaxTreatment' on a model.
+    * Only the qualifiers declared on this type are emitted; inherited qualifiers ride
+    * on the supertype's own declaration and are re-derived on recompilation.
+    */
+   private fun getQualifiedByString(type: Type, currentNamespace: String): String {
+      val qualifiers = type.declaredQualifiers
+      return if (qualifiers.isEmpty()) {
          ""
       } else {
-         " inherits " + declaredInheritance.joinToString(",") { typeAsTaxi(it, currentNamespace) }
+         " qualified by " + qualifiers.joinToString(", ") { typeAsTaxi(it, currentNamespace) }
+      }
+   }
+
+   private fun getInheritanceString(type: Type, currentNamespace: String): String {
+      val declaredInheritance = type.inheritsFrom.filter { it != PrimitiveType.ANY }
+      if (declaredInheritance.isEmpty()) {
+         return ""
+      }
+      // §2.3: a subtype may discharge an inherited qualifier in the inherits clause -
+      // eg 'type EnglishProductName inherits ProductName(Language = 'en')'. Attach each
+      // recorded discharge to the supertype whose effective qualifiers include it (with
+      // single inheritance this is trivial; with multiple supertypes it groups per type).
+      val ownDischarges = (type as? ObjectType)?.definition?.qualifierDischarges ?: emptyList()
+      return " inherits " + declaredInheritance.joinToString(",") { supertype ->
+         val discharges = if (ownDischarges.isEmpty()) {
+            emptyList()
+         } else {
+            val supertypeQualifierNames = supertype.effectiveQualifiers.map { it.qualifiedName }.toSet()
+            ownDischarges.filter { it.qualifierType.qualifiedName in supertypeQualifierNames }
+         }
+         typeAsTaxi(supertype, currentNamespace) + constraintString(discharges)
       }
    }
 
@@ -413,6 +441,7 @@ $enumValueDeclarations
       } else false
       return when {
          type is ArrayType -> (if (type.type is ArrayType) nestedArray(type) else simpleArray(type)) + nullableString
+         type is MapType && mapCarriesQualifierInfo(type) -> mapTypeAsTaxi(type, currentNamespace) + nullableString
          type is UnresolvedImportedType -> type.toQualifiedName().qualifiedRelativeTo(currentNamespace) + nullableString
 //         typeHasFormat -> {
 //            typeAsTaxi(
@@ -422,6 +451,34 @@ $enumValueDeclarations
 //         }
          else -> type.toQualifiedName().qualifiedRelativeTo(currentNamespace) + nullableString
       }
+   }
+
+   /**
+    * Renders a qualified-value Map, preserving its key binder and value-type
+    * constraints (design §3.2) - eg `Map<lang: Language, ProductName(Language = lang)>`.
+    * The binder name is always emitted explicitly: an implicit `key` round-trips as
+    * `Map<key: Language, ...>`, which re-derives to an identical binding (the explicit
+    * form is always safe, whereas omitting the prefix would drop the binder in the
+    * nested/unqualified-value edge cases). Recurses through nested value maps.
+    */
+   private fun mapTypeAsTaxi(type: MapType, currentNamespace: String): String {
+      val keyPrefix = type.keyBinderName?.let { "$it: " } ?: ""
+      val keyString = typeAsTaxi(type.keyType, currentNamespace)
+      val valueString = typeAsTaxi(type.valueType, currentNamespace) + constraintString(type.valueConstraints)
+      return "Map<$keyPrefix$keyString, $valueString>"
+   }
+
+   /**
+    * True when this map (or a nested value map) carries qualifier information - a key
+    * binder or value constraints. Plain maps carry none and keep the legacy rendering
+    * path (fully-qualified parameter names) for backward compatibility.
+    */
+   private fun mapCarriesQualifierInfo(type: MapType): Boolean {
+      if (type.keyBinderName != null || type.valueConstraints.isNotEmpty()) {
+         return true
+      }
+      val valueMember = ArrayType.memberTypeIfArray(type.valueType)
+      return valueMember is MapType && mapCarriesQualifierInfo(valueMember)
    }
 
    private fun writeFormat(formats: List<String>?, offset: Int?): String {

@@ -123,7 +123,10 @@ data class ArgumentSelector(
    override val returnType: Type = declaredType
    val path = selectors.joinToString(".") { it.fieldName }
    val scopeWithPath = listOf(scope.name, path).filter { it.isNotEmpty() }.joinToString(".")
-   override fun asTaxi(): String = "${scope.name}.$path"
+   // Use scopeWithPath so a bare scope reference (no field selectors) renders as
+   // `key`, not `key.` - the trailing dot is invalid taxi and breaks round-tripping
+   // (eg a map binder reference: `ProductName(Language = key)`).
+   override fun asTaxi(): String = scopeWithPath
 
    private val equality = ImmutableEquality(this,
       ArgumentSelector::scope,
