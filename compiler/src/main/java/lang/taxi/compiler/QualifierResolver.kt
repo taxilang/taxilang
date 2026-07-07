@@ -7,6 +7,7 @@ import lang.taxi.services.operations.constraints.QualifierAssignment
 import lang.taxi.types.ArrayType
 import lang.taxi.types.Field
 import lang.taxi.types.MapType
+import lang.taxi.types.ObjectType
 import lang.taxi.types.QualifierBinding
 import lang.taxi.types.Type
 import lang.taxi.types.effectiveQualifiers
@@ -69,6 +70,150 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
       }
       return resolved
    }
+
+   /**
+    * Resolution for anonymous projection bodies (design §5), eg the `as { ... }`
+    * of a query. This differs from a model body: a projection resolves residual
+    * qualifiers via runtime discovery (qualifiers ride as facts on values - §5.4,
+    * §6), so tier-4 'nothing resolvable' is *not* an error here, and undischarged
+    * qualified leaves are legal. Two compile-time checks still apply:
+    *
+    *  - tier-1 legality: re-assigning a qualifier that cleanly resolves from a
+    *    sibling in the same projection body (same rule as models).
+    *  - §5.2 static multi-variant: a singular, unconstrained, assignment-free
+    *    qualified target whose (array-unwrapped) source statically holds ≥2 leaves
+    *    binding the same qualifier to distinct literal values.
+    *
+    * Sibling *ambiguity* inside the projection body is deliberately left to
+    * runtime (the design accepts this - §5.2); we do not build machinery for it.
+    */
+   fun resolveProjectionFieldBindings(
+      fields: List<Field>,
+      sourceType: Type?
+   ) {
+      fields.forEach { field ->
+         checkProjectionReAssignment(field, fields)
+         if (sourceType != null) {
+            checkStaticMultiVariant(field, sourceType)
+         }
+      }
+   }
+
+   private fun checkProjectionReAssignment(field: Field, allFields: List<Field>) {
+      val leafType = leafType(field.type) ?: return
+      val requiredQualifiers = leafType.effectiveQualifiers
+      if (requiredQualifiers.isEmpty()) return
+      val assignments = field.constraints.filterIsInstance<QualifierAssignment>()
+         .associateBy { it.qualifierType.qualifiedName }
+      requiredQualifiers.forEach { qualifier ->
+         val assignment = assignments[qualifier.qualifiedName] ?: return@forEach
+         val providers = allFields.filter { it.name != field.name && providesQualifier(it, qualifier) }
+         // Only a *clean* single-sibling resolution makes the assignment illegal.
+         // Ambiguity (2+ siblings) is left to runtime, and an assignment is the
+         // prescribed fix there, so it stays legal.
+         if (providers.size == 1) {
+            errors.add(
+               CompilationError(
+                  assignment,
+                  "Qualifier ${qualifier.toQualifiedName().typeName} on field '${field.name}' already resolves from sibling field '${providers.single().name}'. Re-assigning a resolved qualifier is not permitted - relabeling tagged data is a source-schema fix"
+               )
+            )
+         }
+      }
+   }
+
+   /**
+    * §5.2 static multi-variant check (conservative, compile-time only). Fires only
+    * when we can *prove* the singular target is non-deterministic: the source tree
+    * statically shows ≥2 distinct literal bindings for the target's qualifier.
+    * Anything uncertain (sibling-discriminated variants, non-literal expressions)
+    * compiles - runtime handles it. Collection and constrained targets never fire.
+    */
+   private fun checkStaticMultiVariant(field: Field, sourceType: Type) {
+      if (field.type is ArrayType) return
+      val leafType = field.type
+      val requiredQualifiers = leafType.effectiveQualifiers
+      if (requiredQualifiers.isEmpty()) return
+      // A constraint or assignment on the field disambiguates it.
+      if (field.constraints.isNotEmpty()) return
+
+      val source = ArrayType.memberTypeIfArray(sourceType)
+      requiredQualifiers.forEach { qualifier ->
+         val literals = collectStaticQualifierLiterals(source, leafType, qualifier, emptyMap(), mutableSetOf())
+            .distinct()
+         if (literals.size >= 2) {
+            val targetName = leafType.toQualifiedName().typeName
+            val qualifierName = qualifier.toQualifiedName().typeName
+            errors.add(
+               CompilationError(
+                  field.compilationUnit,
+                  "Ambiguous projection: '${field.name}' targets a single $targetName, but the source statically holds ${literals.size} variants with distinct $qualifierName values (${literals.joinToString(", ")}). " +
+                     "Add a constraint ($targetName($qualifierName == ...)), use a collection target ($targetName[]), or an explicit expression (design §5.2)"
+               )
+            )
+         }
+      }
+   }
+
+   /**
+    * Distinct static literal values bound to [qualifier] across every leaf in
+    * [sourceType] assignable to [targetType]. [dischargeContext] carries the
+    * qualifier->literal bindings supplied by an enclosing field's model-level
+    * assignment (which discharges a nested model's re-raised obligation). Only
+    * statically-known literals are collected; sibling-provided or expression-bound
+    * qualifiers are omitted, so the caller only ever sees provable variants.
+    */
+   private fun collectStaticQualifierLiterals(
+      sourceType: Type,
+      targetType: Type,
+      qualifier: Type,
+      dischargeContext: Map<String, Any?>,
+      visited: MutableSet<String>
+   ): List<Any?> {
+      val objectType = sourceType as? ObjectType ?: return emptyList()
+      if (!visited.add(objectType.qualifiedName)) return emptyList()
+      val results = mutableListOf<Any?>()
+      objectType.fields.forEach { field ->
+         val fieldLeaf = ArrayType.memberTypeIfArray(field.type)
+         when {
+            isAssignableToTarget(fieldLeaf, targetType) ->
+               literalForQualifier(field, qualifier, dischargeContext)?.let { results.add(it) }
+
+            fieldLeaf is ObjectType -> {
+               // Recurse into a nested model. A field-level assignment on THIS
+               // field discharges the nested model's re-raised obligation, so its
+               // literals become the discharge context for the nested leaves.
+               val nestedDischarge = field.qualifierBindings
+                  .filterIsInstance<QualifierBinding.ExplicitAssignment>()
+                  .mapNotNull { binding -> literalOf(binding.assignment)?.let { binding.qualifierType.qualifiedName to it } }
+                  .toMap()
+               results.addAll(collectStaticQualifierLiterals(fieldLeaf, targetType, qualifier, nestedDischarge, visited))
+            }
+         }
+      }
+      visited.remove(objectType.qualifiedName)
+      return results
+   }
+
+   /** The static literal bound to [qualifier] on [field], or null if not statically known. */
+   private fun literalForQualifier(field: Field, qualifier: Type, dischargeContext: Map<String, Any?>): Any? {
+      val binding = field.qualifierBindings.firstOrNull { it.qualifierType.qualifiedName == qualifier.qualifiedName }
+      return when (binding) {
+         is QualifierBinding.ExplicitAssignment -> literalOf(binding.assignment)
+         is QualifierBinding.InheritedDischarge -> literalOf(binding.assignment)
+         // A re-raised obligation is discharged by the enclosing field's assignment.
+         is QualifierBinding.ModelObligation -> dischargeContext[qualifier.qualifiedName]
+         // SiblingProvider (data-driven) or no binding -> not a static literal.
+         else -> null
+      }
+   }
+
+   private fun literalOf(assignment: QualifierAssignment): Any? =
+      (assignment.expression as? lang.taxi.expressions.LiteralExpression)?.value
+
+   private fun isAssignableToTarget(sourceLeaf: Type, targetType: Type): Boolean =
+      sourceLeaf.qualifiedName == targetType.qualifiedName ||
+         sourceLeaf.allInheritedTypes.any { it.qualifiedName == targetType.qualifiedName }
 
    private fun resolveLeaf(
       typeName: String,

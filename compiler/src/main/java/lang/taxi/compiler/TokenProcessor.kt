@@ -29,6 +29,7 @@ import lang.taxi.query.TaxiQlQuery
 import lang.taxi.services.*
 import lang.taxi.query.ConstraintBuilder
 import lang.taxi.services.operations.constraints.Constraint
+import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.services.operations.constraints.ExpressionConstraintBuilder
 import lang.taxi.services.operations.constraints.OperationConstraintConverter
 import lang.taxi.services.operations.constraints.InstanceArgument
@@ -1072,6 +1073,16 @@ class TokenProcessor(
          } else null
          compiledFields to expression
       }
+
+      // Projection-body qualifier checks (design §5). Unlike a model body, a
+      // projection does not run the full resolution pass (no tier-4 error) - it
+      // only applies the two compile-time checks that are well-defined here, using
+      // the discovery/source type (when present) for the §5.2 static multi-variant
+      // check. Anonymous find-blocks have no source type, so §5.2 never fires there.
+      QualifierResolver(this.errors).resolveProjectionFieldBindings(
+         fields,
+         resolutionContext.typesToDiscover.firstOrNull()?.type
+      )
 
       val fieldsFromConcreteProjectedToType = resolutionContext.concreteProjectionTypeContext?.let {
          this.parseType(namespace, it).map { type ->
@@ -2933,6 +2944,17 @@ class TokenProcessor(
                parseParameter(namespace, operationParameterContext, paramIndex = index, activeScopes = emptyList())
             }.reportAndRemoveErrorList(errors)
 
+            // Map value qualifiers (eg Map<Language, ProductName>) can only be
+            // discharged by the field-level binder machinery (§3.2), which does not
+            // run in operation signatures. Rather than silently drop the obligation,
+            // report it (Phase 5, item 6 - a clear error for v1).
+            errors.addAll(unsupportedMapQualifierErrors(returnType, signature.operationReturnType() ?: signature))
+            signature.parameters().forEachIndexed { index, parameterContext ->
+               operationParameters.getOrNull(index)?.let { parameter ->
+                  errors.addAll(unsupportedMapQualifierErrors(parameter.type, parameterContext))
+               }
+            }
+
             parseOperationContract(operationDeclaration, operationParameters, returnType).map { contract ->
                Operation(
                   name = signature.identifier().text,
@@ -3038,6 +3060,43 @@ class TokenProcessor(
       }
    }
 
+   /**
+    * A Map whose value type is a qualified value (eg Map<Language, ProductName>)
+    * needs a key binder to discharge the qualifier (§3.2). Binders are only
+    * compiled for model fields (see MapKeyBinderCompiler), so in an operation
+    * signature the obligation cannot be met - report it rather than dropping it.
+    * Recurses through arrays and nested maps.
+    */
+   private fun unsupportedMapQualifierErrors(
+      type: Type,
+      context: ParserRuleContext
+   ): List<CompilationError> {
+      val errors = mutableListOf<CompilationError>()
+      fun walk(current: Type) {
+         when (current) {
+            is ArrayType -> walk(current.memberType)
+            is MapType -> {
+               val valueLeaf = ArrayType.memberTypeIfArray(current.valueType)
+               valueLeaf.effectiveQualifiers.forEach { qualifier ->
+                  errors.add(
+                     CompilationError(
+                        context.start,
+                        "Qualifier ${qualifier.toQualifiedName().typeName} on map value ${valueLeaf.toQualifiedName().typeName} " +
+                           "is not supported in an operation signature yet: map key binders (${valueLeaf.toQualifiedName().typeName}(${qualifier.toQualifiedName().typeName} = key)) " +
+                           "are only compiled for model fields (design §3.2). Declare this map on a model instead"
+                     )
+                  )
+               }
+               walk(current.valueType)
+            }
+
+            else -> {}
+         }
+      }
+      walk(type)
+      return errors
+   }
+
    private fun parseOperationContract(
       operationDeclaration: ServiceOperationDeclarationContext,
       parameters: List<lang.taxi.services.Parameter>,
@@ -3049,7 +3108,12 @@ class TokenProcessor(
          .getOrElse { return it.left() }
       val hasReturnTypeSpreadOperator = signature.operationReturnType()?.SPREAD_OPERATOR() != null
       val returnValueOriginExpression = signature.operationReturnType()?.operationReturnValueOriginExpression()
-      if (returnValueOriginExpression == null && returnTypeExpression == null && !hasReturnTypeSpreadOperator) {
+      // Qualifier assignments in the return contract - eg CompanyAProduct(Language = 'en').
+      // Termination by assertion (design §3.3): the endpoint vouches for the fact.
+      val qualifierAssignmentContexts = signature.operationReturnType().qualifierAssignments()
+      if (returnValueOriginExpression == null && returnTypeExpression == null &&
+         !hasReturnTypeSpreadOperator && qualifierAssignmentContexts.isEmpty()
+      ) {
          return null.right()
       }
 
@@ -3062,6 +3126,14 @@ class TokenProcessor(
          arguments
       )
 
+      // Route assignments through the shared compiler, so the §2 validations
+      // apply (qualifier must exist on the return type - array-unwrapped; once
+      // per block; RHS type-checked; assigning an already-discharged subtype
+      // qualifier errors via 'not a qualified type').
+      val qualifierAssignments = QualifierAssignmentCompiler(expressionCompiler)
+         .compile(qualifierAssignmentContexts, returnType)
+         .getOrElse { return it.left() }
+
       return OperationConstraintConverter(
          returnTypeExpression,
          returnValueOriginExpression,
@@ -3069,9 +3141,56 @@ class TokenProcessor(
          hasReturnTypeSpreadOperator,
          parameters,
          signature.operationReturnType()!!
-      ).constraints().map { constraints ->
-         OperationContract(returnType, constraints)
+      ).constraints().flatMap { predicateConstraints ->
+         val allConstraints = predicateConstraints + qualifierAssignments
+         val legalityErrors = QualifierConstraintChecks.predicateReferencesAssignedQualifier(allConstraints) +
+            constraintsOnUnresolvableQualifiers(returnType, predicateConstraints, qualifierAssignments, signature.operationReturnType()!!)
+         if (legalityErrors.isNotEmpty()) {
+            legalityErrors.left()
+         } else {
+            OperationContract(returnType, allConstraints).right()
+         }
       }
+   }
+
+   /**
+    * §4.1 / §3.3: a `==` predicate on a qualifier that can never be resolved from
+    * the payload matches nothing, so it is an error - the author almost certainly
+    * meant `=` (assertion). Deliberately conservative: fires only when the
+    * referenced type IS an *open* effective qualifier of the (array-unwrapped)
+    * return type with no assignment discharging it in this contract. A `==` on a
+    * regular field type (the classic Money/Currency pattern) keeps its existing
+    * constraint semantics untouched.
+    */
+   private fun constraintsOnUnresolvableQualifiers(
+      returnType: Type,
+      predicateConstraints: List<Constraint>,
+      qualifierAssignments: List<QualifierAssignment>,
+      context: OperationReturnTypeContext
+   ): List<CompilationError> {
+      val leafReturnType = ArrayType.memberTypeIfArray(returnType)
+      val assignedNames = qualifierAssignments.map { it.qualifierType.qualifiedName }.toSet()
+      val openQualifiers = leafReturnType.effectiveQualifiers
+         .filter { it.qualifiedName !in assignedNames }
+      if (openQualifiers.isEmpty()) return emptyList()
+
+      val referencedNames = predicateConstraints
+         .filterIsInstance<ExpressionConstraint>()
+         .flatMap { QualifierConstraintChecks.collectTypeExpressionReferences(it.expression) }
+         .map { it.qualifiedName }
+         .toSet()
+
+      return openQualifiers
+         .filter { it.qualifiedName in referencedNames }
+         .map { qualifier ->
+            val name = qualifier.toQualifiedName().typeName
+            CompilationError(
+               context.toCompilationUnit(),
+               "Constraint '$name == ...' can never be satisfied: ${leafReturnType.toQualifiedName().typeName} " +
+                  "carries no $name (its qualifier is unresolved at this boundary), so there is nothing to test. " +
+                  "Use an assignment ($name = ...) to vouch for the returned value instead (design §3.3, §4.1)"
+            )
+         }
    }
 
    private fun compileNullableExpression(
