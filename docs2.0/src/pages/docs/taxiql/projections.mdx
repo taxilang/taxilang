@@ -357,6 +357,28 @@ find { Person[] } as {
 }[]
 ```
 
+### Working with qualified values
+
+When a projected field has a [qualifier](/docs/language/qualified-values) — a `ProductName` that needs a `Language`, say — you can constrain by it, or assign it in the projection:
+
+```taxi
+// Constrain: keep only the English variant
+find { Product[] } as {
+   name : ProductName(Language == 'en')
+}[]
+
+// Assign: tag an otherwise-untagged source using a fact in scope
+given { lang : Language = 'de' }
+find { CompanyAProduct[] } as {
+   name : ProductName(Language = lang)
+}[]
+```
+
+Projections don't require qualifiers to be discharged statically — as records are discovered, their qualifier facts are attached and become available downstream.
+One conservative guard applies: an unconstrained *singular* qualified target drawn from a source that statically holds multiple distinct variants is rejected, because picking one would be non-deterministic.
+Ask for a specific variant with a constraint, collect them all with `ProductName[]`, or build a keyed shape explicitly.
+See [Qualified values](/docs/language/qualified-values#in-queries) for the full rules.
+
 ## Streaming projections
 
 Streaming projections allow you to transform data as it flows through event streams, applying the same enrichment and transformation capabilities to real-time data.

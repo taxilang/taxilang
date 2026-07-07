@@ -11,6 +11,7 @@ export const SidebarLinks = [
       {title: 'Basic types', href: '/docs/language/basic-types'},
       {title: 'Semantic types', href: '/docs/language/semantic-types'},
       {title: 'Models', href: '/docs/language/models'},
+      {title: 'Qualified values', href: '/docs/language/qualified-values'},
       {title: 'Services', href: '/docs/language/services'},
       {title: 'Annotations', href: '/docs/language/annotations'},
     ],

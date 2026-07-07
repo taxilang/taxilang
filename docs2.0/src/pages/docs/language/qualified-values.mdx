@@ -1,0 +1,373 @@
+---
+title: Qualified values
+description: Learn how Taxi models scalar values that are incomplete without an accompanying fact — a product name that needs a language, a price that needs a currency — using qualifiers.
+---
+
+import { Callout } from '@/components/docs/Callout';
+
+## The problem
+
+Some scalar values are semantically incomplete on their own.
+A product name isn't fully meaningful without knowing its **language**; a monetary amount needs a **currency**; a measurement needs a **unit**.
+
+```taxi
+type ProductName inherits String
+```
+
+A bare `ProductName` says nothing about which language it's written in.
+Worse, every producer encodes that missing fact differently — one asserts "everything here is English" at the API boundary, another keys a map by language, another puts the language in a sibling field.
+
+Taxi lets you express both halves of this:
+
+- the **requirement** — this type needs a qualifier of some type, and
+- the **provision** — here is where the qualifier's value comes from in *this* payload.
+
+The value that needs the accompanying fact is a **qualified value**; the accompanying fact is its **qualifier**.
+
+<Callout type="note" title="Qualifiers are typed, not named">
+  A qualifier is identified by its semantic type — `Language`, `Currency`, `Unit` — not by a slot name. The type *is* the name. This keeps qualifiers out of type identity: there's no generic explosion, and resolution can work by type just like the rest of Taxi.
+</Callout>
+
+## Declaring the requirement
+
+### On scalar types
+
+Add a `qualified by` clause to a type declaration:
+
+```taxi
+type Language inherits String
+
+type ProductName inherits String qualified by Language
+type ProductDescription inherits String qualified by Language
+```
+
+`ProductName` now carries an obligation: anywhere a `ProductName` appears, its `Language` must be resolvable (see [Resolution](#resolving-qualifiers)).
+
+Multiple qualifiers are comma-separated:
+
+```taxi
+type Price inherits Decimal qualified by Currency, TaxTreatment
+```
+
+You can't list the same qualifier type twice — `qualified by Currency, Currency` is a compile error.
+When a value genuinely needs two facts of the same underlying kind, model them as distinct semantic subtypes:
+
+```taxi
+type BaseCurrency inherits Currency
+type QuoteCurrency inherits Currency
+
+type FxRate inherits Decimal qualified by BaseCurrency, QuoteCurrency
+```
+
+### On models
+
+If a model contains qualified fields whose qualifiers aren't discharged inside the model, the model **must** re-declare them:
+
+```taxi
+model Details qualified by Language {
+    name: ProductName
+    description: ProductDescription
+}
+```
+
+This re-raises the obligation: every usage site of `Details` must now discharge `Language`.
+
+<Callout type="note" title="Requirements are declared, never inferred">
+  A model's qualifier set is part of its public contract, so it's always written explicitly. If Taxi inferred it, adding a field could silently change the contract and surface errors at distant, unrelated usage sites.
+</Callout>
+
+A declared-but-unused model qualifier is a **warning**, not an error — this lets you declare a contract before the fields that need it exist.
+
+### On subtypes
+
+A qualifier can be permanently discharged in an `inherits` clause:
+
+```taxi
+type EnglishProductName inherits ProductName(Language = 'en')
+```
+
+`EnglishProductName` is assignable anywhere a `ProductName` is expected, and its `Language` is fixed to `'en'`.
+Subtypes may *add* qualifiers; they may never *remove* an inherited one.
+
+## `=` vs `==`
+
+The parenthesised block after a type reference is the same block you already use for [constraints](/docs/taxiql/querying#constraints-and-filtering).
+Qualified values add exactly one new thing to it: assignment with a single `=`.
+
+```taxi
+name: ProductName(Language == 'en')   // constraint — existing syntax, existing meaning
+name: ProductName(Language = 'en')    // assignment — new
+```
+
+- `Language == 'en'` is the **existing constraint syntax, unchanged**. It states an acceptance criterion: "only accept `ProductName`s whose `Language` is `'en'`." How that gets satisfied is the query engine's concern, exactly as before.
+- `Language = 'en'` is **new**. It's a declarative assignment: "this value's `Language` *is* `'en'`." It binds a fact; it doesn't test one.
+
+<Callout type="warning" title="Assignment is only for values that aren't already tagged">
+  You can only assign (`=`) a qualifier that isn't otherwise resolvable. Re-assigning a qualifier that already resolves from the data is a compile error — relabelling tagged data is a source-schema fix, not a query-time patch. Conversely, testing (`==`) a qualifier that can never be resolved is also an error, because it would match nothing.
+</Callout>
+
+The RHS of an assignment is a full Taxi expression of the qualifier's type, evaluated forward, once per value:
+
+```taxi
+name: ProductName(Language = lowerCase(trim(langCode)))
+```
+
+Because these expressions run per instance on the hot path, keep them cheap.
+A qualifier expression that evaluates to `null` or throws fails the *record* (standard bad-record handling) — it never yields an untagged value.
+A nullable-typed expression in qualifier position is a warning, asking you to supply a default (`?:`) or acknowledge it.
+
+Within one block, assignments form an unordered set — at most one per qualifier type, and an assignment may not reference another qualifier bound in the same block.
+A constraint (`==`) in the same block may reference `this`, sibling fields, and *already-resolved* qualifiers, but **not** a qualifier assigned in that same block (that would be vacuously true or contradictory).
+
+## Resolving qualifiers
+
+For each qualifier of each qualified field in a model body, Taxi resolves a binding through ordered tiers. **Exactly one binding must result**, at compile time.
+
+| Tier | Rule | Example |
+|------|------|---------|
+| 1 | **Explicit assignment** on the field | `name: ProductName(Language = 'en')` |
+| 2 | **Exactly one in-scope provider** — a sibling field whose type is (or inherits) the qualifier type | a `language: Language` field next to `name: ProductName` |
+| 3 | **A matching `qualified by`** on the enclosing model — re-raises the obligation to usage sites | `model Details qualified by Language { ... }` |
+| — | **Nothing resolvable** → compile error | |
+
+A few rules sharpen this:
+
+- **Ambiguity is an error.** Two same-typed sibling providers, or two candidates in the same tier, is a compile error — fix it with an explicit assignment. Collections are never providers (an array of `Language` can't discharge a singular qualifier).
+- **No silent shadowing.** A model-level `qualified by` coexisting with an in-scope provider of the same type is an error *unless every affected field is explicitly bound* — an external parameter is never silently overridden by a local field.
+- **Nearest wins.** A model-level assignment at a usage site (`Details(Language = 'en')`) discharges *all* matching requirements in that model; a field-level assignment beats it.
+
+<Callout type="note" title="Resolution is local or explicit">
+  A model body is one flat scope in which a single named sibling can bind implicitly. Anything that crosses a structural boundary — a nested model, a map entry, a service contract — must be an explicit assignment. There's no outward walk: a nested model can't implicitly capture a qualifier from its surroundings, because it declares its own requirement (see [On models](#on-models)) and the enclosing site discharges it. Each array element is its own scope.
+</Callout>
+
+The sibling rule earns its implicitness because the provider is a named field the same author wrote in the same block — visible, anchored to a diagnostic location, and ambiguity-checked. Nothing else qualifies.
+
+## Producer patterns
+
+Real payloads place the qualifier's value in wildly different structural positions. The same taxonomy describes all of them:
+
+```taxi
+type Sku inherits String
+type Language inherits String
+type ProductName inherits String qualified by Language
+type ProductDescription inherits String qualified by Language
+```
+
+### A — Monolingual, asserted at the boundary
+
+The payload carries no language information at all; the endpoint vouches that everything it returns is English:
+
+```taxi
+model CompanyAProduct qualified by Language {
+    sku: Sku
+    name: ProductName
+    description: ProductDescription
+}
+
+service CompanyA {
+   operation getProduct(sku: Sku): CompanyAProduct(Language = 'en')
+}
+```
+
+`CompanyAProduct` re-raises `Language` (tier 3); the [operation contract](#in-services) discharges it by assertion.
+
+### B — A map keyed by language
+
+The language is the map key. The key is exposed as a [binder](#map-keys-and-binders) and bound explicitly:
+
+```taxi
+model CompanyBProduct {
+    sku: Sku
+    name: Map<Language, ProductName(Language = key)>
+    description: Map<Language, ProductDescription(Language = key)>
+}
+```
+
+### C — A field-name convention
+
+Each language lives in its own wrapper field; the assignment happens at the usage site:
+
+```taxi
+model Details qualified by Language {
+    name: ProductName
+    description: ProductDescription
+}
+
+model CompanyCProduct {
+    sku: Sku
+    englishDetails: Details(Language = 'en')
+    germanDetails:  Details(Language = 'de')
+}
+```
+
+### D — A sibling discriminator
+
+The language sits in a sibling field. Tier-2 resolution handles it with **zero extra syntax**:
+
+```taxi
+model LocalisedDetails {
+    language: Language
+    name: ProductName
+    description: ProductDescription
+}
+
+model CompanyDProduct {
+    sku: Sku
+    details: LocalisedDetails[]
+}
+```
+
+Each element of `details` is its own scope, so `name`'s `Language` binds to that element's `language` sibling.
+
+### E — Per-attribute localized arrays
+
+The design envisages a generic `LocalisedValue<T>` container here.
+
+<Callout type="warning" title="Generic models aren't supported yet">
+  Taxi models don't support generic type parameters today (`model LocalisedValue<T> { value: T }` doesn't compile), so the generic form of this pattern isn't expressible. Use the **sibling-discriminator** pattern (case D) instead — a non-generic model with the discriminator alongside the value covers the same ground. If Taxi gains generic models, this pattern would resolve exactly like case D against the instantiated member type.
+</Callout>
+
+## Map keys and binders
+
+A map key often carries a qualifier's value — but a map entry is **not** an implicit scope, and a key never binds silently.
+Instead, the key is exposed as a named **binder**, and binding is ordinary tier-1 assignment:
+
+```taxi
+model CompanyBProduct {
+    sku: Sku
+    name: Map<Language, ProductName(Language = key)>
+}
+```
+
+<Callout type="note" title="Why not bind the key automatically?">
+  A map key isn't guaranteed to *be* the value's qualifier — consider a map from audience-language to fixed-language content. Auto-binding would also mean retrofitting a qualifier onto an existing value type would silently start capturing keys. So the binding is always written explicitly; only the binder's *name* can be implicit.
+</Callout>
+
+The binder rules:
+
+- **Implicit `key`.** `Map<Language, ProductName>` makes a binder named `key` available — *provided* the value type has an undischarged qualifier, `key` isn't already in scope, and the map isn't nested inside another map. You still write the binding (`Language = key`); only the *declaration* of `key` is implicit. A bare `Map<Language, ProductName>` with an undischarged qualifier is a compile error like any other unresolved qualifier.
+- **`Map<Language, Sku>` is untouched.** No qualified value means nothing to bind — retrofitting is safe, and existing maps don't change behaviour.
+- **Explicit renaming.** Name the binder yourself when you prefer, or when `key` is unavailable:
+
+  ```taxi
+  model Foo {
+      key: TenantKey                                           // `key` is taken here
+      name: Map<lang: Language, ProductName(Language = lang)>  // explicit binder; sibling `key` untouched
+  }
+  ```
+
+- **Nesting needs explicit binders.** Inner maps can't also claim `key`; give each level its own name. Inner blocks may reference outer binders, so multi-dimensional qualification is fully expressible:
+
+  ```taxi
+  name: Map<lang: Language, Map<region: Region, ProductName(Language = lang, Region = region)>>
+  ```
+
+<Callout type="warning" title="`key` is only available in the simple case">
+  Where `key` would clash with a sibling field or an enclosing map's binder, or where maps are nested, there is **no** implicit binder — the compiler asks you to declare a named one: *"`key` is unavailable here; declare a named binder (e.g. `Map<lang: Language, ...>`)"*. This keeps `key` meaning exactly what it meant before the map existed, with no shadowing and no silent capture.
+</Callout>
+
+A declared-but-unused explicit binder is a warning, symmetric with an unused model qualifier.
+
+<Callout type="note" title="Round-tripping normalises the implicit binder">
+  When Taxi regenerates a schema, an implicit `key` is written out explicitly — `Map<key: Language, ProductName(Language = key)>`. The meaning is identical; the emitted form is just the fully-explicit one.
+</Callout>
+
+## In services
+
+An operation's return contract can discharge a returned model's obligation by **assertion** — the endpoint vouches for the fact:
+
+```taxi
+service CompanyA {
+   operation getProduct(sku: Sku): CompanyAProduct(Language = 'en')
+}
+```
+
+This is deliberately `=`, not `==`: `CompanyAProduct` carries no language in its payload, so there's nothing to test — the endpoint asserts the value.
+Using `==` on a qualifier that can never be resolved from the payload is a compile error, and the message suggests `=`.
+(`==` in a return type is still valid as a genuine *constraint*, where the qualifier is resolvable — an endpoint promising it only returns English variants of tagged data.)
+
+Operation parameters accept assignments too, and an operation may return a model that still has an open obligation — that obligation then flows to the query scope.
+
+<Callout type="warning" title="Map-valued qualified types in operation signatures aren't supported yet">
+  A qualified value wrapped in a `Map` (pattern B) can't currently appear in an operation's return or parameter position. The compiler reports a clear error. This is a v1 limitation, not a permanent design decision.
+</Callout>
+
+## In queries
+
+Everything above is compile-time. In [TaxiQL](/docs/taxiql/querying), qualifiers show up in two ways.
+
+**Constraining by a qualifier** is just an ordinary constraint — `==`, existing semantics:
+
+```taxi
+find { Product[](Language == 'en') }
+```
+
+```taxi
+find { Product[] } as {
+    sku: Sku
+    name: ProductName(Language == 'en')
+    germanName: ProductName(Language == 'de')
+}
+```
+
+**Assigning a qualifier** in a `find` block or projection discharges an obligation. Assignment RHS can reference `given` facts and other values in query scope:
+
+```taxi
+given { lang: Language = 'de' }
+find { CompanyAProduct[] } as {
+    name: ProductName(Language = lang)
+}
+```
+
+Projections do **not** require qualifiers to be statically discharged: as records are discovered at runtime, their qualifier facts are attached and become available downstream (for constraints, for surfacing the qualifier as its own field, or inside projection expressions).
+
+Taxi does apply one conservative compile-time guard.
+A **singular** qualified target with no constraint, drawn from a source that statically holds **two or more distinct literal-bound variants**, is rejected — picking one silently would be non-deterministic:
+
+```taxi
+// Rejected: which variant should `name` be?
+find { CompanyCProduct } as {
+    name: ProductName
+}
+```
+
+The escape hatches are to say what you mean: add a constraint (`ProductName(Language == 'en')`), collect every variant (`ProductName[]`), or build a keyed shape with an explicit expression.
+
+<Callout type="note" title="Restructuring by qualifier is always explicit">
+  A `Map<Language, ProductName>` projection *target* has no implicit grouping — the engine won't invert your variants into a keyed map on its own. Restructuring multiplicity into a keyed shape is written by the author with an explicit expression. The exact grouping-expression surface is still being finalised.
+</Callout>
+
+## Errors and warnings
+
+| Condition | Severity |
+|---|---|
+| Qualified value with no resolvable qualifier (tiers 1–3 empty) | Error |
+| Ambiguous providers within a tier | Error |
+| Model-level qualifier shadowed by an in-scope provider without explicit bindings | Error |
+| `qualified by T, T` (same type twice) | Error |
+| Duplicate assignment to one qualifier in a block | Error |
+| Assignment (`=`) to an already-resolvable qualifier | Error |
+| Constraint (`==`) on a never-resolvable qualifier | Error |
+| Constraint referencing a qualifier assigned in the same block | Error |
+| `key` binder unavailable (clash or nesting) | Error |
+| Singular target, statically multi-variant source, no constraint | Error |
+| Map-valued qualified type in an operation signature | Error |
+| Singular target, runtime multi-variant discovery | Runtime record failure |
+| Null / thrown qualifier expression | Runtime record failure |
+| Nullable-typed expression in qualifier position | Warning |
+| Declared-but-unused model qualifier | Warning |
+| Declared-but-unused explicit map binder | Warning |
+
+<Callout type="warning" title="Adding `qualified by` is a breaking change">
+  Adding a `qualified by` clause to an already-published type breaks every existing usage — intentionally. Each site now has an obligation to discharge. The fixes are mechanical, but plan to enumerate the affected sites.
+</Callout>
+
+## Limitations
+
+A few things are deliberately out of scope for this first version:
+
+- **Generic container models** (`LocalisedValue<T>`) aren't supported — Taxi has no generic models yet. Use the sibling-discriminator pattern (case D).
+- **Map-valued qualified types in operation signatures** aren't supported yet.
+- **Wire representation** is unchanged: qualifiers ride alongside values as attached facts and do **not** appear in output JSON unless your target shape reifies them (as a field, map key, or wrapper).
+- **Grouping expressions** for restructuring variants into a `Map` projection target are still being finalised.
+- **Runtime behaviours** — multi-variant record failure, and null/thrown qualifier expressions — are enforced by the query engine, not the compiler.

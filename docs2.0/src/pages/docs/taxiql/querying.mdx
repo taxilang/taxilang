@@ -372,6 +372,18 @@ find {
   Server-side constraints are more efficient as they reduce data transfer. Client-side filtering is more flexible but may result in more data being transferred.
 </Callout>
 
+### Constraining by qualifiers
+
+If a type declares a [qualifier](/docs/language/qualified-values) — a `Language`, `Currency` or `Unit` that a value needs to be complete — you can constrain by it in the constraint block, referencing it by its type name:
+
+```taxi
+// Only English-tagged product names
+find { Product[](Language == 'en') }
+```
+
+This is an ordinary `==` constraint with the usual semantics; the only new thing is that a type's qualifiers are now referenceable by type name.
+Assigning a qualifier with a single `=` (to tag an otherwise-untagged source) is a different operation — see [Qualified values](/docs/language/qualified-values#in-queries).
+
 ## Collection options
 
 Any collection expression can be shaped with **collection options** — named arguments that limit, order, paginate and de-duplicate results.
