@@ -1,7 +1,23 @@
 # Qualified Values — Implementation Plan
 
 **Companion to:** [taxi-qualified-values.md](./taxi-qualified-values.md)
-**Status:** Active — being implemented on branch `qualified-values`
+**Status:** Complete — implemented on branch `qualified-values`. Decision record: [ADR 20260707](../language-design-decisions/20260707-qualified-values-for-context-dependent-scalars.md). User docs: [`/docs/language/qualified-values`](../docs2.0/src/pages/docs/language/qualified-values.mdx).
+
+## Delivery summary
+
+All seven phases landed with tests green (full suite: **1103 tests**).
+
+| Phase | Scope | Commit |
+|-------|-------|--------|
+| 1 | Grammar + parse tests (all five grammar changes; regressions) | `92f5da19` |
+| 2 | core-types + declaration-side compile (`qualified by`, subtype discharge, `QualifierAssignment`) | `997324ae` |
+| 3 | Resolution pass + diagnostics (tiers, ambiguity, shadowing, `=`/`==` legality, warnings) | `38680385` |
+| 4 | Binders (implicit `key`, explicit naming, nesting, clash diagnostics — D1) | `0aa630a4` |
+| 5 | Services + queries (operation-return discharge, given-fact assignments, static multi-variant check) | `65d99576` |
+| 6 | SchemaWriter round-trip + §8 five-producer worked-example integration test | `d82e7d69` |
+| 7 | Docs (`docs2.0`) + ADR + design-note close-out | *(this change)* |
+
+Deferred to the query engine (separate repo), unchanged from the scope split below: runtime qualifier facts on `TypedInstance` (§6), runtime multi-variant record failure (§5.2), runtime null/thrown qualifier expressions (§4.2), and the grouping-expression stdlib surface (§5.3).
 
 ## Scope split
 

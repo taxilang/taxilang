@@ -1,6 +1,6 @@
 # Taxi Language Design: Qualified Values
 
-**Status:** Draft for implementation
+**Status:** Implemented (branch `qualified-values`). See the [ADR](../language-design-decisions/20260707-qualified-values-for-context-dependent-scalars.md) for the decision record and the [user docs](../docs2.0/src/pages/docs/language/qualified-values.mdx) for the schema-author guide. Where the implementation refined this design (notably the D1 no-generated-binder-names simplification, and query-scope residuals resolving at runtime rather than via a fourth tier), the [implementation plan](./taxi-qualified-values-implementation-plan.md) and ADR are authoritative.
 **Scope:** Type system, model declarations, TaxiQL query semantics
 
 ## 1. Motivation
