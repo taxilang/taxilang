@@ -82,14 +82,34 @@ class MapKeyBinderCompiler(
       nested: Boolean
    ): Type = when (type) {
       is ArrayType -> {
-         // Array markers and type arguments live on the same typeReference node,
-         // so the member map shares this typeRef (eg: Map<..>[]).
-         val newMember = rewrite(type.memberType, typeRef, enclosingBinders, siblingFieldNames, referencedIdentifiers, nested)
+         val memberTypeRef = memberTypeReference(typeRef)
+         val newMember = rewrite(type.memberType, memberTypeRef, enclosingBinders, siblingFieldNames, referencedIdentifiers, nested)
          if (newMember === type.memberType) type else type.copy(type = newMember)
       }
 
       is MapType -> processMap(type, typeRef, enclosingBinders, siblingFieldNames, referencedIdentifiers, nested)
       else -> type
+   }
+
+   /**
+    * The typeReference describing an array's member, so the descent stays in step
+    * with the type tree. An array of maps can be written two ways:
+    *
+    *  - Postfix `Map<lang: Language, ProductName>[]` - the `[]` marker rides on the
+    *    map's own reference, so this same node already describes the member map
+    *    (its two type arguments are the map's key and value).
+    *  - Explicit generic `Array<Map<lang: Language, ProductName>>` - the array is
+    *    its own reference with a single type argument, and the map's reference is
+    *    that argument.
+    *
+    * We tell them apart by the argument count: a single type argument is the
+    * explicit-generic wrapper (descend into it); anything else is the postfix form
+    * (the current node already describes the member). Recurses naturally for
+    * `Array<Array<Map<...>>>`.
+    */
+   private fun memberTypeReference(arrayTypeRef: TypeReferenceContext): TypeReferenceContext {
+      val typeArgs = arrayTypeRef.typeArguments()?.typeArgument()
+      return if (typeArgs != null && typeArgs.size == 1) typeArgs.single().typeReference() else arrayTypeRef
    }
 
    private fun processMap(
@@ -101,10 +121,14 @@ class MapKeyBinderCompiler(
       nested: Boolean
    ): MapType {
       val typeArgs = typeRef.typeArguments()?.typeArgument()
-      // A map always has 2 type args. If the parse tree doesn't line up (eg the
-      // exotic explicit `Array<Map<..>>` form), leave the map untouched rather
-      // than mis-binding.
-      if (typeArgs == null || typeArgs.size != 2) return mapType
+      // A bare `Map` (no type arguments, eg a retrofitted `foo : Map`) carries no
+      // key or value to bind - leave it untouched.
+      if (typeArgs == null) return mapType
+      // The array descent (see memberTypeReference) always hands processMap the
+      // map's own reference, and a well-formed map reference has exactly
+      // [key, value]. Any other count is malformed source (eg `Map<A>` or
+      // `Map<A, B, C>`), which is reported as a type error elsewhere - don't bind it.
+      if (typeArgs.size != 2) return mapType
       val keyArg = typeArgs[0]
       val valueArg = typeArgs[1]
 

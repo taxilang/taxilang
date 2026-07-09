@@ -9,6 +9,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import lang.taxi.messages.Severity
 import lang.taxi.services.operations.constraints.QualifierAssignment
+import lang.taxi.types.ArrayType
 import lang.taxi.types.MapType
 import lang.taxi.types.QualifierBinding
 
@@ -133,6 +134,49 @@ class QualifierBinderSpec : DescribeSpec({
             }
          """.validated()
          messages.shouldContainErrorContaining("`key` is unavailable here")
+      }
+   }
+
+   describe("explicit-generic array form Array<Map<...>>") {
+      // `Array<Map<..>>` and `Map<..>[]` describe the same type (an array of maps)
+      // via different syntax. The key binder must be declared and the value
+      // constraints compiled identically for both.
+      it("binds the key name and value constraints exactly like Map<...>[]") {
+         val field = """
+            $taxonomy
+            model Product {
+               name : Array<Map<lang: Language, ProductName(Language = lang)>>
+            }
+         """.compiled().objectType("Product").field("name")
+
+         // The field's type is Array<Map<..>>; unwrap to the map.
+         val mapType = ArrayType.memberTypeIfArray(field.type) as MapType
+         mapType.keyBinderName.shouldBe("lang")
+         mapType.valueConstraints.filterIsInstance<QualifierAssignment>().single()
+            .qualifierType.qualifiedName.shouldBe("Language")
+
+         field.qualifierBindings.single()
+            .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
+            .qualifierType.qualifiedName.shouldBe("Language")
+      }
+
+      it("binds through a nested Array<Array<Map<...>>>") {
+         val field = """
+            $taxonomy
+            model Product {
+               name : Array<Array<Map<lang: Language, ProductName(Language = lang)>>>
+            }
+         """.compiled().objectType("Product").field("name")
+
+         // Unwrap both array layers to reach the map.
+         val innerArray = ArrayType.memberTypeIfArray(field.type)
+         val mapType = ArrayType.memberTypeIfArray(innerArray) as MapType
+         mapType.keyBinderName.shouldBe("lang")
+         mapType.valueConstraints.filterIsInstance<QualifierAssignment>().single()
+            .qualifierType.qualifiedName.shouldBe("Language")
+
+         field.qualifierBindings.single()
+            .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
       }
    }
 
