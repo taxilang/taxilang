@@ -376,10 +376,13 @@ class FieldCompiler(
       )
          .flatMap { projectionScope ->
             val projectedType = when {
+               // A `field : Foo as { ... }` projection body is lenient like a query
+               // projection: it reshapes incoming data that already carries qualifier
+               // facts, so mark the scope as a projection.
                typeProjection.anonymousTypeDefinition() != null -> parseAnonymousTypeBody(
                   anonymousTypeName,
                   typeProjection.anonymousTypeDefinition(),
-                  this.resolutionContext.appendScope(projectionScope)
+                  this.resolutionContext.appendScope(projectionScope).copy(isProjectionScope = true)
                )
 
                typeProjection.typeReference() != null -> tokenProcessor.typeOrError(typeProjection.typeReference())

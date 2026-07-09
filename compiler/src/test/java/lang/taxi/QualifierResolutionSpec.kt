@@ -435,6 +435,102 @@ class QualifierResolutionSpec : DescribeSpec({
       }
    }
 
+   describe("anonymous type bodies nested in a model") {
+      // An inline anonymous body inside a model (eg `address : { ... }`) is a plain
+      // data definition, not a projection. It gets the same full qualifier
+      // resolution a named model body does: each anonymous body is its own flat
+      // scope, and an unresolvable qualifier is a compile error.
+
+      it("resolves an explicit assignment on a leaf in a nested anonymous body") {
+         val doc = """
+            $taxonomy
+            model Person {
+               address : {
+                  name : ProductName(Language = 'en')
+               }
+            }
+         """.compiled()
+
+         doc.objectType("Person\$Address").field("name")
+            .qualifierBindings.single()
+            .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
+            .qualifierType.qualifiedName.shouldBe("Language")
+      }
+
+      it("resolves a leaf from a sibling in the same anonymous body") {
+         val doc = """
+            $taxonomy
+            model Person {
+               address : {
+                  language : Language
+                  name : ProductName
+               }
+            }
+         """.compiled()
+
+         doc.objectType("Person\$Address").field("name")
+            .qualifierBindings.single()
+            .shouldBeInstanceOf<QualifierBinding.SiblingProvider>()
+            .providerFieldName.shouldBe("language")
+      }
+
+      it("is a compile error when a leaf in an anonymous body cannot be resolved") {
+         val messages = """
+            $taxonomy
+            model Person {
+               address : {
+                  name : ProductName
+               }
+            }
+         """.validated()
+         messages.shouldContainErrorContaining("No resolvable qualifier Language for field 'name'")
+      }
+
+      it("treats each nested body as its own scope - an outer sibling does not resolve an inner leaf") {
+         // 'language' sits in the OUTER body; 'name' is a leaf in the INNER body.
+         // Because each anonymous body is its own flat scope, the outer sibling is
+         // not visible to the inner leaf, so it cannot resolve.
+         val messages = """
+            $taxonomy
+            model Person {
+               outer : {
+                  language : Language
+                  inner : {
+                     name : ProductName
+                  }
+               }
+            }
+         """.validated()
+         messages.shouldContainErrorContaining("No resolvable qualifier Language for field 'name'")
+      }
+
+      it("resolves doubly-nested bodies when each level provides its own qualifier") {
+         val doc = """
+            $taxonomy
+            model Person {
+               outer : {
+                  language : Language
+                  outerName : ProductName
+                  inner : {
+                     innerLanguage : Language
+                     innerName : ProductName
+                  }
+               }
+            }
+         """.compiled()
+
+         doc.objectType("Person\$Outer").field("outerName")
+            .qualifierBindings.single()
+            .shouldBeInstanceOf<QualifierBinding.SiblingProvider>()
+            .providerFieldName.shouldBe("language")
+
+         doc.objectType("Person\$Outer\$Inner").field("innerName")
+            .qualifierBindings.single()
+            .shouldBeInstanceOf<QualifierBinding.SiblingProvider>()
+            .providerFieldName.shouldBe("innerLanguage")
+      }
+   }
+
    describe("case E - generic containers (design §8-E)") {
       // Generic type parameters on models are not supported by the compiler today
       // (independent of qualified values): 'model Foo<T>' reports 'T is not defined'.

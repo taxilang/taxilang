@@ -270,7 +270,7 @@ internal class QueryCompiler(
       return tokenProcessor.parseAnonymousType(
          namespace,
          anonymousTypeDefinition,
-         resolutionContext = ResolutionContext(parameters = parameters)
+         resolutionContext = ResolutionContext(parameters = parameters, isProjectionScope = true)
       ).flatMap { anonymousType ->
          constraintBuilder.build(anonymousTypeDefinition.parameterConstraint(), anonymousType)
             .flatMap { constraints ->
@@ -468,7 +468,8 @@ internal class QueryCompiler(
                            concreteProjectionTypeType,
                            possibleBaseType,
                            projectionScopedVariables,
-                           scopedArguments
+                           scopedArguments,
+                           isProjectionScope = true
                         ),
                         anonymousTypeDefinition = anonymousProjectionType
                      ).map { createdType ->
@@ -542,7 +543,21 @@ data class ResolutionContext(
    val concreteProjectionTypeContext: TaxiParser.TypeReferenceContext? = null,
    val baseType: Type? = null,
    val activeScopes: List<ProjectionFunctionScope> = emptyList(),
-   val parameters: List<Argument> = emptyList()
+   val parameters: List<Argument> = emptyList(),
+   /**
+    * True when the type being compiled is a projection body - the `as { ... }`
+    * of a query, or a field-level `field : Foo as { ... }` projection.
+    *
+    * A projection projects incoming data (which already carries qualifier facts)
+    * onto a new shape, so a qualified leaf that cannot be resolved statically is
+    * legal - the runtime supplies the qualifier. A plain (non-projection)
+    * anonymous type body, eg the inline `address : { ... }` inside a model, is a
+    * data definition and must resolve its qualifiers fully at compile time.
+    *
+    * This flag propagates into nested bodies, so an anonymous body nested inside
+    * a projection body stays lenient.
+    */
+   val isProjectionScope: Boolean = false
 ) {
    fun appendScope(projectionScope: List<ProjectionFunctionScope>): ResolutionContext {
       return this.copy(activeScopes = activeScopes + projectionScope)

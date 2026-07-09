@@ -1074,15 +1074,39 @@ class TokenProcessor(
          compiledFields to expression
       }
 
-      // Projection-body qualifier checks (design §5). Unlike a model body, a
-      // projection does not run the full resolution pass (no tier-4 error) - it
-      // only applies the two compile-time checks that are well-defined here, using
-      // the discovery/source type (when present) for the §5.2 static multi-variant
-      // check. Anonymous find-blocks have no source type, so §5.2 never fires there.
-      QualifierResolver(this.errors).resolveProjectionFieldBindings(
-         fields,
-         resolutionContext.typesToDiscover.firstOrNull()?.type
-      )
+      // An anonymous type body appears in two very different positions, and each
+      // resolves the qualifiers on its leaves differently:
+      //
+      //  - Nested inline inside a model body, eg:
+      //       model Person { address : { streetName : StreetName(Locale = 'en') } }
+      //    This is a plain data definition. Its leaves must resolve fully, exactly
+      //    like a named model body: an unresolvable qualifier is a compile error.
+      //    The anonymous body is its own flat scope - its own fields are the
+      //    sibling candidates, and there is no 'qualified by' clause possible on it.
+      //
+      //  - A projection body, eg `find { ... } as { streetName : StreetName }`.
+      //    Here the incoming data already carries qualifier facts, and the query
+      //    engine resolves them from that data, so a statically-unresolvable
+      //    qualifier is NOT an error - only the lenient projection checks apply.
+      //
+      // ResolutionContext.isProjectionScope distinguishes the two (set by the query
+      // and field-projection call paths, and propagated into nested bodies).
+      val resolvedFields = if (resolutionContext.isProjectionScope) {
+         QualifierResolver(this.errors).resolveProjectionFieldBindings(
+            fields,
+            resolutionContext.typesToDiscover.firstOrNull()?.type
+         )
+         fields
+      } else {
+         // Full model-body resolution. resolveFieldBindings returns the fields with
+         // their qualifierBindings populated, so we use its result below.
+         QualifierResolver(this.errors).resolveFieldBindings(
+            QualifiedName(namespace, typeName).fullyQualifiedName,
+            fields,
+            modelQualifiers = emptyList(),
+            qualifiedByDeclaration = null
+         )
+      }
 
       val fieldsFromConcreteProjectedToType = resolutionContext.concreteProjectionTypeContext?.let {
          this.parseType(namespace, it).map { type ->
@@ -1092,9 +1116,9 @@ class TokenProcessor(
 
 
       val anonymousTypeFields = if (fieldsFromConcreteProjectedToType is Either.Right) {
-         fieldsFromConcreteProjectedToType.value?.let { fields.plus(it) } ?: fields
+         fieldsFromConcreteProjectedToType.value?.let { resolvedFields.plus(it) } ?: resolvedFields
       } else {
-         fields
+         resolvedFields
       }
 
 

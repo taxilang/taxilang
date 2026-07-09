@@ -323,7 +323,8 @@ class ExpressionCompiler(
                      activeScopes = projectionScope,
                      //activeScopes = listOf(ProjectionFunctionScope.implicitThis(projectionSourceType.type)),
                      parameters = this.scopes,
-                     typesToDiscover = listOfNotNull(discoveryType)
+                     typesToDiscover = listOfNotNull(discoveryType),
+                     isProjectionScope = true
                   )
                )
 
