@@ -1,17 +1,11 @@
 package lang.taxi.compiler
 
 import lang.taxi.CompilationError
-import lang.taxi.expressions.CastExpression
-import lang.taxi.expressions.Expression
-import lang.taxi.expressions.ExpressionGroup
-import lang.taxi.expressions.MemberAccessExpression
-import lang.taxi.expressions.NegatedExpression
-import lang.taxi.expressions.OperatorExpression
 import lang.taxi.expressions.TypeExpression
+import lang.taxi.expressions.allExpressions
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.services.operations.constraints.QualifierAssignment
-import lang.taxi.types.Type
 
 /**
  * Compile-time legality checks for qualifier constraint blocks, shared across
@@ -36,7 +30,9 @@ object QualifierConstraintChecks {
       val assignedByName = assignments.associateBy { it.qualifierType.qualifiedName }
       val errors = mutableListOf<CompilationError>()
       constraints.filterIsInstance<ExpressionConstraint>().forEach { predicate ->
-         collectTypeExpressionReferences(predicate.expression)
+         predicate.expression.allExpressions()
+            .filterIsInstance<TypeExpression>()
+            .map { it.type }
             .distinctBy { it.qualifiedName }
             .forEach { referencedType ->
                val assignment = assignedByName[referencedType.qualifiedName] ?: return@forEach
@@ -52,20 +48,5 @@ object QualifierConstraintChecks {
             }
       }
       return errors
-   }
-
-   /**
-    * Every type referenced by *name* (a bare `TypeExpression`) anywhere in a
-    * compiled predicate expression. Used to detect qualifier references in a
-    * predicate (eg the `Language` in `Language == 'en'`).
-    */
-   fun collectTypeExpressionReferences(expression: Expression): List<Type> = when (expression) {
-      is TypeExpression -> listOf(expression.type)
-      is OperatorExpression -> collectTypeExpressionReferences(expression.lhs) + collectTypeExpressionReferences(expression.rhs)
-      is NegatedExpression -> collectTypeExpressionReferences(expression.expression)
-      is CastExpression -> collectTypeExpressionReferences(expression.expression)
-      is MemberAccessExpression -> collectTypeExpressionReferences(expression.lhs)
-      is ExpressionGroup -> expression.expressions.flatMap { collectTypeExpressionReferences(it) }
-      else -> emptyList()
    }
 }

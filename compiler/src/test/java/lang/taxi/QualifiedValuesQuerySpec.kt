@@ -207,6 +207,19 @@ class QualifiedValuesQuerySpec : DescribeSpec({
             }
          """.validated().shouldContainErrorContaining("which is assigned (=) in the same block")
       }
+
+      it("catches the assigned qualifier when it is referenced inside a function call") {
+         // The reference to the assigned qualifier is nested inside a function
+         // call (`lowerCase(Language)`), not at the top of the predicate. The
+         // check must walk into the function's arguments to find it.
+         """
+            $taxonomy
+            declare function lowerCase(String):String
+            model Product {
+               name : ProductName(Language = 'en', lowerCase(Language) == 'en')
+            }
+         """.validated().shouldContainErrorContaining("which is assigned (=) in the same block")
+      }
    }
 
    describe("map value qualifiers in operation signatures (Phase 5, item 6)") {

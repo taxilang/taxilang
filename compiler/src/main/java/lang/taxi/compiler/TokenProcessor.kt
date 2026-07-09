@@ -19,6 +19,8 @@ import lang.taxi.expressions.Expression
 import lang.taxi.expressions.LiteralArray
 import lang.taxi.expressions.LiteralExpression
 import lang.taxi.expressions.ObjectLiteralExpression
+import lang.taxi.expressions.TypeExpression
+import lang.taxi.expressions.allExpressions
 import lang.taxi.functions.Function
 import lang.taxi.linter.Linter
 import lang.taxi.messages.Severity
@@ -3200,8 +3202,8 @@ class TokenProcessor(
 
       val referencedNames = predicateConstraints
          .filterIsInstance<ExpressionConstraint>()
-         .flatMap { QualifierConstraintChecks.collectTypeExpressionReferences(it.expression) }
-         .map { it.qualifiedName }
+         .flatMap { it.expression.allExpressions().filterIsInstance<TypeExpression>() }
+         .map { it.type.qualifiedName }
          .toSet()
 
       return openQualifiers
