@@ -11,14 +11,13 @@ import lang.taxi.services.operations.constraints.QualifierAssignment
  * Compile-time legality checks for qualifier constraint blocks, shared across
  * every position a block can appear: model fields, query find-blocks and
  * projections, operation return contracts and parameters.
- * (design-notes/taxi-qualified-values.md §4.1)
  */
 object QualifierConstraintChecks {
 
    /**
-    * §4.1: a predicate (`==`) may not reference a qualifier assigned (`=`) in the
-    * same block. Testing a fact the same block just bound is vacuously true or
-    * contradictory - the same error class as `x = 5; assert x == 6`. eg:
+    * A qualifier that is assigned (`=`) in a block may not also be tested (`==`) in
+    * that same block. The test is always true or always false, so it has no effect.
+    * eg:
     *
     * ```
     * name : ProductName(Language = 'en', Language == 'en')   // error
@@ -40,9 +39,8 @@ object QualifierConstraintChecks {
                errors.add(
                   CompilationError(
                      assignment.compilationUnits.first(),
-                     "Constraint references qualifier $name, which is assigned (=) in the same block. " +
-                        "An assignment binds a fact; testing it in the same block is vacuous - " +
-                        "remove the '$name ==' predicate, or the '$name =' assignment (design §4.1)"
+                     "Qualifier $name is assigned ($name = ...) and also tested ($name == ...) in the same block. " +
+                        "The test is always true or always false, so it has no effect. Remove one of the two."
                   )
                )
             }

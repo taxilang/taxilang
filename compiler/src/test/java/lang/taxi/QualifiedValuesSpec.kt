@@ -20,8 +20,8 @@ import lang.taxi.types.resolvedQualifiers
 
 /**
  * Declaration-side semantics for qualified values:
- * 'qualified by' clauses, inheritance discharge, and qualifier assignments
- * in constraint blocks. (See design-notes/taxi-qualified-values.md §2, §4)
+ * 'qualified by' clauses, inheritance resolution, and qualifier assignments
+ * in constraint blocks.
  */
 class QualifiedValuesSpec : DescribeSpec({
 
@@ -119,28 +119,28 @@ class QualifiedValuesSpec : DescribeSpec({
       }
    }
 
-   describe("inheritance discharge") {
+   describe("inheritance resolution") {
       val taxonomy = """
          type Language inherits String
          type Region inherits String
          type ProductName inherits String qualified by Language
       """.trimIndent()
 
-      it("discharges a qualifier bound in the inherits clause") {
+      it("resolves a qualifier bound in the inherits clause") {
          val englishName = """
             $taxonomy
             type EnglishProductName inherits ProductName(Language = 'en')
          """.compiled()
             .objectType("EnglishProductName")
 
-         val discharge = englishName.resolvedQualifiers.single()
-         discharge.qualifierType.qualifiedName.shouldBe("Language")
-         discharge.expression.shouldBeInstanceOf<LiteralExpression>().value.shouldBe("en")
+         val resolution = englishName.resolvedQualifiers.single()
+         resolution.qualifierType.qualifiedName.shouldBe("Language")
+         resolution.expression.shouldBeInstanceOf<LiteralExpression>().value.shouldBe("en")
          englishName.effectiveQualifiers.shouldBeEmpty()
          englishName.isQualifiedValue.shouldBeFalse()
       }
 
-      it("a discharged subtype is still assignable to the qualified supertype") {
+      it("a resolved subtype is still assignable to the qualified supertype") {
          val doc = """
             $taxonomy
             type EnglishProductName inherits ProductName(Language = 'en')
@@ -150,7 +150,7 @@ class QualifiedValuesSpec : DescribeSpec({
          subtype.inheritsFrom.should.contain(supertype)
       }
 
-      it("a subtype may discharge one qualifier and declare another") {
+      it("a subtype may resolution one qualifier and declare another") {
          val subtype = """
             $taxonomy
             type RegionalEnglishName inherits ProductName(Language = 'en') qualified by Region
@@ -160,7 +160,7 @@ class QualifiedValuesSpec : DescribeSpec({
          subtype.resolvedQualifiers.shouldHaveSize(1)
       }
 
-      it("descendants of a discharged subtype see the discharge") {
+      it("descendants of a resolved subtype see the resolution") {
          val grandchild = """
             $taxonomy
             type EnglishProductName inherits ProductName(Language = 'en')
@@ -170,7 +170,7 @@ class QualifiedValuesSpec : DescribeSpec({
          grandchild.effectiveQualifiers.shouldBeEmpty()
       }
 
-      it("is an error to discharge a qualifier the supertype does not declare") {
+      it("is an error to resolution a qualifier the supertype does not declare") {
          val messages = """
             $taxonomy
             type Sku inherits String
@@ -180,7 +180,7 @@ class QualifiedValuesSpec : DescribeSpec({
          messages.any { it.detailMessage.contains("not a qualified type") }.shouldBe(true)
       }
 
-      it("is an error to discharge with the wrong qualifier type") {
+      it("is an error to resolution with the wrong qualifier type") {
          val messages = """
             $taxonomy
             type RegionalName inherits ProductName(Region = 'GB')
@@ -199,7 +199,7 @@ class QualifiedValuesSpec : DescribeSpec({
          messages.any { it.detailMessage.contains("Only qualifier assignments") }.shouldBe(true)
       }
 
-      it("is an error when the discharge RHS does not typecheck") {
+      it("is an error when the resolution RHS does not typecheck") {
          """
             $taxonomy
             type EnglishProductName inherits ProductName(Language = 123)
@@ -352,7 +352,7 @@ class QualifiedValuesSpec : DescribeSpec({
          field.constraints.single().shouldBeInstanceOf<QualifierAssignment>()
       }
 
-      it("is an error to re-assign a qualifier already discharged by the subtype") {
+      it("is an error to re-assign a qualifier already resolved by the subtype") {
          val messages = """
             $taxonomy
             type EnglishProductName inherits ProductName(Language = 'en')

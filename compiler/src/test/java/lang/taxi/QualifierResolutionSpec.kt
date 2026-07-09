@@ -11,7 +11,7 @@ import lang.taxi.messages.Severity
 import lang.taxi.types.QualifierBinding
 
 /**
- * The qualifier resolution pass (design-notes/taxi-qualified-values.md §3).
+ * The qualifier resolution pass.
  *
  * For each qualified leaf in a model body, resolution proceeds through ordered
  * tiers and produces exactly one binding, or a diagnostic:
@@ -21,7 +21,7 @@ import lang.taxi.types.QualifierBinding
  *  4. nothing resolvable -> error
  *
  * These tests exercise the tiers, the ambiguity / shadowing / re-assignment
- * diagnostics, the warnings, the materialized [QualifierBinding]s and the §8
+ * diagnostics, the warnings, the materialized [QualifierBinding]s and the
  * worked examples.
  */
 class QualifierResolutionSpec : DescribeSpec({
@@ -46,7 +46,7 @@ class QualifierResolutionSpec : DescribeSpec({
       type ProductDescription inherits String qualified by Language
    """.trimIndent()
 
-   describe("worked examples (design §8)") {
+   describe("worked examples") {
 
       it("A - a model 'qualified by' binds its leaves via ModelObligation") {
          val product = """
@@ -86,7 +86,7 @@ class QualifierResolutionSpec : DescribeSpec({
          details.field("name").qualifierBindings.single()
             .shouldBeInstanceOf<QualifierBinding.ModelObligation>()
 
-         // At the usage site, the obligation is discharged by explicit assignment
+         // At the usage site, the obligation is resolved by explicit assignment
          val product = doc.objectType("CompanyCProduct")
          product.field("englishDetails").qualifierBindings.single()
             .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
@@ -118,14 +118,14 @@ class QualifierResolutionSpec : DescribeSpec({
             .shouldBeInstanceOf<QualifierBinding.SiblingProvider>()
             .providerFieldName.shouldBe("language")
 
-         // The enclosing model has nothing to resolve - LocalisedDetails discharges
+         // The enclosing model has nothing to resolve - LocalisedDetails resolves
          // its own qualifiers internally and does not re-raise.
          doc.objectType("CompanyDProduct").field("details").qualifierBindings.shouldBeEmpty()
       }
    }
 
    describe("binding materialization") {
-      it("materializes InheritedResolution for a discharged subtype leaf") {
+      it("materializes InheritedResolution for a resolved subtype leaf") {
          val field = """
             $taxonomy
             type EnglishProductName inherits ProductName(Language = 'en')
@@ -150,9 +150,9 @@ class QualifierResolutionSpec : DescribeSpec({
             .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
       }
 
-      it("discharges a qualifier on an inline inherited type") {
+      it("resolves a qualifier on an inline inherited type") {
          // name : EnglishName inherits ProductName(Language = 'en')
-         // The discharge lives on the inline type, so the leaf needs no other
+         // The resolution lives on the inline type, so the leaf needs no other
          // binding - it materializes as an InheritedResolution.
          val field = """
             $taxonomy
@@ -191,7 +191,7 @@ class QualifierResolutionSpec : DescribeSpec({
                name : ProductName
             }
          """.validated()
-         messages.shouldContainErrorContaining("No resolvable qualifier Language for field 'name'")
+         messages.shouldContainErrorContaining("Field 'name' needs a value for qualifier Language")
       }
 
       it("does not treat the leaf itself as its own provider") {
@@ -204,7 +204,7 @@ class QualifierResolutionSpec : DescribeSpec({
                name : WeirdName
             }
          """.validated()
-         messages.shouldContainErrorContaining("No resolvable qualifier Language for field 'name'")
+         messages.shouldContainErrorContaining("Field 'name' needs a value for qualifier Language")
       }
 
       it("reports ambiguity when two siblings provide the same qualifier, naming both") {
@@ -216,7 +216,7 @@ class QualifierResolutionSpec : DescribeSpec({
                name : ProductName
             }
          """.validated()
-         val error = messages.errors().single { it.detailMessage.contains("Ambiguous providers") }
+         val error = messages.errors().single { it.detailMessage.contains("is ambiguous") }
          error.detailMessage.shouldContain("'lang1'")
          error.detailMessage.shouldContain("'lang2'")
          error.detailMessage.shouldContain("Language")
@@ -234,7 +234,7 @@ class QualifierResolutionSpec : DescribeSpec({
 
       it("is an error for a sibling provider to shadow a model-level qualifier") {
          val messages = shadowingSchema.validated()
-         val error = messages.errors().single { it.detailMessage.contains("shadowed by sibling field") }
+         val error = messages.errors().single { it.detailMessage.contains("also provides it") }
          error.detailMessage.shouldContain("'language'")
          error.detailMessage.shouldContain("Language")
       }
@@ -252,7 +252,7 @@ class QualifierResolutionSpec : DescribeSpec({
       }
    }
 
-   describe("re-assigning a resolved qualifier (design §4.1)") {
+   describe("re-assigning a resolved qualifier") {
       it("is an error to assign when a single sibling already resolves it") {
          val messages = """
             $taxonomy
@@ -313,7 +313,7 @@ class QualifierResolutionSpec : DescribeSpec({
                name : ProductName
             }
          """.validated()
-         val error = messages.errors().single { it.detailMessage.contains("No resolvable qualifier Language") }
+         val error = messages.errors().single { it.detailMessage.contains("needs a value for qualifier Language") }
          error.detailMessage.shouldContain("Declare 'qualified by Language' on Product")
          error.detailMessage.shouldContain("add an explicit assignment")
       }
@@ -337,7 +337,7 @@ class QualifierResolutionSpec : DescribeSpec({
    }
 
    describe("nested re-raise") {
-      // Details re-raises Language; each usage discharges it differently.
+      // Details re-raises Language; each usage resolves it differently.
       val reRaising = """
          $taxonomy
          model Details qualified by Language {
@@ -380,14 +380,14 @@ class QualifierResolutionSpec : DescribeSpec({
             .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
       }
 
-      it("is an error when a re-raised model's obligation is not discharged") {
+      it("is an error when a re-raised model's obligation is not resolved") {
          """
             $reRaising
             model Outer {
                details : Details
             }
          """.validated()
-            .shouldContainErrorContaining("No resolvable qualifier Language for field 'details'")
+            .shouldContainErrorContaining("Field 'details' needs a value for qualifier Language")
       }
    }
 
@@ -483,7 +483,7 @@ class QualifierResolutionSpec : DescribeSpec({
                }
             }
          """.validated()
-         messages.shouldContainErrorContaining("No resolvable qualifier Language for field 'name'")
+         messages.shouldContainErrorContaining("Field 'name' needs a value for qualifier Language")
       }
 
       it("treats each nested body as its own scope - an outer sibling does not resolve an inner leaf") {
@@ -501,7 +501,7 @@ class QualifierResolutionSpec : DescribeSpec({
                }
             }
          """.validated()
-         messages.shouldContainErrorContaining("No resolvable qualifier Language for field 'name'")
+         messages.shouldContainErrorContaining("Field 'name' needs a value for qualifier Language")
       }
 
       it("resolves doubly-nested bodies when each level provides its own qualifier") {
@@ -531,7 +531,7 @@ class QualifierResolutionSpec : DescribeSpec({
       }
    }
 
-   describe("case E - generic containers (design §8-E)") {
+   describe("case E - generic containers") {
       // Generic type parameters on models are not supported by the compiler today
       // (independent of qualified values): 'model Foo<T>' reports 'T is not defined'.
       // Static resolution through generic instantiation is therefore not achievable.

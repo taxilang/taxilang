@@ -7,16 +7,21 @@ import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.PrimitiveType.Companion.INHERITS_FROM_ANY
 
 /**
- * A map, optionally carrying a key binder and value constraints for qualified
- * values (see design-notes/taxi-qualified-values.md §3.2).
+ * A map, which may carry a key name and value constraints for qualified values.
  *
- * When a map's value type is a qualified value, the key is exposed to the
- * value's constraint block as a named *binder* - explicitly named
- * (`Map<lang: Language, ProductName(Language = lang)>`) or, when the value type
- * carries an undischarged qualifier and no `key` is otherwise in scope, via the
- * implicit binder `key` (`Map<Language, ProductName(Language = key)>`).
+ * When a map's value type is a qualified value, that value needs a value for its
+ * qualifier - and the map's key is often what supplies it. To let the value refer
+ * to the key, the key can be given a name:
  *
- * [keyName] is the name the key is bound to (null when there is no binder);
+ * ```
+ * Map<lang: Language, ProductName(Language = lang)>
+ * ```
+ *
+ * If the value type has an unresolved qualifier and nothing else in scope is
+ * called `key`, the key is available under the name `key` automatically, so you
+ * can write `Map<Language, ProductName(Language = key)>`.
+ *
+ * [keyName] is the name given to the key (null when it has no name);
  * [valueConstraints] are the compiled constraints/assignments declared against
  * the value type argument. These are per-usage details, and MapType instances
  * are already per-usage (the [source] participates in equality), so storing them

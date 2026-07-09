@@ -9,7 +9,7 @@ import lang.taxi.services.operations.constraints.ExpressionConstraint
 
 /**
  * Parse-level tests for the qualified values grammar surface.
- * (See design-notes/taxi-qualified-values.md)
+ *
  *
  * These tests assert that the new syntax is accepted (and broken syntax rejected)
  * by the grammar. Semantic behaviour (resolution, diagnostics, bindings) is
@@ -165,8 +165,8 @@ class QualifiedValuesGrammarSpec : DescribeSpec({
       }
    }
 
-   describe("inheritance discharge") {
-      it("parses a subtype discharging a qualifier in its inherits clause") {
+   describe("inheritance resolution") {
+      it("parses a subtype resolving a qualifier in its inherits clause") {
          """
             type Language inherits String
             type ProductName inherits String qualified by Language
@@ -174,7 +174,7 @@ class QualifiedValuesGrammarSpec : DescribeSpec({
          """.validated().syntaxErrors().shouldBeEmpty()
       }
 
-      it("parses an inline inherits clause with a discharge") {
+      it("parses an inline inherits clause with a resolution") {
          """
             type Language inherits String
             type ProductName inherits String qualified by Language
@@ -184,7 +184,7 @@ class QualifiedValuesGrammarSpec : DescribeSpec({
          """.validated().syntaxErrors().shouldBeEmpty()
       }
 
-      it("parses a subtype that discharges one qualifier and declares another") {
+      it("parses a subtype that resolves one qualifier and declares another") {
          """
             type Language inherits String
             type Region inherits String
@@ -194,7 +194,7 @@ class QualifiedValuesGrammarSpec : DescribeSpec({
       }
    }
 
-   describe("binders in type arguments") {
+   describe("key names in type arguments") {
       val taxonomy = """
          type Language inherits String
          type Region inherits String
@@ -202,7 +202,7 @@ class QualifiedValuesGrammarSpec : DescribeSpec({
          type ProductName inherits String qualified by Language
       """.trimIndent()
 
-      it("parses a map with a binding against the implicit key binder") {
+      it("parses a map with a binding against the implicit key name") {
          """
             $taxonomy
             model Product {
@@ -211,7 +211,7 @@ class QualifiedValuesGrammarSpec : DescribeSpec({
          """.validated().syntaxErrors().shouldBeEmpty()
       }
 
-      it("parses a map with an explicitly named binder") {
+      it("parses a map with an explicitly named key name") {
          """
             $taxonomy
             model Product {
@@ -220,7 +220,7 @@ class QualifiedValuesGrammarSpec : DescribeSpec({
          """.validated().syntaxErrors().shouldBeEmpty()
       }
 
-      it("parses nested maps with named binders") {
+      it("parses nested maps with named key names") {
          """
             $taxonomy
             type ProductLabel inherits String qualified by Language, Region
@@ -239,7 +239,7 @@ class QualifiedValuesGrammarSpec : DescribeSpec({
          """.validated().syntaxErrors().shouldBeEmpty()
       }
 
-      it("rejects a binder without a colon") {
+      it("rejects a key name without a colon") {
          """
             $taxonomy
             model Product {

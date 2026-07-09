@@ -142,7 +142,7 @@ object None : FunctionApi, HasRunnableExamples {
       [[
       Returns `true` if none of the items in the collection satisfy the predicate.
 
-      Returns `true` for an empty collection (vacuous truth).
+      Returns `true` for an empty collection (there are no items that could fail the check).
 
       ```taxi
       // Check that no task is overdue
@@ -348,7 +348,7 @@ object All : FunctionApi, HasRunnableExamples {
       [[
       Returns `true` if every item in the collection satisfies the predicate, or `false` if any item does not.
 
-      Returns `true` for an empty collection (vacuous truth).
+      Returns `true` for an empty collection (there are no items that could fail the check).
 
       ```taxi
       // Check if every task in a sprint is complete

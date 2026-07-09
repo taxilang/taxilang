@@ -7,20 +7,19 @@ import lang.taxi.services.operations.constraints.QualifierAssignment
 import lang.taxi.testing.shouldCompileTheSameAs
 
 /**
- * End-to-end round-trip of the design's §8 worked example (five producer
- * variations, one taxonomy) through the SchemaWriter
- * (design-notes/taxi-qualified-values.md §8; Phase 6 of the implementation plan).
+ * End-to-end round-trip of the worked example (five producer
+ * variations, one taxonomy) through the SchemaWriter.
  *
- * Case E (design §8-E) relies on a generic container model (`LocalisedValue<T>`),
- * which Taxi does not support (see the plan's "Known limitations"). It is replaced
+ * Case E relies on a generic container model (`LocalisedValue<T>`),
+ * which Taxi does not support. It is replaced
  * here by a concrete `LocalisedProductName` model that exercises the same
- * sibling-scoping pattern (a `language` sibling discharges the `ProductName`
+ * sibling-scoping pattern (a `language` sibling resolves the `ProductName`
  * qualifier - identical resolution to case D).
  */
 class QualifiedValuesWorkedExampleSpec : DescribeSpec({
 
-   // The §8 taxonomy + producer variations A-D, and the non-generic case-E stand-in,
-   // as one document (verbatim from the design where the type system permits).
+   // The taxonomy + producer variations A-D, and the non-generic case-E stand-in,
+   // as one document.
    val workedExample = """
       type Sku inherits String
       type Language inherits String
@@ -34,7 +33,7 @@ class QualifiedValuesWorkedExampleSpec : DescribeSpec({
          description : ProductDescription
       }
 
-      // B - map keyed by language (implicit `key` binder, explicit binding)
+      // B - map keyed by language (implicit `key` key name, explicit binding)
       model CompanyBProduct {
          sku : Sku
          name : Map<Language, ProductName(Language = key)>
@@ -83,7 +82,7 @@ class QualifiedValuesWorkedExampleSpec : DescribeSpec({
    fun regenerate(source: String): String =
       SchemaWriter().generateSchemas(listOf(source.compiled())).joinToString("\n")
 
-   describe("§8 worked example round-trip") {
+   describe("worked example round-trip") {
 
       it("compiles the worked example as one document") {
          // Sanity: the source itself compiles cleanly (no qualifier-resolution errors).
@@ -95,7 +94,7 @@ class QualifiedValuesWorkedExampleSpec : DescribeSpec({
          generated.shouldCompileTheSameAs(workedExample)
       }
 
-      it("preserves the operation return-contract assertion (§8-A)") {
+      it("preserves the operation return-contract assertion") {
          // The structural diff used by shouldCompileTheSameAs does not compare
          // operation contracts, so assert the assignment survived explicitly.
          val regenerated = regenerate(workedExample)
@@ -107,10 +106,10 @@ class QualifiedValuesWorkedExampleSpec : DescribeSpec({
       }
    }
 
-   describe("§5.1 normalizing query against the worked example") {
+   describe("normalizing query against the worked example") {
 
-      it("compiles the normalizing query fragment (minus the §5.3 map-grouping line)") {
-         // §5.3's `name : Map<Language, ProductName> = ...` grouping expression is
+      it("compiles the normalizing query fragment (minus the map-grouping line)") {
+         //'s `name : Map<Language, ProductName> = ...` grouping expression is
          // deferred to the query engine by design, so it is omitted here.
          val (_, query) = workedExample.compiledWithQuery(
             """

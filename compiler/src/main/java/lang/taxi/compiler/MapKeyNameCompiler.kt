@@ -19,25 +19,31 @@ import org.antlr.v4.runtime.ParserRuleContext
 import org.antlr.v4.runtime.tree.ParseTree
 
 /**
- * Compiles map key binders and value constraints for qualified values
- * (design-notes/taxi-qualified-values.md §3.2), taking the sanctioned D1
- * simplification (implementation-plan D1): no generated `key0`-style names.
+ * Attaches key names and value constraints to the [MapType]s in a field's type,
+ * for qualified values.
+ *
+ * A map key can be given a name so the map's value can refer to it. In
+ * `Map<lang: Language, ProductName(Language = lang)>` the key is named `lang`, and
+ * the value uses it to supply its Language qualifier.
+ *
+ * If the map's value is a qualified value and nothing else in scope is called
+ * `key`, the key is available under the name `key` automatically (only on the
+ * outermost, un-nested map). Nested maps and name clashes get no automatic name -
+ * give the key an explicit name.
  *
  * Given a Map-typed field, this:
- *  - declares the key binder - explicitly named (`Map<lang: Language, ...>`) or,
- *    when the value type carries an undischarged qualifier and `key` is free in
- *    scope, the implicit `key` (only on the outermost, un-nested map);
- *  - compiles the value-argument constraint block (assignments + predicates)
- *    with the binder(s) in scope, so `ProductName(Language = key)` and
+ *  - works out the key's name - explicit (`Map<lang: Language, ...>`) or the
+ *    automatic `key`;
+ *  - compiles the value's constraint block (assignments + predicates) with the key
+ *    name(s) in scope, so `ProductName(Language = key)` and
  *    `ProductName(Language = lowerCase(key))` resolve;
- *  - stores the binder name and compiled constraints on the [MapType],
- *    recursing through nested maps (an inner value block can reference an outer
- *    binder).
+ *  - stores the key name and compiled constraints on the [MapType], recursing
+ *    through nested maps (an inner value block can refer to an outer key name).
  *
- * Structural validation of binder/constraint *positions* (binder only on a map
- * key, constraint only on a map value) happens globally in
- * [TokenProcessor.validateKeyNamePositions]; this class assumes those
- * positions are legal and does the binding.
+ * Checking that key names and constraints appear in legal positions (a name only
+ * on a map key, a constraint only on a map value) happens in
+ * [TokenProcessor.validateKeyNamePositions]; this class assumes those positions
+ * are legal and does the binding.
  */
 class MapKeyNameCompiler(
    private val tokenProcessor: TokenProcessor,
@@ -49,7 +55,7 @@ class MapKeyNameCompiler(
    }
 
    /**
-    * Returns [fieldType] with key binders and value constraints attached to any
+    * Returns [fieldType] with key names and value constraints attached to any
     * [MapType] it contains. A no-op (returns the input) when the field type
     * contains no map.
     */
@@ -61,7 +67,7 @@ class MapKeyNameCompiler(
    ): Type {
       if (!containsMap(fieldType)) return fieldType
       // Every identifier referenced in any value-constraint block of this field
-      // (used to warn on unused explicit binders - an outer binder may be used
+      // (used to warn on unused explicit key names - an outer key name may be used
       // only in a deeply-nested inner block).
       val referencedIdentifiers = identifiersInConstraints(typeReference)
       return rewrite(fieldType, typeReference, argumentsInScope, siblingFieldNames, referencedIdentifiers, nested = false)
@@ -133,7 +139,7 @@ class MapKeyNameCompiler(
       val valueArg = typeArgs[1]
 
       val explicitKeyName = keyArg.identifier()?.text
-      // Does the value carry an undischarged qualifier? (unwrap arrays)
+      // Does the value have an unresolved qualifier? (unwrap arrays)
       val valueIsQualified = ArrayType.memberTypeIfArray(mapType.valueType).effectiveQualifiers.isNotEmpty()
 
       val resolvedKeyName: String? = when {
@@ -142,23 +148,23 @@ class MapKeyNameCompiler(
                explicitKeyName in siblingFieldNames -> errors.add(
                   CompilationError(
                      keyArg.identifier().start,
-                     "Binder '$explicitKeyName' clashes with sibling field '$explicitKeyName'. Binder names must be unambiguous in the model body"
+                     "The key name '$explicitKeyName' clashes with a field of the same name in this model. Choose a different key name."
                   )
                )
 
                enclosingKeyNames.any { it.name == explicitKeyName } -> errors.add(
                   CompilationError(
                      keyArg.identifier().start,
-                     "Binder '$explicitKeyName' clashes with an enclosing map binder named '$explicitKeyName'. Binder names must be unambiguous"
+                     "The key name '$explicitKeyName' clashes with an enclosing map key of the same name. Choose a different key name."
                   )
                )
             }
             explicitKeyName
          }
 
-         // Implicit `key`: only on the outermost (un-nested) map whose value is a
-         // qualified value, and only when `key` is free in scope (D1). On any
-         // clash or nesting there is no implicit binder and no generated name.
+         // Automatic `key`: only on the outermost (un-nested) map whose value is a
+         // qualified value, and only when nothing else in scope is called `key`. On
+         // any clash or nesting there is no automatic name.
          valueIsQualified && !nested
             && IMPLICIT_KEY_NAME !in siblingFieldNames
             && enclosingKeyNames.none { it.name == IMPLICIT_KEY_NAME } -> IMPLICIT_KEY_NAME
@@ -169,36 +175,36 @@ class MapKeyNameCompiler(
       val keyArgument = resolvedKeyName?.let { ProjectionFunctionScope(it, mapType.keyType) }
       var scopesForValue = enclosingKeyNames + listOfNotNull(keyArgument)
 
-      // Referencing `key` where it is not a declared binder is the sanctioned D1
-      // diagnostic (rather than falling through to a generic 'unresolved
-      // identifier'). Inject a synthetic binder so the value constraints still
-      // compile, avoiding a confusing cascade of errors.
+      // Referencing `key` where it is not a declared key name gets a clear message
+      // (rather than falling through to a generic 'unresolved identifier'). Inject a
+      // synthetic key name so the value constraints still compile, avoiding a
+      // confusing cascade of errors.
       val valueBlockIdentifiers = valueArg.parameterConstraint()?.let { identifiersIn(it) } ?: emptySet()
       if (IMPLICIT_KEY_NAME in valueBlockIdentifiers && scopesForValue.none { it.name == IMPLICIT_KEY_NAME }) {
          errors.add(
             CompilationError(
                valueArg.start,
-               "`key` is unavailable here; declare a named binder (eg: Map<lang: ${mapType.keyType.toQualifiedName().typeName}, ...>)"
+               "`key` is unavailable here; give the key a name (eg: Map<lang: ${mapType.keyType.toQualifiedName().typeName}, ...>) and refer to it by that name."
             )
          )
          scopesForValue = scopesForValue + ProjectionFunctionScope(IMPLICIT_KEY_NAME, mapType.keyType)
       }
 
       // Recurse into the value type first, so a nested map's value block can see
-      // this map's binder.
+      // this map's key name.
       val rewrittenValueType = rewrite(
          mapType.valueType, valueArg.typeReference(), scopesForValue, siblingFieldNames, referencedIdentifiers, nested = true
       )
 
       val valueConstraints = compileValueConstraints(valueArg.parameterConstraint(), mapType.valueType, scopesForValue)
 
-      // A declared-but-unused explicit binder is a warning (symmetric with unused
-      // model qualifiers, §2.2). The implicit `key` binder never warns.
+      // A declared-but-unused explicit key name is a warning (like an unused model
+      // qualifier). The automatic `key` never warns.
       if (explicitKeyName != null && explicitKeyName !in referencedIdentifiers) {
          errors.add(
             CompilationError(
                keyArg.identifier().start,
-               "Binder '$explicitKeyName' is declared but never used",
+               "The key name '$explicitKeyName' is declared but never used",
                severity = Severity.WARNING
             )
          )

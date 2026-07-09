@@ -24,8 +24,7 @@ import lang.taxi.types.effectiveQualifiers
  *  - the RHS expression is assignable to the qualifier type
  *
  * Whether an assignment is *legal* at this position (ie the qualifier isn't
- * already resolvable from scope - design §4.1) is checked by the resolution
- * pass, not here.
+ * already resolvable from scope) is checked by the resolution pass, not here.
  */
 class QualifierAssignmentCompiler(private val expressionCompiler: ExpressionCompiler) {
 

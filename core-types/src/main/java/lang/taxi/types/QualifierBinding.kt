@@ -3,12 +3,9 @@ package lang.taxi.types
 import lang.taxi.services.operations.constraints.QualifierAssignment
 
 /**
- * The statically-determined binding path for one qualifier of a qualified
- * leaf (see design-notes/taxi-qualified-values.md §3).
- *
- * Invariant: if a schema compiles, every qualified value has exactly one
- * binding per qualifier. The binding records *which path* provides the
- * qualifier's value - the value itself may be evaluated per instance.
+ * Records how one qualifier of a qualified value gets its value. In a compiled
+ * schema every qualified value has exactly one of these per qualifier: it says
+ * *where* the value comes from, not what the value is (that can vary per record).
  */
 sealed class QualifierBinding {
    abstract val qualifierType: Type
@@ -17,23 +14,23 @@ sealed class QualifierBinding {
       get() = qualifierType.toQualifiedName()
 
    /**
-    * Tier 1: an explicit assignment in the field's constraint block:
-    * name : ProductName(Language = 'en')
-    * Also covers model-level assignments at a usage site, where the
-    * assignment discharges the model's re-raised obligation:
-    * englishDetails : Details(Language = 'en')
+    * The value is assigned explicitly in the field's constraint block:
+    *    name : ProductName(Language = 'en')
+    * This also covers a model-level assignment at a usage site, which supplies the
+    * value a nested model asked for:
+    *    englishDetails : Details(Language = 'en')
     */
    data class ExplicitAssignment(val assignment: QualifierAssignment) : QualifierBinding() {
       override val qualifierType: Type = assignment.qualifierType
    }
 
    /**
-    * Tier 2: exactly one sibling field in the same model body whose type is
-    * (or inherits from) the qualifier type:
-    * model LocalisedDetails {
-    *    language : Language      // <-- provider
-    *    name : ProductName
-    * }
+    * Exactly one sibling field in the same model has the qualifier's type, so its
+    * value is used:
+    *    model LocalisedDetails {
+    *       language : Language      // supplies Language
+    *       name : ProductName
+    *    }
     */
    data class SiblingProvider(
       override val qualifierType: Type,
@@ -41,15 +38,15 @@ sealed class QualifierBinding {
    ) : QualifierBinding()
 
    /**
-    * Tier 3: the enclosing model re-raises the obligation via its own
-    * 'qualified by' clause; every usage site of the model must discharge it.
+    * The enclosing model re-declares the qualifier in its own 'qualified by'
+    * clause, passing the requirement on to wherever the model is used.
     */
    data class ModelObligation(override val qualifierType: Type) : QualifierBinding()
 
    /**
-    * The qualifier was permanently bound in an inheritance clause of the
-    * leaf's type (or one of its supertypes):
-    * type EnglishProductName inherits ProductName(Language = 'en')
+    * The qualifier was already resolved to a fixed value in an inherits clause of
+    * the value's type (or one of its supertypes):
+    *    type EnglishProductName inherits ProductName(Language = 'en')
     */
    data class InheritedResolution(val assignment: QualifierAssignment) : QualifierBinding() {
       override val qualifierType: Type = assignment.qualifierType

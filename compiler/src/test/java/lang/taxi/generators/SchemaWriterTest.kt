@@ -337,7 +337,7 @@ annotation GeneratedSource {
       generated.trimNewLines().should.equal(expected.trimNewLines())
    }
 
-   // --- Qualified values (design-notes/taxi-qualified-values.md) round-trips ---
+   // --- Qualified values round-trips ---
 
    @Test
    fun `emits qualified by on a scalar type`() {
@@ -380,7 +380,7 @@ annotation GeneratedSource {
    }
 
    @Test
-   fun `round-trips an inheritance discharge`() {
+   fun `round-trips an inheritance resolution`() {
       val src = """
          type Language inherits String
          type ProductName inherits String qualified by Language
@@ -393,7 +393,7 @@ annotation GeneratedSource {
 
    @Test
    fun `round-trips a usage-site qualifier assignment on a field`() {
-      // §8 case C - field-name convention, model-level assignment at usage site
+      // case C - field-name convention, model-level assignment at usage site
       val src = """
          type Sku inherits String
          type Language inherits String
@@ -414,8 +414,8 @@ annotation GeneratedSource {
    }
 
    @Test
-   fun `round-trips a map with an implicit key binder`() {
-      // §8 case B - the implicit `key` binder round-trips as an explicit `key:` binder
+   fun `round-trips a map with an implicit key name`() {
+      // case B - the implicit `key` key name round-trips as an explicit `key:` key name
       val src = """
          type Sku inherits String
          type Language inherits String
@@ -434,7 +434,7 @@ annotation GeneratedSource {
    }
 
    @Test
-   fun `round-trips a map with an explicit binder`() {
+   fun `round-trips a map with an explicit key name`() {
       val src = """
          type Language inherits String
          type ProductName inherits String qualified by Language
@@ -448,7 +448,7 @@ annotation GeneratedSource {
    }
 
    @Test
-   fun `round-trips nested map binders`() {
+   fun `round-trips nested map key names`() {
       val src = """
          type Language inherits String
          type Region inherits String

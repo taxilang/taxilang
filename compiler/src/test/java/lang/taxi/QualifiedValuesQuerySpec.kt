@@ -13,14 +13,13 @@ import lang.taxi.services.operations.constraints.QualifierAssignment
 import lang.taxi.types.ArgumentSelector
 
 /**
- * Service + query semantics for qualified values
- * (design-notes/taxi-qualified-values.md §3.3, §4.1, §5).
+ * Service + query semantics for qualified values.
  *
  * Covers:
- *  - operation return contracts discharging (=) or constraining (==) qualifiers
- *  - the remaining §4.1 legality checks in operation-contract scope
+ *  - operation return contracts resolving (=) or constraining (==) qualifiers
+ *  - the remaining legality checks in operation-contract scope
  *  - query find-block + projection assignments (with given-facts in scope)
- *  - the §5.2 static multi-variant projection check
+ *  - the static multi-variant projection check
  */
 class QualifiedValuesQuerySpec : DescribeSpec({
 
@@ -33,7 +32,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
       }
    }
 
-   // Shared taxonomy + the §8 producer models used across these tests.
+   // Shared taxonomy + the producer models used across these tests.
    val taxonomy = """
       type Sku inherits String
       type Language inherits String
@@ -76,9 +75,9 @@ class QualifiedValuesQuerySpec : DescribeSpec({
       }
    """.trimIndent()
 
-   describe("operation return contracts (§3.3 termination by assertion)") {
+   describe("operation return contracts") {
 
-      it("carries a qualifier assignment as a QualifierAssignment constraint (§8-A)") {
+      it("carries a qualifier assignment as a QualifierAssignment constraint") {
          val operation = """
             $taxonomy
             service ProductService {
@@ -147,7 +146,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
          """.validated().errors().should.not.be.empty
       }
 
-      it("is an error to re-assert a qualifier already discharged by the subtype") {
+      it("is an error to re-assert a qualifier already resolved by the subtype") {
          """
             $taxonomy
             service ProductService {
@@ -157,7 +156,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
       }
    }
 
-   describe("== on qualifiers in return contracts (§4.1)") {
+   describe("== on qualifiers in return contracts") {
 
       it("is an error to constrain (==) a never-resolvable qualifier, suggesting =") {
          val messages = """
@@ -188,7 +187,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
       }
    }
 
-   describe("assigning and testing the same qualifier in one block (§4.1)") {
+   describe("assigning and testing the same qualifier in one block") {
 
       it("is an error in an operation return contract") {
          """
@@ -196,7 +195,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
             service ProductService {
                operation getName() : ProductName(Language = 'en', Language == 'en')
             }
-         """.validated().shouldContainErrorContaining("which is assigned (=) in the same block")
+         """.validated().shouldContainErrorContaining("and also tested")
       }
 
       it("is an error in a model field") {
@@ -205,7 +204,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
             model Product {
                name : ProductName(Language = 'en', Language == 'en')
             }
-         """.validated().shouldContainErrorContaining("which is assigned (=) in the same block")
+         """.validated().shouldContainErrorContaining("and also tested")
       }
 
       it("catches the assigned qualifier when it is referenced inside a function call") {
@@ -218,11 +217,11 @@ class QualifiedValuesQuerySpec : DescribeSpec({
             model Product {
                name : ProductName(Language = 'en', lowerCase(Language) == 'en')
             }
-         """.validated().shouldContainErrorContaining("which is assigned (=) in the same block")
+         """.validated().shouldContainErrorContaining("and also tested")
       }
    }
 
-   describe("map value qualifiers in operation signatures (Phase 5, item 6)") {
+   describe("map value qualifiers in operation signatures") {
       it("reports a clear error rather than silently dropping the qualifier") {
          """
             $taxonomy
@@ -243,7 +242,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
       }
    }
 
-   describe("query projection assignments (§5.4)") {
+   describe("query projection assignments") {
 
       it("resolves a given-fact referenced in an assignment RHS (case 4)") {
          val (_, query) = taxonomy.compiledWithQuery(
@@ -261,7 +260,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
             .scope.name.shouldBe("lang")
       }
 
-      it("compiles §5.1 constraints in a projection (regression)") {
+      it("compiles constraints in a projection (regression)") {
          val (_, query) = taxonomy.compiledWithQuery(
             """
             find { CompanyDProduct[] } as {
@@ -284,7 +283,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
             }
             """.trimIndent()
          )
-         // Undischarged qualified leaves are legal in projections - the qualifier
+         // Unresolved qualified leaves are legal in projections - the qualifier
          // rides as a runtime fact.
          query.projectedObjectType!!.field("name").constraints.shouldBeEmpty()
       }
@@ -303,7 +302,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
          )
       }
 
-      it("compiles the §8 normalizing query (minus §5.3 grouping)") {
+      it("compiles the normalizing query (minus grouping)") {
          val (_, query) = taxonomy.compiledWithQuery(
             """
             find { CompanyDProduct[] } as {
@@ -318,7 +317,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
       }
    }
 
-   describe("static multi-variant projection check (§5.2)") {
+   describe("static multi-variant projection check") {
 
       it("is an error to project a singular target from a statically multi-variant source") {
          val exception = taxonomy.compiledWithQueryProducingCompilationException(
@@ -329,12 +328,12 @@ class QualifiedValuesQuerySpec : DescribeSpec({
             """.trimIndent()
          )
          val error = exception.errors.errors().single { it.detailMessage.contains("Ambiguous projection") }
-         error.detailMessage.shouldContain("distinct Language values")
+         error.detailMessage.shouldContain("values with different Language")
          error.detailMessage.shouldContain("en")
          error.detailMessage.shouldContain("de")
       }
 
-      it("also fires for two discharged subtypes") {
+      it("also fires for two resolved subtypes") {
          val exception = """
             $taxonomy
             type GermanProductName inherits ProductName(Language = 'de')
@@ -384,7 +383,7 @@ class QualifiedValuesQuerySpec : DescribeSpec({
       }
 
       it("compiles a singular target from a sibling-discriminated (runtime-variant) source") {
-         // CompanyDProduct's variants are data-driven, not static literals, so §5.2
+         // CompanyDProduct's variants are data-driven, not static literals, so
          // does not fire - runtime handles multiplicity.
          taxonomy.compiledWithQuery(
             """

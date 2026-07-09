@@ -371,7 +371,7 @@ $enumValueDeclarations
    }
 
    /**
-    * Renders the 'qualified by' clause (design §2) declared directly on this type -
+    * Renders the 'qualified by' clause declared directly on this type -
     * eg 'qualified by Language', or 'qualified by Currency, TaxTreatment' on a model.
     * Only the qualifiers declared on this type are emitted; inherited qualifiers ride
     * on the supertype's own declaration and are re-derived on recompilation.
@@ -390,10 +390,11 @@ $enumValueDeclarations
       if (declaredInheritance.isEmpty()) {
          return ""
       }
-      // §2.3: a subtype may discharge an inherited qualifier in the inherits clause -
-      // eg 'type EnglishProductName inherits ProductName(Language = 'en')'. Attach each
-      // recorded discharge to the supertype whose effective qualifiers include it (with
-      // single inheritance this is trivial; with multiple supertypes it groups per type).
+      // A subtype may resolve an inherited qualifier to a fixed value in the inherits
+      // clause - eg 'type EnglishProductName inherits ProductName(Language = 'en')'.
+      // Attach each resolved value to the supertype whose effective qualifiers include
+      // it (with single inheritance this is trivial; with multiple supertypes it groups
+      // per type).
       val ownResolvedQualifiers = (type as? ObjectType)?.definition?.resolvedQualifiers ?: emptyList()
       return " inherits " + declaredInheritance.joinToString(",") { supertype ->
          val resolvedForSupertype = if (ownResolvedQualifiers.isEmpty()) {
@@ -454,11 +455,11 @@ $enumValueDeclarations
    }
 
    /**
-    * Renders a qualified-value Map, preserving its key binder and value-type
-    * constraints (design §3.2) - eg `Map<lang: Language, ProductName(Language = lang)>`.
-    * The binder name is always emitted explicitly: an implicit `key` round-trips as
+    * Renders a qualified-value Map, preserving its key name and value-type
+    * constraints - eg `Map<lang: Language, ProductName(Language = lang)>`.
+    * The key name is always emitted explicitly: an automatic `key` round-trips as
     * `Map<key: Language, ...>`, which re-derives to an identical binding (the explicit
-    * form is always safe, whereas omitting the prefix would drop the binder in the
+    * form is always safe, whereas omitting the prefix would drop the key name in the
     * nested/unqualified-value edge cases). Recurses through nested value maps.
     */
    private fun mapTypeAsTaxi(type: MapType, currentNamespace: String): String {
@@ -470,7 +471,7 @@ $enumValueDeclarations
 
    /**
     * True when this map (or a nested value map) carries qualifier information - a key
-    * binder or value constraints. Plain maps carry none and keep the legacy rendering
+    * name or value constraints. Plain maps carry none and keep the legacy rendering
     * path (fully-qualified parameter names) for backward compatibility.
     */
    private fun mapCarriesQualifierInfo(type: MapType): Boolean {

@@ -56,13 +56,15 @@ data class ObjectTypeDefinition(
     * The qualifiers this type requires - declared with 'qualified by':
     * type ProductName inherits String qualified by Language
     * Values of this type are semantically incomplete without a fact of each
-    * qualifier type. See design-notes/taxi-qualified-values.md
+    * qualifier type.
     */
    val qualifiedBy: List<Type> = emptyList(),
    /**
-    * Qualifier obligations (inherited from a supertype) that this type
-    * discharges in its inheritance clause:
-    * type EnglishProductName inherits ProductName(Language = 'en')
+    * Qualifier requirements inherited from supertypes that this type resolves with
+    * a fixed value in its inherits clause - eg
+    * `type EnglishName inherits ProductName(Language = 'en')` resolves ProductName's
+    * Language requirement. Only the values resolved directly on this type; for the
+    * whole inheritance chain see the Type.resolvedQualifiers extension.
     */
    val resolvedQualifiers: List<QualifierAssignment> = emptyList(),
    override val typeDoc: String? = null,
@@ -83,8 +85,8 @@ data class ObjectTypeDefinition(
       // So, compare the source
       ObjectTypeDefinition::expressionSource,
       ObjectTypeDefinition::inheritedFromTypeNames,
-      // As above - compare qualifiers by name, and discharges by source, to
-      // avoid recursing through type references.
+      // As above - compare qualifiers by name, and resolved qualifiers by source,
+      // to avoid recursing through type references.
       ObjectTypeDefinition::qualifiedByTypeNames,
       ObjectTypeDefinition::resolvedQualifierSources,
    )
@@ -659,10 +661,9 @@ data class Field(
 
    /**
     * When this field is a qualified value (its type declares 'qualified by'),
-    * the statically-resolved binding path for each of its qualifiers.
-    * Derived by the compiler's resolution pass - one binding per qualifier
-    * (see design-notes/taxi-qualified-values.md §3). Deliberately excluded
-    * from equality: bindings are derived from other, compared state.
+    * the resolved binding for each of its qualifiers - one per qualifier - worked
+    * out by the compiler's resolution pass. Deliberately excluded from equality:
+    * bindings are derived from other, compared state.
     */
    val qualifierBindings: List<QualifierBinding> = emptyList()
 ) : Annotatable, Formattable, ConstraintTarget, Documented, NameTypePair, TokenDefinition {

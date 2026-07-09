@@ -68,9 +68,10 @@ class ConstraintBuilder(
          .map { constraints.addAll(it) }
          .mapLeft { errors.addAll(it) }
 
-      // §4.1: a predicate may not test a qualifier assigned in the same block.
-      // Checked centrally here so every ConstraintBuilder-compiled block (fields,
-      // query find-blocks, map values, operation params) gets it.
+      // A predicate may not test a qualifier assigned in the same block (the test
+      // would have no effect). Checked centrally here so every
+      // ConstraintBuilder-compiled block (fields, query find-blocks, map values,
+      // operation params) gets it.
       errors.addAll(QualifierConstraintChecks.predicateReferencesAssignedQualifier(constraints))
 
       return if (errors.isNotEmpty()) errors.left() else constraints.toList().right()

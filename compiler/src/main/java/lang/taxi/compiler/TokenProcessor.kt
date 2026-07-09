@@ -911,14 +911,14 @@ class TokenProcessor(
             .map { it.toQualifiedName() }
 
 
-      // Resolve qualifier bindings for every qualified leaf in this model body
-      // (design §3). This must run once the fields, the model's 'qualified by'
-      // clause and inheritance are all known. Anonymous types (query projections)
-      // compile through compileAnonymousType and are deliberately not resolved
-      // here - query scope rules are a later phase.
+      // Resolve where each qualifier of every qualified leaf in this model body gets
+      // its value. This must run once the fields, the model's 'qualified by' clause
+      // and inheritance are all known. Anonymous types (query projections) compile
+      // through compileAnonymousType and are deliberately not resolved here - query
+      // scope rules are a later phase.
       // The 'declared but unused qualifier' warning only applies to model bodies:
       // a bodyless 'type X inherits String qualified by Language' declares the
-      // requirement itself (§2.1), which is never 'unused'.
+      // requirement itself, which is never 'unused'.
       val resolvedFields = QualifierResolver(this.errors).resolveFieldBindings(
          typeName,
          fields,
@@ -1188,7 +1188,6 @@ class TokenProcessor(
    /**
     * Parses the 'qualified by' clause of a type declaration - eg:
     * type ProductName inherits String qualified by Language
-    * See design-notes/taxi-qualified-values.md §2
     */
    private fun parseQualifiedBy(
       namespace: Namespace,
@@ -1202,7 +1201,7 @@ class TokenProcessor(
                null
             }
       }
-      // Same-typed multiple qualifiers are illegal (§2.1) - the semantic type is
+      // A type may not declare the same qualifier type twice - the semantic type is
       // the qualifier's name, so two qualifiers of one type are indistinguishable.
       qualifiers.groupBy { it.qualifiedName }
          .filterValues { it.size > 1 }
@@ -1219,9 +1218,10 @@ class TokenProcessor(
    }
 
    /**
-    * Parses qualifier discharges declared in an inheritance clause - eg:
+    * Parses the qualifiers a subtype resolves to a fixed value in its inheritance
+    * clause - eg:
     * type EnglishProductName inherits ProductName(Language = 'en')
-    * The discharged qualifier is permanently bound on the subtype (§2.3).
+    * The resolved qualifier is permanently bound on the subtype.
     */
    private fun parseResolvedQualifiers(
       namespace: Namespace,
@@ -1241,10 +1241,10 @@ class TokenProcessor(
    }
 
    /**
-    * Compiles the qualifier discharges expressed in a constraint block on a
-    * supertype reference - eg the `(Language = 'en')` in
-    * `inherits ProductName(Language = 'en')`. Only assignments are legal in this
-    * position (§2.3); predicates and collection options are reported as errors.
+    * Compiles the qualifier values expressed in a constraint block on a supertype
+    * reference - eg the `(Language = 'en')` in `inherits ProductName(Language = 'en')`.
+    * Only assignments are legal in this position; predicates and collection options
+    * are reported as errors.
     */
    private fun compileResolvedQualifiers(
       parameterConstraint: ParameterConstraintContext,
@@ -1978,9 +1978,9 @@ class TokenProcessor(
          val declaredTypeName =
             typeType.typeExpression().nullableTypeReference().typeReference().qualifiedName().identifier().text()
 
-         // An inline inherited type may discharge a qualifier obligation, eg:
+         // An inline inherited type may resolve a qualifier to a fixed value, eg:
          //    name : EnglishName inherits ProductName(Language = 'en')
-         // Only assignments are legal here (mirroring §2.3 subtype discharge).
+         // Only assignments are legal here (the same rule as a named subtype).
          val resolvedQualifiers = inlineInheritedTypeCtx.parameterConstraint()
             ?.let { compileResolvedQualifiers(it, inlineInheritedType) }
             ?: emptyList()
@@ -2110,11 +2110,11 @@ class TokenProcessor(
                            "Type ${type.qualifiedName} does not permit type arguments"
                         ).asList().left()
                      } else {
-                        // Named binders and per-argument constraint blocks are only
-                        // meaningful on a Map's key/value positions (§3.2). Reject
-                        // them anywhere else so they error rather than being silently
-                        // dropped. The value-position constraint on a map is left for
-                        // the field-level binder machinery (see MapKeyNameCompiler).
+                        // A key name and a per-argument constraint block are only
+                        // meaningful on a Map's key/value positions. Reject them
+                        // anywhere else so they error rather than being silently
+                        // dropped. The value-position constraint on a map is compiled
+                        // per-field (see MapKeyNameCompiler).
                         validateKeyNamePositions(typeArgumentCtx, type)
                         type.withParameters(typeArguments)
                            .mapLeft { listOf(CompilationError(typeArgumentCtx.start, it.message)) }
@@ -2125,17 +2125,17 @@ class TokenProcessor(
    }
 
    /**
-    * Structural validation of binders / per-argument constraints in a type
-    * argument list (design §3.2). A binder names a *map key*, and a per-argument
-    * constraint block binds a *map value* - so:
+    * Checks that key names and per-argument constraints appear in legal positions
+    * in a type argument list. A key name names a *map key*, and a per-argument
+    * constraint block constrains a *map value* - so:
     *  - on a non-Map generic (Array, Stream, ...), neither is permitted;
-    *  - on a Map, a binder is only permitted on the key (first) argument, and a
+    *  - on a Map, a key name is only permitted on the key (first) argument, and a
     *    constraint block only on the value (second) argument.
     *
-    * The actual binding compilation (declaring the binder, compiling the value
-    * constraints) happens per-field in [MapKeyNameCompiler]; this only rejects
-    * illegal positions, and covers every call site (fields, operation params,
-    * inheritance, ...) so binder syntax errors rather than silently vanishing.
+    * The actual work (attaching the key name, compiling the value constraints)
+    * happens per-field in [MapKeyNameCompiler]; this only rejects illegal positions,
+    * and covers every call site (fields, operation params, inheritance, ...) so a
+    * misplaced key name errors rather than silently vanishing.
     */
    private fun validateKeyNamePositions(
       typeArgumentCtx: TypeArgumentsContext,
@@ -2147,7 +2147,7 @@ class TokenProcessor(
             errors.add(
                CompilationError(
                   keyConstraint.start,
-                  "A constraint block is not permitted on a map's key. Only the value position carries qualifier bindings (design §3.2)"
+                  "A constraint block is not permitted on a map's key. Only the value carries qualifier values."
                )
             )
          }
@@ -2155,7 +2155,7 @@ class TokenProcessor(
             errors.add(
                CompilationError(
                   valueKeyName.start,
-                  "A binder names a map's key, not its value (design §3.2). Move the binder to the key: Map<${valueKeyName.text}: ...>"
+                  "A key name goes on a map's key, not its value. Move it to the key: Map<${valueKeyName.text}: ...>"
                )
             )
          }
@@ -2165,7 +2165,7 @@ class TokenProcessor(
                errors.add(
                   CompilationError(
                      keyNameNode.start,
-                     "A binder names a map's key. ${genericType.toQualifiedName().typeName} is not a Map, so its type arguments cannot declare a binder"
+                     "A key name goes on a map's key. ${genericType.toQualifiedName().typeName} is not a Map, so its type arguments cannot declare a key name."
                   )
                )
             }
@@ -2971,9 +2971,9 @@ class TokenProcessor(
             }.reportAndRemoveErrorList(errors)
 
             // Map value qualifiers (eg Map<Language, ProductName>) can only be
-            // discharged by the field-level binder machinery (§3.2), which does not
-            // run in operation signatures. Rather than silently drop the obligation,
-            // report it (Phase 5, item 6 - a clear error for v1).
+            // resolved by the per-field key-name machinery, which does not run in
+            // operation signatures. Rather than silently drop the requirement,
+            // report it.
             errors.addAll(unsupportedMapQualifierErrors(returnType, signature.operationReturnType() ?: signature))
             signature.parameters().forEachIndexed { index, parameterContext ->
                operationParameters.getOrNull(index)?.let { parameter ->
@@ -3088,10 +3088,10 @@ class TokenProcessor(
 
    /**
     * A Map whose value type is a qualified value (eg Map<Language, ProductName>)
-    * needs a key binder to discharge the qualifier (§3.2). Binders are only
-    * compiled for model fields (see MapKeyNameCompiler), so in an operation
-    * signature the obligation cannot be met - report it rather than dropping it.
-    * Recurses through arrays and nested maps.
+    * needs a key name to supply the qualifier's value. Key names are only compiled
+    * for model fields (see MapKeyNameCompiler), so in an operation signature the
+    * qualifier cannot be resolved - report it rather than dropping it. Recurses
+    * through arrays and nested maps.
     */
    private fun unsupportedMapQualifierErrors(
       type: Type,
@@ -3108,8 +3108,8 @@ class TokenProcessor(
                      CompilationError(
                         context.start,
                         "Qualifier ${qualifier.toQualifiedName().typeName} on map value ${valueLeaf.toQualifiedName().typeName} " +
-                           "is not supported in an operation signature yet: map key binders (${valueLeaf.toQualifiedName().typeName}(${qualifier.toQualifiedName().typeName} = key)) " +
-                           "are only compiled for model fields (design §3.2). Declare this map on a model instead"
+                           "is not supported in an operation signature yet: map key names (${valueLeaf.toQualifiedName().typeName}(${qualifier.toQualifiedName().typeName} = key)) " +
+                           "are only compiled for model fields. Declare this map on a model instead."
                      )
                   )
                }
@@ -3135,7 +3135,7 @@ class TokenProcessor(
       val hasReturnTypeSpreadOperator = signature.operationReturnType()?.SPREAD_OPERATOR() != null
       val returnValueOriginExpression = signature.operationReturnType()?.operationReturnValueOriginExpression()
       // Qualifier assignments in the return contract - eg CompanyAProduct(Language = 'en').
-      // Termination by assertion (design §3.3): the endpoint vouches for the fact.
+      // The endpoint vouches for the fact: it resolves the qualifier by assertion.
       val qualifierAssignmentContexts = signature.operationReturnType().qualifierAssignments()
       if (returnValueOriginExpression == null && returnTypeExpression == null &&
          !hasReturnTypeSpreadOperator && qualifierAssignmentContexts.isEmpty()
@@ -3152,10 +3152,10 @@ class TokenProcessor(
          arguments
       )
 
-      // Route assignments through the shared compiler, so the §2 validations
+      // Route assignments through the shared compiler, so the standard validations
       // apply (qualifier must exist on the return type - array-unwrapped; once
-      // per block; RHS type-checked; assigning an already-discharged subtype
-      // qualifier errors via 'not a qualified type').
+      // per block; RHS type-checked; assigning a qualifier a subtype has already
+      // resolved errors via 'not a qualified type').
       val qualifierAssignments = QualifierAssignmentCompiler(expressionCompiler)
          .compile(qualifierAssignmentContexts, returnType)
          .getOrElse { return it.left() }
@@ -3180,13 +3180,13 @@ class TokenProcessor(
    }
 
    /**
-    * §4.1 / §3.3: a `==` predicate on a qualifier that can never be resolved from
-    * the payload matches nothing, so it is an error - the author almost certainly
-    * meant `=` (assertion). Deliberately conservative: fires only when the
-    * referenced type IS an *open* effective qualifier of the (array-unwrapped)
-    * return type with no assignment discharging it in this contract. A `==` on a
-    * regular field type (the classic Money/Currency pattern) keeps its existing
-    * constraint semantics untouched.
+    * A `==` predicate on a qualifier that can never be resolved from the payload
+    * matches nothing, so it is an error - the author almost certainly meant `=`
+    * (assign the value). Deliberately conservative: fires only when the referenced
+    * type IS an unresolved effective qualifier of the (array-unwrapped) return type
+    * with no assignment resolving it in this contract. A `==` on a regular field
+    * type (the classic Money/Currency pattern) keeps its existing constraint
+    * semantics untouched.
     */
    private fun constraintsOnUnresolvableQualifiers(
       returnType: Type,
@@ -3214,7 +3214,7 @@ class TokenProcessor(
                context.toCompilationUnit(),
                "Constraint '$name == ...' can never be satisfied: ${leafReturnType.toQualifiedName().typeName} " +
                   "carries no $name (its qualifier is unresolved at this boundary), so there is nothing to test. " +
-                  "Use an assignment ($name = ...) to vouch for the returned value instead (design §3.3, §4.1)"
+                  "Use an assignment ($name = ...) to vouch for the returned value instead."
             )
          }
    }

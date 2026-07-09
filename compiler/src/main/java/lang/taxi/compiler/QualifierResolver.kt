@@ -14,25 +14,31 @@ import lang.taxi.types.effectiveQualifiers
 import lang.taxi.types.resolvedQualifiers
 
 /**
- * The qualifier resolution pass (design-notes/taxi-qualified-values.md §3).
+ * Works out where each qualifier of each qualified value in a model gets its
+ * value from. A model describes stored data, so every qualifier must resolve to
+ * something when the model compiles; if one cannot, that is a compile error.
  *
- * For each qualifier of each qualified leaf in a model body, resolution
- * proceeds through ordered tiers, and exactly one binding must result:
+ * For each qualifier, resolution tries these sources in order:
  *
- *  1. An explicit assignment on the field: ProductName(Language = 'en')
- *  2. Exactly one in-scope sibling provider: a field in the same body whose
- *     type is (or inherits from) the qualifier type
- *  3. A matching 'qualified by' on the enclosing model - the obligation is
- *     re-raised to the model's usage sites
- *  4. Nothing resolvable - compile error
+ *  1. An explicit assignment on the field:  name : ProductName(Language = 'en')
+ *  2. Exactly one sibling field of the qualifier's type:
+ *        model LocalisedName {
+ *           language : Language      // supplies Language
+ *           name : ProductName
+ *        }
+ *  3. The model's own 'qualified by' clause, which passes the requirement on to
+ *     wherever the model is used.
+ *  4. Nothing supplies it - compile error.
  *
- * Ambiguity is an error: two candidate siblings, or a model-level qualifier
- * shadowed by an in-scope provider, both demand an explicit assignment.
- * Re-assigning an already-resolved qualifier is likewise an error -
- * relabeling tagged data is a source-schema fix, not a query-time patch.
+ * Two things are errors even when a value could be found:
+ *  - Ambiguity: two sibling fields of the qualifier's type, or a sibling that
+ *    shadows a model-level qualifier. Add an explicit assignment to say which.
+ *  - Re-assigning a qualifier that already resolves cleanly from a sibling or the
+ *    model clause. If the tag is wrong, fix it at the source, not here.
  *
- * Resolution is local or explicit (§3.1): a model body is one flat scope.
- * There is no outward walk through enclosing structures.
+ * A model body is one flat scope: resolution never walks outward into an
+ * enclosing model, and never inward across a nested model, map or service
+ * boundary.
  */
 class QualifierResolver(private val errors: MutableList<CompilationError>) {
 
@@ -53,8 +59,8 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
          if (bindings.isEmpty()) field else field.copy(qualifierBindings = bindings)
       }
 
-      // Declared-but-unused model qualifiers are a warning, not an error -
-      // this permits contract-first declaration (§2.2)
+      // A model may declare a qualifier before any field needs it (contract-first),
+      // so a declared-but-unused model qualifier is a warning, not an error.
       if (qualifiedByDeclaration != null) {
          modelQualifiers
             .filter { it.qualifiedName !in consumedModelQualifiers }
@@ -72,34 +78,46 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
    }
 
    /**
-    * Resolution for anonymous projection bodies (design §5), eg the `as { ... }`
-    * of a query. This differs from a model body: a projection resolves residual
-    * qualifiers via runtime discovery (qualifiers ride as facts on values - §5.4,
-    * §6), so tier-4 'nothing resolvable' is *not* an error here, and undischarged
-    * qualified leaves are legal. Two compile-time checks still apply:
+    * The projection equivalent of [resolveFieldBindings], for the `as { ... }`
+    * body of a query.
     *
-    *  - tier-1 legality: re-assigning a qualifier that cleanly resolves from a
-    *    sibling in the same projection body (same rule as models).
-    *  - §5.2 static multi-variant: a singular, unconstrained, assignment-free
-    *    qualified target whose (array-unwrapped) source statically holds ≥2 leaves
-    *    binding the same qualifier to distinct literal values.
+    * A model describes stored data, so every qualifier must be resolved when the
+    * model is compiled. A query projection is different: the data it reads arrives
+    * at runtime already carrying its qualifier values, and the query engine uses
+    * those values to pick the right variant. So a qualified field in a projection
+    * with no compile-time resolution is legal - it resolves at runtime.
     *
-    * Sibling *ambiguity* inside the projection body is deliberately left to
-    * runtime (the design accepts this - §5.2); we do not build machinery for it.
+    * Two things are still checked at compile time because they are provably wrong:
+    *
+    *  - Re-assigning a qualifier that already resolves from a single sibling field
+    *    in the projection (same rule as a model) - see
+    *    [errorWhenReassigningQualifierResolvedFromSibling].
+    *  - Asking for a single value when the source provably holds two or more
+    *    conflicting ones - see [errorWhenSourceHoldsConflictingVariants].
     */
    fun resolveProjectionFieldBindings(
       fields: List<Field>,
       sourceType: Type?
    ) {
       fields.forEach { field ->
-         checkProjectionReAssignment(field, fields)
+         errorWhenReassigningQualifierResolvedFromSibling(field, fields)
          if (sourceType != null) {
-            checkStaticMultiVariant(field, sourceType)
+            errorWhenSourceHoldsConflictingVariants(field, sourceType)
          }
       }
    }
 
-   private fun checkProjectionReAssignment(field: Field, allFields: List<Field>) {
+   /**
+    * Errors when a projection field assigns a qualifier that already resolves from
+    * exactly one sibling field. Example: the projection has `language : Language`
+    * and `name : ProductName(Language = 'en')` - `name` would take its Language from
+    * `language`, so assigning it as well is contradictory.
+    *
+    * Only a clean single-sibling resolution makes the assignment illegal. If two or
+    * more siblings could provide the value it is ambiguous, and an assignment is the
+    * prescribed way to disambiguate, so it stays legal.
+    */
+   private fun errorWhenReassigningQualifierResolvedFromSibling(field: Field, allFields: List<Field>) {
       val leafType = leafType(field.type) ?: return
       val requiredQualifiers = leafType.effectiveQualifiers
       if (requiredQualifiers.isEmpty()) return
@@ -108,14 +126,11 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
       requiredQualifiers.forEach { qualifier ->
          val assignment = assignments[qualifier.qualifiedName] ?: return@forEach
          val providers = allFields.filter { it.name != field.name && providesQualifier(it, qualifier) }
-         // Only a *clean* single-sibling resolution makes the assignment illegal.
-         // Ambiguity (2+ siblings) is left to runtime, and an assignment is the
-         // prescribed fix there, so it stays legal.
          if (providers.size == 1) {
             errors.add(
                CompilationError(
                   assignment,
-                  "Qualifier ${qualifier.toQualifiedName().typeName} on field '${field.name}' already resolves from sibling field '${providers.single().name}'. Re-assigning a resolved qualifier is not permitted - relabeling tagged data is a source-schema fix"
+                  "Qualifier ${qualifier.toQualifiedName().typeName} on field '${field.name}' already resolves from sibling field '${providers.single().name}'. Remove this assignment, or rename the sibling if it should not act as the qualifier."
                )
             )
          }
@@ -123,23 +138,27 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
    }
 
    /**
-    * §5.2 static multi-variant check (conservative, compile-time only). Fires only
-    * when we can *prove* the singular target is non-deterministic: the source tree
-    * statically shows ≥2 distinct literal bindings for the target's qualifier.
-    * Anything uncertain (sibling-discriminated variants, non-literal expressions)
-    * compiles - runtime handles it. Collection and constrained targets never fire.
+    * Catches projections that are provably ambiguous. Example: the source model has
+    * `nameEn : ProductName(Language = 'en')` and `nameFr : ProductName(Language = 'fr')`,
+    * and the projection asks for a single `name : ProductName` with no constraint -
+    * there is no way to know which one is wanted, so this is a compile error
+    * suggesting a constraint, a collection, or an expression.
+    *
+    * It only fires when the conflicting values are literals we can see at compile
+    * time; anything dynamic (a value provided by a sibling field, or computed by an
+    * expression) is left to the query engine.
     */
-   private fun checkStaticMultiVariant(field: Field, sourceType: Type) {
+   private fun errorWhenSourceHoldsConflictingVariants(field: Field, sourceType: Type) {
       if (field.type is ArrayType) return
       val leafType = field.type
       val requiredQualifiers = leafType.effectiveQualifiers
       if (requiredQualifiers.isEmpty()) return
-      // A constraint or assignment on the field disambiguates it.
+      // A constraint or assignment on the field already says which variant is wanted.
       if (field.constraints.isNotEmpty()) return
 
       val source = ArrayType.memberTypeIfArray(sourceType)
       requiredQualifiers.forEach { qualifier ->
-         val literals = collectStaticQualifierLiterals(source, leafType, qualifier, emptyMap(), mutableSetOf())
+         val literals = collectAssignedLiteralValues(source, leafType, qualifier, emptyMap(), mutableSetOf())
             .distinct()
          if (literals.size >= 2) {
             val targetName = leafType.toQualifiedName().typeName
@@ -147,8 +166,8 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
             errors.add(
                CompilationError(
                   field.compilationUnit,
-                  "Ambiguous projection: '${field.name}' targets a single $targetName, but the source statically holds ${literals.size} variants with distinct $qualifierName values (${literals.joinToString(", ")}). " +
-                     "Add a constraint ($targetName($qualifierName == ...)), use a collection target ($targetName[]), or an explicit expression (design §5.2)"
+                  "Ambiguous projection: '${field.name}' targets a single $targetName, but the source holds ${literals.size} values with different $qualifierName (${literals.joinToString(", ")}). " +
+                     "Add a constraint ($targetName($qualifierName == ...)), use a collection ($targetName[]), or assign the value with an expression."
                )
             )
          }
@@ -156,23 +175,29 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
    }
 
    /**
-    * Distinct static literal values bound to [qualifier] across every leaf in
-    * [sourceType] assignable to [targetType]. [qualifierValuesFromParent] carries the
-    * qualifier->literal bindings supplied by an enclosing field's model-level
-    * assignment (which discharges a nested model's re-raised obligation). Only
-    * statically-known literals are collected; sibling-provided or expression-bound
-    * qualifiers are omitted, so the caller only ever sees provable variants.
+    * The distinct literal values assigned to [qualifier] across every field of
+    * [sourceType] (and nested models) whose type matches [targetType].
+    *
+    * These are the constants written in assignments - the `'en'` in `Language = 'en'`.
+    * They can be strings, numbers or any other literal, so the values are typed as
+    * Any rather than String. Only statically-known literals are collected: a value
+    * supplied by a sibling field or computed by an expression is not knowable at
+    * compile time and is left out, so the caller only ever sees provable variants.
+    *
+    * [qualifierValuesFromParent] carries the literal values an enclosing field
+    * assigned at the model level (eg `details : Details(Language = 'en')`), which
+    * supply the value a nested model asked for.
     */
-   private fun collectStaticQualifierLiterals(
+   private fun collectAssignedLiteralValues(
       sourceType: Type,
       targetType: Type,
       qualifier: Type,
-      qualifierValuesFromParent: Map<String, Any?>,
+      qualifierValuesFromParent: Map<String, Any>,
       visited: MutableSet<String>
-   ): List<Any?> {
+   ): List<Any> {
       val objectType = sourceType as? ObjectType ?: return emptyList()
       if (!visited.add(objectType.qualifiedName)) return emptyList()
-      val results = mutableListOf<Any?>()
+      val results = mutableListOf<Any>()
       objectType.fields.forEach { field ->
          val fieldLeaf = ArrayType.memberTypeIfArray(field.type)
          when {
@@ -180,14 +205,14 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
                literalForQualifier(field, qualifier, qualifierValuesFromParent)?.let { results.add(it) }
 
             fieldLeaf is ObjectType -> {
-               // Recurse into a nested model. A field-level assignment on THIS
-               // field discharges the nested model's re-raised obligation, so its
-               // literals become the discharge context for the nested leaves.
+               // Recurse into a nested model. A model-level assignment on THIS field
+               // supplies the value the nested model asked for, so its literals become
+               // the parent values for the nested leaves.
                val nestedAssignments = field.qualifierBindings
                   .filterIsInstance<QualifierBinding.ExplicitAssignment>()
                   .mapNotNull { binding -> literalOf(binding.assignment)?.let { binding.qualifierType.qualifiedName to it } }
                   .toMap()
-               results.addAll(collectStaticQualifierLiterals(fieldLeaf, targetType, qualifier, nestedAssignments, visited))
+               results.addAll(collectAssignedLiteralValues(fieldLeaf, targetType, qualifier, nestedAssignments, visited))
             }
          }
       }
@@ -195,13 +220,16 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
       return results
    }
 
-   /** The static literal bound to [qualifier] on [field], or null if not statically known. */
-   private fun literalForQualifier(field: Field, qualifier: Type, qualifierValuesFromParent: Map<String, Any?>): Any? {
+   /**
+    * The literal value assigned to [qualifier] on [field], or null if it is not a
+    * compile-time constant (eg it comes from a sibling field or an expression).
+    */
+   private fun literalForQualifier(field: Field, qualifier: Type, qualifierValuesFromParent: Map<String, Any>): Any? {
       val binding = field.qualifierBindings.firstOrNull { it.qualifierType.qualifiedName == qualifier.qualifiedName }
       return when (binding) {
          is QualifierBinding.ExplicitAssignment -> literalOf(binding.assignment)
          is QualifierBinding.InheritedResolution -> literalOf(binding.assignment)
-         // A re-raised obligation is discharged by the enclosing field's assignment.
+         // The value the enclosing field assigned supplies this re-declared qualifier.
          is QualifierBinding.ModelObligation -> qualifierValuesFromParent[qualifier.qualifiedName]
          // SiblingProvider (data-driven) or no binding -> not a static literal.
          else -> null
@@ -222,16 +250,16 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
       modelQualifiers: List<Type>,
       consumedModelQualifiers: MutableSet<String>
    ): List<QualifierBinding> {
-      // Map-typed fields discharge their value's qualifiers via the key binder
-      // machinery (§3.2), not sibling/model scoping - a map entry is not an
-      // implicit scope. Resolve them from the map's compiled value constraints.
+      // A map field resolves its value's qualifiers from the map's key name and
+      // value constraints, not from sibling or model scoping - a map entry is not a
+      // scope. Resolve them separately.
       mapTypeOf(field.type)?.let { mapType ->
          return resolveMapBindings(field, mapType)
       }
       val leafType = leafType(field.type) ?: return emptyList()
       val requiredQualifiers = leafType.effectiveQualifiers
-      // Deduplicate discharges by qualifier type - diamond inheritance can
-      // surface the same discharge through more than one path.
+      // Deduplicate by qualifier type - diamond inheritance can surface the same
+      // resolved qualifier through more than one path.
       val inheritedResolutions = leafType.resolvedQualifiers.distinctBy { it.qualifierType.qualifiedName }
       if (requiredQualifiers.isEmpty() && inheritedResolutions.isEmpty()) {
          return emptyList()
@@ -242,8 +270,8 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
 
       val bindings = mutableListOf<QualifierBinding>()
 
-      // Qualifiers already discharged in the type hierarchy carry their
-      // binding with them - materialize it so downstream consumers see the fact.
+      // Qualifiers already resolved to a fixed value in the type hierarchy carry
+      // that value with them - materialize it so downstream consumers see the fact.
       inheritedResolutions.forEach { assignment ->
          bindings.add(QualifierBinding.InheritedResolution(assignment))
       }
@@ -257,14 +285,14 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
          val modelDeclaresQualifier = modelQualifiers.any { it.qualifiedName == qualifier.qualifiedName }
 
          // A model-level qualifier is 'used' the moment some field requires that
-         // qualifier type - whether it ultimately binds via the obligation, is
-         // shadowed, or is explicitly re-bound. Mark it consumed here so those
+         // qualifier type - whether it ultimately binds via the model clause, is
+         // shadowed, or is explicitly re-assigned. Mark it consumed here so those
          // conflict states don't also trip a spurious 'declared but unused' warning.
          if (modelDeclaresQualifier) {
             consumedModelQualifiers.add(qualifier.qualifiedName)
          }
 
-         // 'Cleanly resolvable' without an assignment: exactly one tier binds.
+         // 'Resolves cleanly' without an assignment: exactly one source binds.
          // (Ambiguity and shadowing are conflict states - an assignment is the
          // prescribed fix there, so it stays legal.)
          val resolvesFromSibling = providers.size == 1 && !modelDeclaresQualifier
@@ -273,17 +301,12 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
          when {
             assignment != null -> {
                if (resolvesFromSibling || resolvesFromModel) {
-                  val source = if (resolvesFromSibling) {
-                     "sibling field '${providers.single().name}'"
+                  val message = if (resolvesFromSibling) {
+                     "Qualifier $qualifierName on field '${field.name}' already resolves from sibling field '${providers.single().name}'. Remove this assignment, or rename the sibling if it should not act as the qualifier."
                   } else {
-                     "the model's 'qualified by $qualifierName' clause"
+                     "Qualifier $qualifierName on field '${field.name}' already resolves from the model's 'qualified by $qualifierName' clause. Remove this assignment."
                   }
-                  errors.add(
-                     CompilationError(
-                        assignment,
-                        "Qualifier $qualifierName on field '${field.name}' already resolves from $source. Re-assigning a resolved qualifier is not permitted - relabeling tagged data is a source-schema fix"
-                     )
-                  )
+                  errors.add(CompilationError(assignment, message))
                } else {
                   bindings.add(QualifierBinding.ExplicitAssignment(assignment))
                }
@@ -301,7 +324,7 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
                errors.add(
                   CompilationError(
                      field.compilationUnit,
-                     "Ambiguous providers for qualifier $qualifierName on field '${field.name}': fields ${providers.joinToString(", ") { "'${it.name}'" }} all provide $qualifierName. Add an explicit assignment (eg: ${leafType.toQualifiedName().typeName}($qualifierName = ...)) to disambiguate"
+                     "Qualifier $qualifierName on field '${field.name}' is ambiguous: fields ${providers.joinToString(", ") { "'${it.name}'" }} all provide $qualifierName. Add an explicit assignment (eg: ${leafType.toQualifiedName().typeName}($qualifierName = ...)) to say which one to use."
                   )
                )
             }
@@ -310,7 +333,7 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
                errors.add(
                   CompilationError(
                      field.compilationUnit,
-                     "Qualifier $qualifierName on field '${field.name}' is declared on $typeName ('qualified by $qualifierName') but is shadowed by sibling field '${providers.single().name}'. Silent shadowing of an external parameter is not permitted - add an explicit assignment"
+                     "Qualifier $qualifierName on field '${field.name}' is declared on $typeName ('qualified by $qualifierName'), but sibling field '${providers.single().name}' also provides it. Add an explicit assignment to say which one to use."
                   )
                )
             }
@@ -319,7 +342,7 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
                errors.add(
                   CompilationError(
                      field.compilationUnit,
-                     "No resolvable qualifier $qualifierName for field '${field.name}'. Declare 'qualified by $qualifierName' on $typeName, or add an explicit assignment (eg: ${leafType.toQualifiedName().typeName}($qualifierName = ...))"
+                     "Field '${field.name}' needs a value for qualifier $qualifierName, but nothing provides one. Declare 'qualified by $qualifierName' on $typeName, or add an explicit assignment (eg: ${leafType.toQualifiedName().typeName}($qualifierName = ...))."
                   )
                )
             }
@@ -329,10 +352,10 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
    }
 
    /**
-    * The type whose qualifiers this field must discharge. Constraint blocks on
-    * collections apply to members. Map-typed fields are routed to
-    * [resolveMapBindings] before this is called - a map entry is not an implicit
-    * scope (§3.2), so its value's qualifiers bind only via the key binder.
+    * The type whose qualifiers this field must resolve. Constraint blocks on
+    * collections apply to the members. Map fields are handled separately by
+    * [resolveMapBindings] - a map entry is not a scope, so its value's qualifiers
+    * come only from the key name and value constraints.
     */
    private fun leafType(type: Type): Type? {
       return when (type) {
@@ -355,12 +378,11 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
    }
 
    /**
-    * Binds the qualifiers of a map's value type from the map's compiled value
-    * constraints (§3.2). Unlike model-body leaves, there is no sibling or
-    * model-obligation tier through the map boundary: each value qualifier must be
-    * discharged by an explicit assignment in the value constraint block, or it is
-    * an error. Recurses through nested maps (`Map<K, Map<K2, V>>`) and map values
-    * wrapped in arrays.
+    * Resolves the qualifiers of a map's value type from the map's value
+    * constraints. Unlike a model body, there is no sibling or model-clause fallback
+    * across the map boundary: each value qualifier must be assigned in the value
+    * constraint block, or it is an error. Recurses through nested maps
+    * (`Map<K, Map<K2, V>>`) and array-wrapped values.
     */
    private fun resolveMapBindings(field: Field, mapType: MapType): List<QualifierBinding> {
       val bindings = mutableListOf<QualifierBinding>()
@@ -369,7 +391,7 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
    }
 
    private fun collectMapBindings(field: Field, mapType: MapType, bindings: MutableList<QualifierBinding>) {
-      // Nested map: the obligation lives on the innermost value.
+      // Nested map: the value to resolve lives on the innermost value.
       mapTypeOf(mapType.valueType)?.let { nestedMap ->
          collectMapBindings(field, nestedMap, bindings)
          return
@@ -394,10 +416,12 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
          if (assignment != null) {
             bindings.add(QualifierBinding.ExplicitAssignment(assignment))
          } else {
+            val valueName = valueLeaf.toQualifiedName().typeName
+            val keyName = mapType.keyType.toQualifiedName().typeName
             errors.add(
                CompilationError(
                   field.compilationUnit,
-                  "No resolvable qualifier $qualifierName for the value of map field '${field.name}'. A map entry is not an implicit scope - bind it via the key binder (eg: ${valueLeaf.toQualifiedName().typeName}($qualifierName = key))"
+                  "The map's value type $valueName needs a value for qualifier $qualifierName. Give the map's key a name and assign it (eg: Map<lang: $keyName, $valueName($qualifierName = lang)>), or assign a fixed value."
                )
             )
          }

@@ -82,7 +82,6 @@ typeDeclaration
 // accompanying fact (a qualifier), eg:
 //    type ProductName inherits String qualified by Language
 // Qualifiers are typed, not named - the semantic type is the name.
-// See design-notes/taxi-qualified-values.md
 qualifiedByDeclaration: K_Qualified 'by' typeReference (',' typeReference)*;
 
 partialModelDeclaration: typeDoc? annotation* K_Partial typeModifier* K_Model identifier 'from' typeReference;
@@ -91,8 +90,8 @@ listOfInheritedTypes
     : inheritedTypeReference (',' inheritedTypeReference)*
     ;
 
-// A supertype reference may carry a constraint block, which is used to
-// discharge a qualifier obligation, eg:
+// A supertype reference may carry a constraint block, which resolves a qualifier
+// to a fixed value, eg:
 //    type EnglishProductName inherits ProductName(Language = 'en')
 inheritedTypeReference
     : typeReference parameterConstraint?
@@ -379,13 +378,13 @@ jsonPathAccessorDeclaration : 'jsonPath' '(' StringLiteral ')';
 
 typeArguments: '<' typeArgument (',' typeArgument)* '>';
 
-// A type argument may declare a named binder, and/or carry a constraint block, eg:
+// A type argument may give the key a name, and/or carry a constraint block, eg:
 //    Map<lang: Language, ProductName(Language = lang)>
-// The binder ("lang") exposes the key's value to expressions in sibling
-// argument positions. When no binder is named and the value type carries an
-// undischarged qualifier, the implicit binder "key" is declared (provided
-// "key" is not already in scope). See design-notes/taxi-qualified-values.md §3.2
-// Binders and constraints are only meaningful in certain positions (eg Map
+// The key name ("lang") exposes the key's value to expressions in sibling
+// argument positions. When no name is given and the value type has an unresolved
+// qualifier, the key is available under the name "key" automatically (provided
+// "key" is not already in scope).
+// Key names and constraints are only meaningful in certain positions (eg Map
 // arguments) - validated in the compiler, not the grammar.
 typeArgument: (identifier ':')? typeReference parameterConstraint?;
 
@@ -1003,7 +1002,7 @@ SingleQuoteStringCharacter
     |   EscapeSequence
     ;
 
-// §3.10.6 Escape Sequences for Character and String Literals
+// Escape Sequences for Character and String Literals
 
 fragment
 EscapeSequence

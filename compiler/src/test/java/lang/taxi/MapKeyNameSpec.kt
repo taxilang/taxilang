@@ -14,14 +14,13 @@ import lang.taxi.types.MapType
 import lang.taxi.types.QualifierBinding
 
 /**
- * Map key binders for qualified values (design-notes/taxi-qualified-values.md §3.2),
- * implemented under the sanctioned D1 simplification (no generated `key0` names -
- * see taxi-qualified-values-implementation-plan.md).
+ * Map key names for qualified values.
  *
- * When a map's value type is a qualified value, the key is exposed to the value's
- * constraint block as a binder - explicitly named, or the implicit `key` (only on
- * the outermost, un-nested map, and only when `key` is free in scope). Binding is
- * ordinary tier-1 assignment; there is no implicit map-entry scope.
+ * When a map's value type is a qualified value, the value can refer to the key by
+ * name to get its qualifier's value. The name is either explicit
+ * (`Map<lang: Language, ...>`) or the automatic `key` (only on the outermost,
+ * un-nested map, and only when nothing else in scope is called `key`). Resolution
+ * is an ordinary assignment; there is no implicit map-entry scope.
  */
 class MapKeyNameSpec : DescribeSpec({
 
@@ -47,7 +46,7 @@ class MapKeyNameSpec : DescribeSpec({
 
    fun lang.taxi.types.Field.mapType() = this.type as MapType
 
-   describe("worked example B (implicit key binder)") {
+   describe("worked example B (implicit key name)") {
       it("binds two maps keyed by language via the implicit `key`") {
          val product = """
             $taxonomy
@@ -58,7 +57,7 @@ class MapKeyNameSpec : DescribeSpec({
             }
          """.compiled().objectType("CompanyBProduct")
 
-         // The implicit binder is declared
+         // The implicit key name is declared
          product.field("name").mapType().keyName.shouldBe("key")
          product.field("description").mapType().keyName.shouldBe("key")
 
@@ -77,8 +76,8 @@ class MapKeyNameSpec : DescribeSpec({
       }
    }
 
-   describe("explicit binders") {
-      it("binds against an explicitly named binder") {
+   describe("explicit key names") {
+      it("binds against an explicitly named key name") {
          val field = """
             $taxonomy
             model Product {
@@ -91,7 +90,7 @@ class MapKeyNameSpec : DescribeSpec({
             .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
       }
 
-      it("binds against an expression over the binder") {
+      it("binds against an expression over the key name") {
          val field = """
             $taxonomy
             declare function lowerCase(String):String
@@ -107,7 +106,7 @@ class MapKeyNameSpec : DescribeSpec({
    }
 
    describe("nested maps") {
-      it("an inner value block references an outer binder") {
+      it("an inner value block references an outer key name") {
          val field = """
             $taxonomy
             model Product {
@@ -126,7 +125,7 @@ class MapKeyNameSpec : DescribeSpec({
             .shouldHaveSize(2)
       }
 
-      it("requires an explicit binder on a nested map - `key` is unavailable") {
+      it("requires an explicit key name on a nested map - `key` is unavailable") {
          val messages = """
             $taxonomy
             model Product {
@@ -139,7 +138,7 @@ class MapKeyNameSpec : DescribeSpec({
 
    describe("explicit-generic array form Array<Map<...>>") {
       // `Array<Map<..>>` and `Map<..>[]` describe the same type (an array of maps)
-      // via different syntax. The key binder must be declared and the value
+      // via different syntax. The key name must be declared and the value
       // constraints compiled identically for both.
       it("binds the key name and value constraints exactly like Map<...>[]") {
          val field = """
@@ -181,7 +180,7 @@ class MapKeyNameSpec : DescribeSpec({
    }
 
    describe("retrofit safety") {
-      it("leaves an unqualified map untouched - no binder, no bindings, no errors") {
+      it("leaves an unqualified map untouched - no key name, no bindings, no errors") {
          val doc = """
             $taxonomy
             model Product {
@@ -208,12 +207,12 @@ class MapKeyNameSpec : DescribeSpec({
                name : Map<Language, ProductName>
             }
          """.validated()
-         messages.shouldContainErrorContaining("No resolvable qualifier Language")
+         messages.shouldContainErrorContaining("needs a value for qualifier Language")
       }
    }
 
    describe("`key` availability (D1)") {
-      it("is unavailable when a sibling is named `key`, requiring a named binder") {
+      it("is unavailable when a sibling is named `key`, requiring a named key name") {
          val messages = """
             $taxonomy
             model Product {
@@ -224,7 +223,7 @@ class MapKeyNameSpec : DescribeSpec({
          messages.shouldContainErrorContaining("`key` is unavailable here")
       }
 
-      it("an explicit binder coexists with a sibling named `key`") {
+      it("an explicit key name coexists with a sibling named `key`") {
          val doc = """
             $taxonomy
             type TenantKey inherits String
@@ -249,8 +248,8 @@ class MapKeyNameSpec : DescribeSpec({
       }
    }
 
-   describe("binder / position errors") {
-      it("rejects a binder that clashes with a sibling field name") {
+   describe("key name / position errors") {
+      it("rejects a key name that clashes with a sibling field name") {
          val messages = """
             $taxonomy
             model Product {
@@ -258,20 +257,20 @@ class MapKeyNameSpec : DescribeSpec({
                name : Map<lang: Language, ProductName(Language = lang)>
             }
          """.validated()
-         messages.shouldContainErrorContaining("clashes with sibling field")
+         messages.shouldContainErrorContaining("clashes with a field of the same name")
       }
 
-      it("rejects a binder on the value position") {
+      it("rejects a key name on the value position") {
          val messages = """
             $taxonomy
             model Product {
                name : Map<Language, pname: ProductName>
             }
          """.validated()
-         messages.shouldContainErrorContaining("binder names a map's key, not its value")
+         messages.shouldContainErrorContaining("key name goes on a map's key, not its value")
       }
 
-      it("rejects a binder on a non-map type argument") {
+      it("rejects a key name on a non-map type argument") {
          val messages = """
             $taxonomy
             model Product {
@@ -315,7 +314,7 @@ class MapKeyNameSpec : DescribeSpec({
    }
 
    describe("warnings") {
-      it("warns on a declared-but-unused explicit binder") {
+      it("warns on a declared-but-unused explicit key name") {
          val messages = """
             $taxonomy
             model Product {
@@ -343,7 +342,7 @@ class MapKeyNameSpec : DescribeSpec({
          model.field("name").qualifierBindings.single()
             .shouldBeInstanceOf<QualifierBinding.ModelObligation>()
 
-         // The map value binds via the key binder
+         // The map value binds via the key name
          model.field("labels").mapType().keyName.shouldBe("key")
          model.field("labels").qualifierBindings.single()
             .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()

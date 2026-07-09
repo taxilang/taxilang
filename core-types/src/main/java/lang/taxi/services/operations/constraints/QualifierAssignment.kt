@@ -15,10 +15,10 @@ import lang.taxi.types.Type
  * }
  * ```
  *
- * This is an assignment (binding a fact), not a constraint (testing one) -
- * see design-notes/taxi-qualified-values.md §4.1. It rides the Constraint
- * plumbing so it can appear anywhere a constraint block does: fields,
- * inheritance clauses, operation contracts and query projections.
+ * This is an assignment - it *binds* a fact (`=`), rather than a constraint that
+ * *tests* one (`==`). It rides the Constraint plumbing so it can appear anywhere a
+ * constraint block does: fields, inheritance clauses, operation contracts and
+ * query projections.
  *
  * The RHS is a full expression of the qualifier's type, evaluated
  * forward-only, per instance: ProductName(Language = lowerCase(langCode))

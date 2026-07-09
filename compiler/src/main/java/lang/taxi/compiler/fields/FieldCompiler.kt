@@ -542,12 +542,12 @@ class FieldCompiler(
 
    /**
     * If this field declares a Map (optionally array-wrapped) whose value type is
-    * a qualified value, attaches the key binder and compiled value constraints to
-    * the [MapType] (design §3.2). A no-op for non-map fields.
+    * a qualified value, attaches the key name and compiled value constraints to
+    * the [MapType]. A no-op for non-map fields.
     *
-    * The binder machinery needs the sibling field names (for clash / implicit-key
-    * checks) and the field's expression-compilation scope, which live here on the
-    * FieldCompiler - so binding is done here rather than deep in type resolution.
+    * Working out the key name needs the sibling field names (for clash / automatic
+    * `key` checks) and the field's expression-compilation scope, which live here on
+    * the FieldCompiler - so it is done here rather than deep in type resolution.
     */
    private fun compileKeyNames(
       member: TaxiParser.TypeMemberDeclarationContext,
