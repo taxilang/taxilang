@@ -1,11 +1,5 @@
 package lang.taxi.expressions
 
-import lang.taxi.accessors.CollectionProjectionExpressionAccessor
-import lang.taxi.types.ArgumentSelector
-import lang.taxi.types.ElseMatchExpression
-import lang.taxi.types.MemberTypeReferenceExpression
-import lang.taxi.types.WhenExpression
-
 /**
  * Every expression in the tree rooted at this expression, including this
  * expression itself, in depth-first order.
@@ -16,6 +10,10 @@ import lang.taxi.types.WhenExpression
  * returns all of the OperatorExpression, the FunctionExpression, the
  * TypeExpression and the two LiteralExpressions, so a caller can find the
  * `Language` reference wherever it sits.
+ *
+ * The walk descends through each expression's [Expression.children]. A subtype
+ * that holds nested expressions but does not override `children()` is walked as
+ * a leaf, so its contents will be invisible here - see [Expression.children].
  */
 fun Expression.allExpressions(): List<Expression> {
    val collected = mutableListOf<Expression>()
@@ -25,41 +23,5 @@ fun Expression.allExpressions(): List<Expression> {
 
 private fun collectInto(expression: Expression, into: MutableList<Expression>) {
    into.add(expression)
-   childExpressionsOf(expression).forEach { collectInto(it, into) }
-}
-
-/**
- * The direct child expressions of [expression] - the ones nested one level
- * inside it. Every known Expression subtype is handled explicitly; leaves (a
- * literal, a bare type reference, etc.) have none. Accessor-typed children that
- * are not themselves expressions (eg field-reference selectors) are skipped.
- */
-private fun childExpressionsOf(expression: Expression): List<Expression> = when (expression) {
-   is OperatorExpression -> listOf(expression.lhs, expression.rhs)
-   is NegatedExpression -> listOf(expression.expression)
-   is CastExpression -> listOf(expression.expression)
-   is MemberAccessExpression -> listOf(expression.lhs)
-   is ExpressionGroup -> expression.expressions
-   is LambdaExpression -> listOf(expression.expression)
-   is FunctionExpression -> expression.inputs.filterIsInstance<Expression>()
-   is OperationInvocationExpression -> expression.inputs.filterIsInstance<Expression>()
-   is ExtensionFunctionExpression -> listOf(expression.receiverValue, expression.functionExpression)
-   is LiteralArray -> expression.members
-   is ObjectLiteralExpression -> expression.expressionMap.values.toList()
-   is ProjectingExpression -> listOf(expression.expression)
-   is MemberTypeReferenceExpression -> listOfNotNull(expression.sourceExpression)
-   is WhenExpression -> listOf(expression.selectorExpression) +
-      expression.cases.flatMap { case ->
-         listOf(case.matchExpression) + case.assignments.mapNotNull { it.assignment as? Expression }
-      }
-
-   // Leaves - no child expressions.
-   is LiteralExpression -> emptyList()
-   is TypeExpression -> emptyList()
-   is FieldReferenceExpression -> emptyList()
-   is ServiceExpression -> emptyList()
-   is ArgumentSelector -> emptyList()
-   is ElseMatchExpression -> emptyList()
-   is CollectionProjectionExpressionAccessor -> emptyList()
-   else -> emptyList()
+   expression.children().forEach { collectInto(it, into) }
 }

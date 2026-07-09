@@ -25,6 +25,19 @@ import kotlin.system.measureTimeMillis
 // The only reason we specify that Expression inherits Accessor is because
 // we want to specify that an Expression should declare a returnType
 abstract class Expression : Compiled, TaxiStatementGenerator, Accessor {
+   /**
+    * The expressions nested one level inside this one. Leaves (a literal, a bare
+    * type reference) have none. Subtypes that contain expressions must override
+    * this, or tree searches like [allExpressions] will not see inside them.
+    *
+    * For example, `left(Language, 2) == 'en'` is an OperatorExpression whose
+    * children are the FunctionExpression (`left(...)`) and a LiteralExpression
+    * (`'en'`); the FunctionExpression in turn returns the TypeExpression
+    * (`Language`) as one of its children. Returning them here is what lets
+    * [allExpressions] find the `Language` reference however deeply it is nested.
+    */
+   open fun children(): List<Expression> = emptyList()
+
    override fun asTaxi(): String {
       // sanitize, stripping namespace declarations
       val raw = this.compilationUnits.first().source.content
@@ -42,6 +55,8 @@ data class LambdaExpression(
    override val compilationUnits: List<CompilationUnit>
 ) : Expression() {
    override val returnType: Type = expression.returnType
+
+   override fun children(): List<Expression> = listOf(expression)
 
    // type Adults by (age:Age) -> (Person[](Age > age)) -> Person[].first()
    // This doesn't feel right - we shouldn't be collapsing inputs, we should be
@@ -61,6 +76,8 @@ data class ObjectLiteralExpression(
    val expressionMap: Map<String, Expression>,
    override val compilationUnits: List<CompilationUnit>
 ) : Literal, Expression() {
+   override fun children(): List<Expression> = expressionMap.values.toList()
+
    override fun asTypedValue(): TypedValue {
       val values = this.expressionMap.map {
          if (it.value !is Literal) {
@@ -82,6 +99,8 @@ data class LiteralArray(
    val members: List<Expression>,
    override val compilationUnits: List<CompilationUnit>
 ) : Literal, Expression() {
+   override fun children(): List<Expression> = members
+
    private val equality = ImmutableEquality(this, LiteralArray::returnType, LiteralArray::members)
    override fun hashCode(): Int = equality.hash()
    override fun asTypedValue(): TypedValue {
@@ -173,6 +192,8 @@ data class MemberAccessExpression(
    override val compilationUnits: List<CompilationUnit>
 ) : Expression() {
    override val returnType: Type = rhs.returnType
+
+   override fun children(): List<Expression> = listOf(lhs)
 }
 
 data class TypeExpression(
@@ -202,11 +223,15 @@ data class CastExpression(
    override val compilationUnits: List<CompilationUnit>
 ) : Expression() {
    override val returnType: Type = type
+
+   override fun children(): List<Expression> = listOf(expression)
 }
 
 data class NegatedExpression(val expression: Expression, override val compilationUnits: List<CompilationUnit>) :
    Expression() {
    override val returnType: Type = expression.returnType
+
+   override fun children(): List<Expression> = listOf(expression)
 }
 
 data class FunctionExpression(val function: FunctionAccessor, override val compilationUnits: List<CompilationUnit>) :
@@ -214,6 +239,8 @@ data class FunctionExpression(val function: FunctionAccessor, override val compi
    override val returnType: Type = function.returnType
 
    val inputs = function.inputs
+
+   override fun children(): List<Expression> = inputs.filterIsInstance<Expression>()
 }
 
 data class OperationInvocationExpression(
@@ -225,6 +252,8 @@ data class OperationInvocationExpression(
    Expression(), CallableInvocationExpression {
    override val returnType: Type = member.returnType
    override val callable: Callable = member
+
+   override fun children(): List<Expression> = inputs.filterIsInstance<Expression>()
 }
 
 data class ExtensionFunctionExpression(
@@ -234,6 +263,8 @@ data class ExtensionFunctionExpression(
 ) : Expression() {
    override val returnType: Type = functionExpression.returnType
    val inputs = functionExpression.inputs
+
+   override fun children(): List<Expression> = listOf(receiverValue, functionExpression)
 
    /**
     * Indicates if the receiver function is looking for Type<T>, rather than an instance of T
@@ -328,10 +359,13 @@ data class OperatorExpression(
 //      }
    override val returnType: Type = strictReturnType.getOrElse { PrimitiveType.ANY }
 
+   override fun children(): List<Expression> = listOf(lhs, rhs)
 }
 
 data class ExpressionGroup(val expressions: List<Expression>) : Expression() {
    override val compilationUnits: List<CompilationUnit> = expressions.flatMap { it.compilationUnits }
+
+   override fun children(): List<Expression> = expressions
 }
 
 /**
@@ -344,6 +378,8 @@ data class ProjectingExpression(val expression: Expression, val projection: Fiel
    override val compilationUnits: List<CompilationUnit> = expression.compilationUnits
 
    override val returnType: Type = projection.returnType
+
+   override fun children(): List<Expression> = listOf(expression)
 }
 
 fun List<Expression>.toExpressionGroup(): Expression {

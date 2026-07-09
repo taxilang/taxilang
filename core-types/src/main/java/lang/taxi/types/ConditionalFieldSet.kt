@@ -38,7 +38,16 @@ data class WhenExpression(
    val cases: List<WhenCaseBlock>,
    override val returnType: Type,
    override val compilationUnits: List<CompilationUnit>
-) : Expression()
+) : Expression() {
+   // The selector plus, from every case, the match expression and any assignment
+   // whose value is itself an expression (some assignments assign non-expression
+   // accessors, which are skipped here). A qualifier reference can be nested in
+   // any of these, so all of them must be reachable from a tree walk.
+   override fun children(): List<Expression> = listOf(selectorExpression) +
+      cases.flatMap { case ->
+         listOf(case.matchExpression) + case.assignments.mapNotNull { it.assignment as? Expression }
+      }
+}
 
 
 interface WhenSelectorExpression : TaxiStatementGenerator {
@@ -87,6 +96,8 @@ data class MemberTypeReferenceExpression(
       get() {
          return listOf(compilationUnit)
       }
+
+   override fun children(): List<Expression> = listOfNotNull(sourceExpression)
 }
 
 @Deprecated("replaced by TypeExpression")
