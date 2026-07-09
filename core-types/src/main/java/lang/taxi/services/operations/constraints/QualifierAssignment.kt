@@ -42,8 +42,11 @@ data class QualifierAssignment(
    override fun equals(other: Any?) = equality.isEqualTo(other)
    override fun hashCode(): Int = equality.hash()
 
-   override fun asTaxi(): String =
-      "${qualifierType.toQualifiedName().typeName} = ${expression.asTaxi()}"
+   // Emit the original source text (eg `Language = 'en'`), following the house
+   // pattern (see ExpressionConstraint). The compilation unit for an assignment
+   // captures exactly the `Qualifier = <expression>` fragment, so this
+   // round-trips faithfully without reconstructing it from parts.
+   override fun asTaxi(): String = compilationUnits.first().source.content
 
    override fun satisfiesRequestedConstraint(requested: Constraint): ConstraintComparison {
       // An assignment vouches for a fact. It satisfies a request for the same
