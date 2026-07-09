@@ -20,7 +20,7 @@ declare extension function <T> none(collection: T[], predicate: (T) -> Boolean):
 
 Returns `true` if none of the items in the collection satisfy the predicate.
 
-Returns `true` for an empty collection (vacuous truth).
+Returns `true` for an empty collection (there are no items that could fail the check).
 
 ```taxi
 // Check that no task is overdue

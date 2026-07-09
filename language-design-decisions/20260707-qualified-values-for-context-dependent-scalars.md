@@ -29,7 +29,7 @@ Crucially, a value's requirements should be part of the taxonomy (shared, semant
 
 ## Considered Options
 
-The core question — *how do you attach "needs a language" to a type, and discharge it per producer?* — admits several designs. Each was considered and rejected in favour of **typed qualifiers with local-or-explicit scoping** (design §9):
+The core question — *how do you attach "needs a language" to a type, and resolve it per producer?* — admits several designs. Each was considered and rejected in favour of **typed qualifiers with local-or-explicit scoping** (design §9):
 
 - **Generics with literal/enum arguments** — `ProductName<Language.EN>`.
 - **Subtype-per-value explosion** — `EnglishProductName`, `GermanProductName`, … as the primary mechanism.
@@ -37,19 +37,19 @@ The core question — *how do you attach "needs a language" to a type, and disch
 - **Defaults on type declarations** — `qualified by Language = 'en'`.
 - **Named qualifier slots** — `qualified by lang: Language`.
 - **A `given (...)` provider construct** on models.
-- **Map-entry-as-implicit-scope** — a map key silently discharging its value's qualifier.
+- **Map-entry-as-implicit-scope** — a map key silently resolving its value's qualifier.
 - **`key` as a reserved magic identifier** — non-renameable.
 
 ## Decision Outcome
 
-Chosen design: **typed (not named) qualifiers, declared on types with `qualified by`, discharged by local-or-explicit resolution, using `=` for assignment against the existing `==` constraint syntax, with map keys exposed as renameable binders.**
+Chosen design: **typed (not named) qualifiers, declared on types with `qualified by`, resolved locally or by explicit assignment, using `=` for assignment against the existing `==` constraint syntax, with map keys exposed as nameable keys.**
 
 ### The requirement
 
 ```taxi
 type ProductName inherits String qualified by Language     // scalar requirement
 model Details qualified by Language { ... }                 // re-raised model requirement
-type EnglishProductName inherits ProductName(Language = 'en')  // discharged in a subtype
+type EnglishProductName inherits ProductName(Language = 'en')  // resolved in a subtype
 ```
 
 Qualifiers are identified by their semantic **type**, not a slot name — the type is the name. Same-type-twice (`qualified by Currency, Currency`) is an error; use semantic subtypes (`BaseCurrency`, `QuoteCurrency`). Model requirements are declared, never inferred. A declared-but-unused requirement is a warning (contract-first is allowed).
@@ -69,9 +69,9 @@ Per qualifier per qualified leaf in a model body, resolution runs ordered tiers,
 
 Ambiguity is an error. A model-level requirement shadowed by an in-scope provider is an error unless every affected leaf is explicitly bound. Anything crossing a structural boundary — model nesting, map entries, service contracts — must be explicit; there is no outward walk. The obligation terminates at a usage site, an operation contract, or query scope.
 
-### Map keys as binders
+### Map keys as key names
 
-A map entry is **not** an implicit scope. The key is exposed as a named binder and bound with ordinary tier-1 assignment: `Map<Language, ProductName(Language = key)>`. `key` is implicitly declared only in the simple, unambiguous case; it is explicitly renameable (`Map<lang: Language, ...>`), following Kotlin's `it` model.
+A map entry is **not** an implicit scope. The key is exposed as a named key name and bound with ordinary tier-1 assignment: `Map<Language, ProductName(Language = key)>`. `key` is implicitly declared only in the simple, unambiguous case; it is explicitly renameable (`Map<lang: Language, ...>`), following Kotlin's `it` model.
 
 ### Positive Consequences
 
@@ -98,7 +98,7 @@ A map entry is **not** an implicit scope. The key is exposed as a named binder a
 ### Subtype-per-value explosion (`EnglishProductName`, …)
 
 - Bad, because it's O(types × values) and the value↔type relationship is encoded only in a naming convention, not machine-readable.
-- Note: subtype discharge is *retained* as a targeted tool (§2.3) — `type EnglishProductName inherits ProductName(Language = 'en')` — just not as the primary mechanism.
+- Note: subtype resolution is *retained* as a targeted tool (§2.3) — `type EnglishProductName inherits ProductName(Language = 'en')` — just not as the primary mechanism.
 
 ### Qualifier inference on models
 
@@ -120,22 +120,22 @@ A map entry is **not** an implicit scope. The key is exposed as a named binder a
 
 - Bad, because it assumes the key semantically *is* the value's qualifier, which the type signature cannot guarantee (e.g. audience-language keys over fixed-language content).
 - Bad, because it silently starts binding the moment a qualifier is retrofitted onto an existing value type.
-- Bad, because it crosses a structural boundary implicitly, violating local-or-explicit scoping. Replaced by explicit key binders.
+- Bad, because it crosses a structural boundary implicitly, violating local-or-explicit scoping. Replaced by explicit key key names.
 
 ### `key` as a reserved magic identifier (non-renameable)
 
 - Bad, because it clashes with `key` as a common field name, forcing precedence rules and escape hatches.
-- Bad, because it can't address outer keys in nested maps, and invites more reserved identifiers. Replaced by the implicitly-declared, explicitly-renameable binder.
+- Bad, because it can't address outer keys in nested maps, and invites more reserved identifiers. Replaced by the implicitly-declared, explicitly-renameable key name.
 
 ## Implementation decisions that refined the design
 
 The implementation (branch `qualified-values`, phases 1–6) made several concrete choices where the design delegated, or where it proved simpler to draw the line differently:
 
-- **D1 — No generated binder names (sanctioned simplification).** The design floated deterministic generated names (`key0`, `key1`, …) on clash/nesting. The implementation takes the design's own sanctioned simplification: the implicit `key` binder exists **only** in the simple case (value type has an undischarged qualifier, `key` is free, map is outermost); on any clash or nesting there is **no** implicit binder and no generated names — the compiler requires an explicit named binder. This preserves every guarantee (no shadowing, no silent capture) with far less compiler machinery.
+- **D1 — No generated key names (sanctioned simplification).** The design floated deterministic generated names (`key0`, `key1`, …) on clash/nesting. The implementation takes the design's own sanctioned simplification: the automatic `key` name exists **only** in the simple case (value type has an unresolved qualifier, `key` is free, map is outermost); on any clash or nesting there is **no** automatic name and no generated names — the compiler requires an explicit key name. This preserves every guarantee (no shadowing, no silent capture) with far less compiler machinery.
 - **`==`-legality is scoped to where it matters.** The "`==` on a never-resolvable qualifier is an error" check lives at operation return contracts (where assertion via `=` is the intended tool, and the diagnostic suggests it); it is not a blanket ban that would trip resolvable cases.
 - **Projections resolve residual qualifiers at runtime, not via a fourth tier.** Rather than inventing a tier-4 for query scope, projections attach qualifier facts as records are discovered and let downstream expressions/constraints read them. The compiler keeps only a conservative static guard: a singular unconstrained qualified target against a statically multi-variant source is an error.
-- **Explicit-binder normalisation on write.** `SchemaWriter` round-trips everything; an implicit `key` is re-emitted explicitly (`Map<key: Language, ...>`). The regenerated form is fully explicit and recompiles to identical bindings.
-- **`this` semantics unchanged (D4);** `qualified` is a soft keyword (D6); `qualified by` is admitted only on `type`/`model` declarations (D7). Qualifier assignments are modelled as a new `Constraint` subtype riding existing plumbing (D2), with resolved bindings materialised on `Field` (D3) and map binders stored on `MapType` (D5).
+- **Explicit-key name normalisation on write.** `SchemaWriter` round-trips everything; an implicit `key` is re-emitted explicitly (`Map<key: Language, ...>`). The regenerated form is fully explicit and recompiles to identical bindings.
+- **`this` semantics unchanged (D4);** `qualified` is a soft keyword (D6); `qualified by` is admitted only on `type`/`model` declarations (D7). Qualifier assignments are modelled as a new `Constraint` subtype riding existing plumbing (D2), with resolved bindings materialised on `Field` (D3) and map key names stored on `MapType` (D5).
 
 ## Limitations
 

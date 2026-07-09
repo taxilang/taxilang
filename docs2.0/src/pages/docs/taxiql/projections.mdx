@@ -374,7 +374,7 @@ find { CompanyAProduct[] } as {
 }[]
 ```
 
-Projections don't require qualifiers to be discharged statically — as records are discovered, their qualifier facts are attached and become available downstream.
+Projections don't require qualifiers to be resolved at compile time — as records are discovered, their qualifier facts are attached and become available downstream.
 One conservative guard applies: an unconstrained *singular* qualified target drawn from a source that statically holds multiple distinct variants is rejected, because picking one would be non-deterministic.
 Ask for a specific variant with a constraint, collect them all with `ProductName[]`, or build a keyed shape explicitly.
 See [Qualified values](/docs/language/qualified-values#in-queries) for the full rules.

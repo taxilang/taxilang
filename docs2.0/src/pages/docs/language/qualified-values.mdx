@@ -61,7 +61,7 @@ type FxRate inherits Decimal qualified by BaseCurrency, QuoteCurrency
 
 ### On models
 
-If a model contains qualified fields whose qualifiers aren't discharged inside the model, the model **must** re-declare them:
+If a model contains qualified fields whose qualifiers aren't resolved inside the model, the model **must** re-declare them:
 
 ```taxi
 model Details qualified by Language {
@@ -70,7 +70,7 @@ model Details qualified by Language {
 }
 ```
 
-This re-raises the obligation: every usage site of `Details` must now discharge `Language`.
+This re-raises the obligation: every usage site of `Details` must now resolve `Language`.
 
 <Callout type="note" title="Requirements are declared, never inferred">
   A model's qualifier set is part of its public contract, so it's always written explicitly. If Taxi inferred it, adding a field could silently change the contract and surface errors at distant, unrelated usage sites.
@@ -80,7 +80,7 @@ A declared-but-unused model qualifier is a **warning**, not an error — this le
 
 ### On subtypes
 
-A qualifier can be permanently discharged in an `inherits` clause:
+A qualifier can be permanently resolved in an `inherits` clause:
 
 ```taxi
 type EnglishProductName inherits ProductName(Language = 'en')
@@ -117,7 +117,7 @@ A qualifier expression that evaluates to `null` or throws fails the *record* (st
 A nullable-typed expression in qualifier position is a warning, asking you to supply a default (`?:`) or acknowledge it.
 
 Within one block, assignments form an unordered set — at most one per qualifier type, and an assignment may not reference another qualifier bound in the same block.
-A constraint (`==`) in the same block may reference `this`, sibling fields, and *already-resolved* qualifiers, but **not** a qualifier assigned in that same block (that would be vacuously true or contradictory).
+A constraint (`==`) in the same block may reference `this`, sibling fields, and *already-resolved* qualifiers, but **not** a qualifier assigned in that same block — testing a value you just assigned is always true or always false, so it has no effect.
 
 ## Resolving qualifiers
 
@@ -132,12 +132,12 @@ For each qualifier of each qualified field in a model body, Taxi resolves a bind
 
 A few rules sharpen this:
 
-- **Ambiguity is an error.** Two same-typed sibling providers, or two candidates in the same tier, is a compile error — fix it with an explicit assignment. Collections are never providers (an array of `Language` can't discharge a singular qualifier).
+- **Ambiguity is an error.** Two same-typed sibling providers, or two candidates in the same tier, is a compile error — fix it with an explicit assignment. Collections are never providers (an array of `Language` can't resolve a singular qualifier).
 - **No silent shadowing.** A model-level `qualified by` coexisting with an in-scope provider of the same type is an error *unless every affected field is explicitly bound* — an external parameter is never silently overridden by a local field.
-- **Nearest wins.** A model-level assignment at a usage site (`Details(Language = 'en')`) discharges *all* matching requirements in that model; a field-level assignment beats it.
+- **Nearest wins.** A model-level assignment at a usage site (`Details(Language = 'en')`) resolves *all* matching requirements in that model; a field-level assignment beats it.
 
 <Callout type="note" title="Resolution is local or explicit">
-  A model body is one flat scope in which a single named sibling can bind implicitly. Anything that crosses a structural boundary — a nested model, a map entry, a service contract — must be an explicit assignment. There's no outward walk: a nested model can't implicitly capture a qualifier from its surroundings, because it declares its own requirement (see [On models](#on-models)) and the enclosing site discharges it. Each array element is its own scope.
+  A model body is one flat scope in which a single named sibling can bind implicitly. Anything that crosses a structural boundary — a nested model, a map entry, a service contract — must be an explicit assignment. There's no outward walk: a nested model can't implicitly capture a qualifier from its surroundings, because it declares its own requirement (see [On models](#on-models)) and the enclosing site resolves it. Each array element is its own scope.
 </Callout>
 
 The sibling rule earns its implicitness because the provider is a named field the same author wrote in the same block — visible, anchored to a diagnostic location, and ambiguity-checked. Nothing else qualifies.
@@ -169,11 +169,11 @@ service CompanyA {
 }
 ```
 
-`CompanyAProduct` re-raises `Language` (tier 3); the [operation contract](#in-services) discharges it by assertion.
+`CompanyAProduct` re-raises `Language` (tier 3); the [operation contract](#in-services) resolves it by assertion.
 
 ### B — A map keyed by language
 
-The language is the map key. The key is exposed as a [binder](#map-keys-and-binders) and bound explicitly:
+The language is the map key. The key is exposed as a [key name](#map-keys-and-key-names) and bound explicitly:
 
 ```taxi
 model CompanyBProduct {
@@ -221,16 +221,16 @@ Each element of `details` is its own scope, so `name`'s `Language` binds to that
 
 ### E — Per-attribute localized arrays
 
-The design envisages a generic `LocalisedValue<T>` container here.
+This pattern would naturally use a generic `LocalisedValue<T>` container.
 
 <Callout type="warning" title="Generic models aren't supported yet">
   Taxi models don't support generic type parameters today (`model LocalisedValue<T> { value: T }` doesn't compile), so the generic form of this pattern isn't expressible. Use the **sibling-discriminator** pattern (case D) instead — a non-generic model with the discriminator alongside the value covers the same ground. If Taxi gains generic models, this pattern would resolve exactly like case D against the instantiated member type.
 </Callout>
 
-## Map keys and binders
+## Map keys and key names
 
 A map key often carries a qualifier's value — but a map entry is **not** an implicit scope, and a key never binds silently.
-Instead, the key is exposed as a named **binder**, and binding is ordinary tier-1 assignment:
+Instead, you give the key a **name**, and the value refers to it in an ordinary assignment:
 
 ```taxi
 model CompanyBProduct {
@@ -240,41 +240,41 @@ model CompanyBProduct {
 ```
 
 <Callout type="note" title="Why not bind the key automatically?">
-  A map key isn't guaranteed to *be* the value's qualifier — consider a map from audience-language to fixed-language content. Auto-binding would also mean retrofitting a qualifier onto an existing value type would silently start capturing keys. So the binding is always written explicitly; only the binder's *name* can be implicit.
+  A map key isn't guaranteed to *be* the value's qualifier — consider a map from audience-language to fixed-language content. Auto-binding would also mean retrofitting a qualifier onto an existing value type would silently start capturing keys. So the binding is always written explicitly; only the key's *name* can be implicit.
 </Callout>
 
-The binder rules:
+The key name rules:
 
-- **Implicit `key`.** `Map<Language, ProductName>` makes a binder named `key` available — *provided* the value type has an undischarged qualifier, `key` isn't already in scope, and the map isn't nested inside another map. You still write the binding (`Language = key`); only the *declaration* of `key` is implicit. A bare `Map<Language, ProductName>` with an undischarged qualifier is a compile error like any other unresolved qualifier.
+- **Automatic `key`.** `Map<Language, ProductName>` makes the key available under the name `key` — *provided* the value type has an unresolved qualifier, `key` isn't already in scope, and the map isn't nested inside another map. You still write the binding (`Language = key`); only the *name* `key` is supplied for you. A bare `Map<Language, ProductName>` with an unresolved qualifier is a compile error like any other unresolved qualifier.
 - **`Map<Language, Sku>` is untouched.** No qualified value means nothing to bind — retrofitting is safe, and existing maps don't change behaviour.
-- **Explicit renaming.** Name the binder yourself when you prefer, or when `key` is unavailable:
+- **Explicit naming.** Name the key yourself when you prefer, or when `key` is unavailable:
 
   ```taxi
   model Foo {
       key: TenantKey                                           // `key` is taken here
-      name: Map<lang: Language, ProductName(Language = lang)>  // explicit binder; sibling `key` untouched
+      name: Map<lang: Language, ProductName(Language = lang)>  // explicit key name; sibling `key` untouched
   }
   ```
 
-- **Nesting needs explicit binders.** Inner maps can't also claim `key`; give each level its own name. Inner blocks may reference outer binders, so multi-dimensional qualification is fully expressible:
+- **Nesting needs explicit key names.** Inner maps can't also claim `key`; give each level its own name. Inner blocks may reference outer key names, so multi-dimensional qualification is fully expressible:
 
   ```taxi
   name: Map<lang: Language, Map<region: Region, ProductName(Language = lang, Region = region)>>
   ```
 
 <Callout type="warning" title="`key` is only available in the simple case">
-  Where `key` would clash with a sibling field or an enclosing map's binder, or where maps are nested, there is **no** implicit binder — the compiler asks you to declare a named one: *"`key` is unavailable here; declare a named binder (e.g. `Map<lang: Language, ...>`)"*. This keeps `key` meaning exactly what it meant before the map existed, with no shadowing and no silent capture.
+  Where `key` would clash with a sibling field or an enclosing map's key name, or where maps are nested, there is **no** automatic name — the compiler asks you to give the key one: *"`key` is unavailable here; give the key a name (e.g. `Map<lang: Language, ...>`) and refer to it by that name."*. This keeps `key` meaning exactly what it meant before the map existed, with no shadowing and no silent capture.
 </Callout>
 
-A declared-but-unused explicit binder is a warning, symmetric with an unused model qualifier.
+A declared-but-unused explicit key name is a warning, symmetric with an unused model qualifier.
 
-<Callout type="note" title="Round-tripping normalises the implicit binder">
+<Callout type="note" title="Round-tripping normalises the automatic key name">
   When Taxi regenerates a schema, an implicit `key` is written out explicitly — `Map<key: Language, ProductName(Language = key)>`. The meaning is identical; the emitted form is just the fully-explicit one.
 </Callout>
 
 ## In services
 
-An operation's return contract can discharge a returned model's obligation by **assertion** — the endpoint vouches for the fact:
+An operation's return contract can resolve a returned model's obligation by **assertion** — the endpoint vouches for the fact:
 
 ```taxi
 service CompanyA {
@@ -310,7 +310,7 @@ find { Product[] } as {
 }
 ```
 
-**Assigning a qualifier** in a `find` block or projection discharges an obligation. Assignment RHS can reference `given` facts and other values in query scope:
+**Assigning a qualifier** in a `find` block or projection resolves an obligation. Assignment RHS can reference `given` facts and other values in query scope:
 
 ```taxi
 given { lang: Language = 'de' }
@@ -319,7 +319,7 @@ find { CompanyAProduct[] } as {
 }
 ```
 
-Projections do **not** require qualifiers to be statically discharged: as records are discovered at runtime, their qualifier facts are attached and become available downstream (for constraints, for surfacing the qualifier as its own field, or inside projection expressions).
+Projections do **not** require qualifiers to be statically resolved: as records are discovered at runtime, their qualifier facts are attached and become available downstream (for constraints, for surfacing the qualifier as its own field, or inside projection expressions).
 
 Taxi does apply one conservative compile-time guard.
 A **singular** qualified target with no constraint, drawn from a source that statically holds **two or more distinct literal-bound variants**, is rejected — picking one silently would be non-deterministic:
@@ -349,17 +349,17 @@ The escape hatches are to say what you mean: add a constraint (`ProductName(Lang
 | Assignment (`=`) to an already-resolvable qualifier | Error |
 | Constraint (`==`) on a never-resolvable qualifier | Error |
 | Constraint referencing a qualifier assigned in the same block | Error |
-| `key` binder unavailable (clash or nesting) | Error |
+| `key` key name unavailable (clash or nesting) | Error |
 | Singular target, statically multi-variant source, no constraint | Error |
 | Map-valued qualified type in an operation signature | Error |
 | Singular target, runtime multi-variant discovery | Runtime record failure |
 | Null / thrown qualifier expression | Runtime record failure |
 | Nullable-typed expression in qualifier position | Warning |
 | Declared-but-unused model qualifier | Warning |
-| Declared-but-unused explicit map binder | Warning |
+| Declared-but-unused explicit map key name | Warning |
 
 <Callout type="warning" title="Adding `qualified by` is a breaking change">
-  Adding a `qualified by` clause to an already-published type breaks every existing usage — intentionally. Each site now has an obligation to discharge. The fixes are mechanical, but plan to enumerate the affected sites.
+  Adding a `qualified by` clause to an already-published type breaks every existing usage — intentionally. Each site now has an obligation to resolve. The fixes are mechanical, but plan to enumerate the affected sites.
 </Callout>
 
 ## Limitations

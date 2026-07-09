@@ -20,7 +20,7 @@ declare extension function <T> all(collection: T[], predicate: (T) -> Boolean): 
 
 Returns `true` if every item in the collection satisfies the predicate, or `false` if any item does not.
 
-Returns `true` for an empty collection (vacuous truth).
+Returns `true` for an empty collection (there are no items that could fail the check).
 
 ```taxi
 // Check if every task in a sprint is complete
