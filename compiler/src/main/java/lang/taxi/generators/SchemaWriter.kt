@@ -394,15 +394,15 @@ $enumValueDeclarations
       // eg 'type EnglishProductName inherits ProductName(Language = 'en')'. Attach each
       // recorded discharge to the supertype whose effective qualifiers include it (with
       // single inheritance this is trivial; with multiple supertypes it groups per type).
-      val ownDischarges = (type as? ObjectType)?.definition?.qualifierDischarges ?: emptyList()
+      val ownResolvedQualifiers = (type as? ObjectType)?.definition?.resolvedQualifiers ?: emptyList()
       return " inherits " + declaredInheritance.joinToString(",") { supertype ->
-         val discharges = if (ownDischarges.isEmpty()) {
+         val resolvedForSupertype = if (ownResolvedQualifiers.isEmpty()) {
             emptyList()
          } else {
             val supertypeQualifierNames = supertype.effectiveQualifiers.map { it.qualifiedName }.toSet()
-            ownDischarges.filter { it.qualifierType.qualifiedName in supertypeQualifierNames }
+            ownResolvedQualifiers.filter { it.qualifierType.qualifiedName in supertypeQualifierNames }
          }
-         typeAsTaxi(supertype, currentNamespace) + constraintString(discharges)
+         typeAsTaxi(supertype, currentNamespace) + constraintString(resolvedForSupertype)
       }
    }
 
@@ -462,7 +462,7 @@ $enumValueDeclarations
     * nested/unqualified-value edge cases). Recurses through nested value maps.
     */
    private fun mapTypeAsTaxi(type: MapType, currentNamespace: String): String {
-      val keyPrefix = type.keyBinderName?.let { "$it: " } ?: ""
+      val keyPrefix = type.keyName?.let { "$it: " } ?: ""
       val keyString = typeAsTaxi(type.keyType, currentNamespace)
       val valueString = typeAsTaxi(type.valueType, currentNamespace) + constraintString(type.valueConstraints)
       return "Map<$keyPrefix$keyString, $valueString>"
@@ -474,7 +474,7 @@ $enumValueDeclarations
     * path (fully-qualified parameter names) for backward compatibility.
     */
    private fun mapCarriesQualifierInfo(type: MapType): Boolean {
-      if (type.keyBinderName != null || type.valueConstraints.isNotEmpty()) {
+      if (type.keyName != null || type.valueConstraints.isNotEmpty()) {
          return true
       }
       val valueMember = ArrayType.memberTypeIfArray(type.valueType)

@@ -64,7 +64,7 @@ data class ObjectTypeDefinition(
     * discharges in its inheritance clause:
     * type EnglishProductName inherits ProductName(Language = 'en')
     */
-   val qualifierDischarges: List<QualifierAssignment> = emptyList(),
+   val resolvedQualifiers: List<QualifierAssignment> = emptyList(),
    override val typeDoc: String? = null,
    override val compilationUnit: CompilationUnit,
    val definitionUnderConstruction: Boolean = false
@@ -86,12 +86,12 @@ data class ObjectTypeDefinition(
       // As above - compare qualifiers by name, and discharges by source, to
       // avoid recursing through type references.
       ObjectTypeDefinition::qualifiedByTypeNames,
-      ObjectTypeDefinition::qualifierDischargeSources,
+      ObjectTypeDefinition::resolvedQualifierSources,
    )
 
    private val inheritedFromTypeNames = inheritsFrom.map { it.qualifiedName }
    private val qualifiedByTypeNames = qualifiedBy.map { it.qualifiedName }
-   private val qualifierDischargeSources = qualifierDischarges.map { it.asTaxi() }
+   private val resolvedQualifierSources = resolvedQualifiers.map { it.asTaxi() }
 
    private val expressionSource: String?
       get() {

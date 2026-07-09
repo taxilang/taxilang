@@ -851,7 +851,7 @@ class TokenProcessor(
       val annotations = collateAnnotations(ctx.annotation())
       val modifiers = parseModifiers(ctx.typeModifier())
       val declaredInheritence = parseTypeInheritance(namespace, ctx.listOfInheritedTypes())
-      val qualifierDischarges = parseQualifierDischarges(namespace, ctx.listOfInheritedTypes())
+      val resolvedQualifiers = parseResolvedQualifiers(namespace, ctx.listOfInheritedTypes())
 
       val interimDefinition = ObjectTypeDefinition(
          fields = fields.toSet(),
@@ -863,7 +863,7 @@ class TokenProcessor(
          typeKind = typeKind,
          expression = null, // We'll parse the expression in a bit...
          qualifiedBy = qualifiedBy,
-         qualifierDischarges = qualifierDischarges,
+         resolvedQualifiers = resolvedQualifiers,
          compilationUnit = ctx.toCompilationUnit(),
          definitionUnderConstruction = true
       )
@@ -936,7 +936,7 @@ class TokenProcessor(
          typeKind = typeKind,
          expression = expression,
          qualifiedBy = qualifiedBy,
-         qualifierDischarges = qualifierDischarges,
+         resolvedQualifiers = resolvedQualifiers,
          compilationUnit = ctx.toCompilationUnit(dependantTypeNames)
       )
       val type = ObjectType(
@@ -1223,7 +1223,7 @@ class TokenProcessor(
     * type EnglishProductName inherits ProductName(Language = 'en')
     * The discharged qualifier is permanently bound on the subtype (§2.3).
     */
-   private fun parseQualifierDischarges(
+   private fun parseResolvedQualifiers(
       namespace: Namespace,
       listOfInheritedTypes: ListOfInheritedTypesContext?
    ): List<QualifierAssignment> {
@@ -1236,7 +1236,7 @@ class TokenProcessor(
                   // Errors already reported when parsing inheritance
                   return@flatMap emptyList<QualifierAssignment>()
                }
-            compileQualifierDischarges(inheritedTypeReference.parameterConstraint(), supertype)
+            compileResolvedQualifiers(inheritedTypeReference.parameterConstraint(), supertype)
          }
    }
 
@@ -1246,7 +1246,7 @@ class TokenProcessor(
     * `inherits ProductName(Language = 'en')`. Only assignments are legal in this
     * position (§2.3); predicates and collection options are reported as errors.
     */
-   private fun compileQualifierDischarges(
+   private fun compileResolvedQualifiers(
       parameterConstraint: ParameterConstraintContext,
       supertype: Type
    ): List<QualifierAssignment> {
@@ -1981,8 +1981,8 @@ class TokenProcessor(
          // An inline inherited type may discharge a qualifier obligation, eg:
          //    name : EnglishName inherits ProductName(Language = 'en')
          // Only assignments are legal here (mirroring §2.3 subtype discharge).
-         val qualifierDischarges = inlineInheritedTypeCtx.parameterConstraint()
-            ?.let { compileQualifierDischarges(it, inlineInheritedType) }
+         val resolvedQualifiers = inlineInheritedTypeCtx.parameterConstraint()
+            ?.let { compileResolvedQualifiers(it, inlineInheritedType) }
             ?: emptyList()
 
          typeSystem.register(
@@ -1990,7 +1990,7 @@ class TokenProcessor(
                QualifiedName(namespace, declaredTypeName).fullyQualifiedName,
                ObjectTypeDefinition(
                   inheritsFrom = listOf(inlineInheritedType),
-                  qualifierDischarges = qualifierDischarges,
+                  resolvedQualifiers = resolvedQualifiers,
                   compilationUnit = typeType.toCompilationUnit()
                )
             )
@@ -2114,8 +2114,8 @@ class TokenProcessor(
                         // meaningful on a Map's key/value positions (§3.2). Reject
                         // them anywhere else so they error rather than being silently
                         // dropped. The value-position constraint on a map is left for
-                        // the field-level binder machinery (see MapKeyBinderCompiler).
-                        validateTypeArgumentBinderPositions(typeArgumentCtx, type)
+                        // the field-level binder machinery (see MapKeyNameCompiler).
+                        validateKeyNamePositions(typeArgumentCtx, type)
                         type.withParameters(typeArguments)
                            .mapLeft { listOf(CompilationError(typeArgumentCtx.start, it.message)) }
                      }
@@ -2133,11 +2133,11 @@ class TokenProcessor(
     *    constraint block only on the value (second) argument.
     *
     * The actual binding compilation (declaring the binder, compiling the value
-    * constraints) happens per-field in [MapKeyBinderCompiler]; this only rejects
+    * constraints) happens per-field in [MapKeyNameCompiler]; this only rejects
     * illegal positions, and covers every call site (fields, operation params,
     * inheritance, ...) so binder syntax errors rather than silently vanishing.
     */
-   private fun validateTypeArgumentBinderPositions(
+   private fun validateKeyNamePositions(
       typeArgumentCtx: TypeArgumentsContext,
       genericType: Type
    ) {
@@ -2151,20 +2151,20 @@ class TokenProcessor(
                )
             )
          }
-         typeArguments.getOrNull(1)?.identifier()?.let { valueBinder ->
+         typeArguments.getOrNull(1)?.identifier()?.let { valueKeyName ->
             errors.add(
                CompilationError(
-                  valueBinder.start,
-                  "A binder names a map's key, not its value (design §3.2). Move the binder to the key: Map<${valueBinder.text}: ...>"
+                  valueKeyName.start,
+                  "A binder names a map's key, not its value (design §3.2). Move the binder to the key: Map<${valueKeyName.text}: ...>"
                )
             )
          }
       } else {
          typeArguments.forEach { typeArgument ->
-            typeArgument.identifier()?.let { binder ->
+            typeArgument.identifier()?.let { keyNameNode ->
                errors.add(
                   CompilationError(
-                     binder.start,
+                     keyNameNode.start,
                      "A binder names a map's key. ${genericType.toQualifiedName().typeName} is not a Map, so its type arguments cannot declare a binder"
                   )
                )
@@ -3089,7 +3089,7 @@ class TokenProcessor(
    /**
     * A Map whose value type is a qualified value (eg Map<Language, ProductName>)
     * needs a key binder to discharge the qualifier (§3.2). Binders are only
-    * compiled for model fields (see MapKeyBinderCompiler), so in an operation
+    * compiled for model fields (see MapKeyNameCompiler), so in an operation
     * signature the obligation cannot be met - report it rather than dropping it.
     * Recurses through arrays and nested maps.
     */

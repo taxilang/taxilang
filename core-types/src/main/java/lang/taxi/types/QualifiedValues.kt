@@ -30,14 +30,14 @@ val Type.declaredQualifiers: List<Type>
 /**
  * The qualifier discharges declared on this type and its supertypes.
  */
-val Type.qualifierDischarges: List<QualifierAssignment>
+val Type.resolvedQualifiers: List<QualifierAssignment>
    get() {
       val own = when (this) {
-         is ObjectType -> definition?.qualifierDischarges ?: emptyList()
+         is ObjectType -> definition?.resolvedQualifiers ?: emptyList()
          else -> emptyList()
       }
       val inherited = allInheritedTypes.flatMap { supertype ->
-         (supertype as? ObjectType)?.definition?.qualifierDischarges ?: emptyList()
+         (supertype as? ObjectType)?.definition?.resolvedQualifiers ?: emptyList()
       }
       return own + inherited
    }
@@ -51,10 +51,10 @@ val Type.effectiveQualifiers: List<Type>
       val declared = declaredQualifiers
       val inherited = allInheritedTypes.flatMap { it.declaredQualifiers }
       if (declared.isEmpty() && inherited.isEmpty()) return emptyList()
-      val dischargedNames = qualifierDischarges.map { it.qualifierType.qualifiedName }.toSet()
+      val resolvedQualifierNames = resolvedQualifiers.map { it.qualifierType.qualifiedName }.toSet()
       return (declared + inherited)
          .distinctBy { it.qualifiedName }
-         .filter { it.qualifiedName !in dischargedNames }
+         .filter { it.qualifiedName !in resolvedQualifierNames }
    }
 
 /**

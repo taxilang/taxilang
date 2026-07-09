@@ -11,7 +11,7 @@ import lang.taxi.types.ObjectType
 import lang.taxi.types.QualifierBinding
 import lang.taxi.types.Type
 import lang.taxi.types.effectiveQualifiers
-import lang.taxi.types.qualifierDischarges
+import lang.taxi.types.resolvedQualifiers
 
 /**
  * The qualifier resolution pass (design-notes/taxi-qualified-values.md §3).
@@ -157,7 +157,7 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
 
    /**
     * Distinct static literal values bound to [qualifier] across every leaf in
-    * [sourceType] assignable to [targetType]. [dischargeContext] carries the
+    * [sourceType] assignable to [targetType]. [qualifierValuesFromParent] carries the
     * qualifier->literal bindings supplied by an enclosing field's model-level
     * assignment (which discharges a nested model's re-raised obligation). Only
     * statically-known literals are collected; sibling-provided or expression-bound
@@ -167,7 +167,7 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
       sourceType: Type,
       targetType: Type,
       qualifier: Type,
-      dischargeContext: Map<String, Any?>,
+      qualifierValuesFromParent: Map<String, Any?>,
       visited: MutableSet<String>
    ): List<Any?> {
       val objectType = sourceType as? ObjectType ?: return emptyList()
@@ -177,17 +177,17 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
          val fieldLeaf = ArrayType.memberTypeIfArray(field.type)
          when {
             isAssignableToTarget(fieldLeaf, targetType) ->
-               literalForQualifier(field, qualifier, dischargeContext)?.let { results.add(it) }
+               literalForQualifier(field, qualifier, qualifierValuesFromParent)?.let { results.add(it) }
 
             fieldLeaf is ObjectType -> {
                // Recurse into a nested model. A field-level assignment on THIS
                // field discharges the nested model's re-raised obligation, so its
                // literals become the discharge context for the nested leaves.
-               val nestedDischarge = field.qualifierBindings
+               val nestedAssignments = field.qualifierBindings
                   .filterIsInstance<QualifierBinding.ExplicitAssignment>()
                   .mapNotNull { binding -> literalOf(binding.assignment)?.let { binding.qualifierType.qualifiedName to it } }
                   .toMap()
-               results.addAll(collectStaticQualifierLiterals(fieldLeaf, targetType, qualifier, nestedDischarge, visited))
+               results.addAll(collectStaticQualifierLiterals(fieldLeaf, targetType, qualifier, nestedAssignments, visited))
             }
          }
       }
@@ -196,13 +196,13 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
    }
 
    /** The static literal bound to [qualifier] on [field], or null if not statically known. */
-   private fun literalForQualifier(field: Field, qualifier: Type, dischargeContext: Map<String, Any?>): Any? {
+   private fun literalForQualifier(field: Field, qualifier: Type, qualifierValuesFromParent: Map<String, Any?>): Any? {
       val binding = field.qualifierBindings.firstOrNull { it.qualifierType.qualifiedName == qualifier.qualifiedName }
       return when (binding) {
          is QualifierBinding.ExplicitAssignment -> literalOf(binding.assignment)
-         is QualifierBinding.InheritedDischarge -> literalOf(binding.assignment)
+         is QualifierBinding.InheritedResolution -> literalOf(binding.assignment)
          // A re-raised obligation is discharged by the enclosing field's assignment.
-         is QualifierBinding.ModelObligation -> dischargeContext[qualifier.qualifiedName]
+         is QualifierBinding.ModelObligation -> qualifierValuesFromParent[qualifier.qualifiedName]
          // SiblingProvider (data-driven) or no binding -> not a static literal.
          else -> null
       }
@@ -232,8 +232,8 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
       val requiredQualifiers = leafType.effectiveQualifiers
       // Deduplicate discharges by qualifier type - diamond inheritance can
       // surface the same discharge through more than one path.
-      val discharges = leafType.qualifierDischarges.distinctBy { it.qualifierType.qualifiedName }
-      if (requiredQualifiers.isEmpty() && discharges.isEmpty()) {
+      val inheritedResolutions = leafType.resolvedQualifiers.distinctBy { it.qualifierType.qualifiedName }
+      if (requiredQualifiers.isEmpty() && inheritedResolutions.isEmpty()) {
          return emptyList()
       }
 
@@ -244,8 +244,8 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
 
       // Qualifiers already discharged in the type hierarchy carry their
       // binding with them - materialize it so downstream consumers see the fact.
-      discharges.forEach { discharge ->
-         bindings.add(QualifierBinding.InheritedDischarge(discharge))
+      inheritedResolutions.forEach { assignment ->
+         bindings.add(QualifierBinding.InheritedResolution(assignment))
       }
 
       requiredQualifiers.forEach { qualifier ->
@@ -377,9 +377,9 @@ class QualifierResolver(private val errors: MutableList<CompilationError>) {
 
       val valueLeaf = ArrayType.memberTypeIfArray(mapType.valueType)
       val requiredQualifiers = valueLeaf.effectiveQualifiers
-      val discharges = valueLeaf.qualifierDischarges.distinctBy { it.qualifierType.qualifiedName }
-      discharges.forEach { discharge ->
-         bindings.add(QualifierBinding.InheritedDischarge(discharge))
+      val inheritedResolutions = valueLeaf.resolvedQualifiers.distinctBy { it.qualifierType.qualifiedName }
+      inheritedResolutions.forEach { assignment ->
+         bindings.add(QualifierBinding.InheritedResolution(assignment))
       }
       if (requiredQualifiers.isEmpty()) {
          return

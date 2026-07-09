@@ -16,7 +16,7 @@ import lang.taxi.types.PrimitiveType.Companion.INHERITS_FROM_ANY
  * carries an undischarged qualifier and no `key` is otherwise in scope, via the
  * implicit binder `key` (`Map<Language, ProductName(Language = key)>`).
  *
- * [keyBinderName] is the name the key is bound to (null when there is no binder);
+ * [keyName] is the name the key is bound to (null when there is no binder);
  * [valueConstraints] are the compiled constraints/assignments declared against
  * the value type argument. These are per-usage details, and MapType instances
  * are already per-usage (the [source] participates in equality), so storing them
@@ -25,7 +25,7 @@ import lang.taxi.types.PrimitiveType.Companion.INHERITS_FROM_ANY
 data class MapType(
    val keyType: Type, val valueType: Type, val source: CompilationUnit,
    override val annotations: List<Annotation> = emptyList(),
-   val keyBinderName: String? = null,
+   val keyName: String? = null,
    val valueConstraints: List<Constraint> = emptyList()
 ) : GenericType {
 

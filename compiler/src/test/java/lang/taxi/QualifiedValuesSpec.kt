@@ -16,7 +16,7 @@ import lang.taxi.services.operations.constraints.QualifierAssignment
 import lang.taxi.types.declaredQualifiers
 import lang.taxi.types.effectiveQualifiers
 import lang.taxi.types.isQualifiedValue
-import lang.taxi.types.qualifierDischarges
+import lang.taxi.types.resolvedQualifiers
 
 /**
  * Declaration-side semantics for qualified values:
@@ -133,7 +133,7 @@ class QualifiedValuesSpec : DescribeSpec({
          """.compiled()
             .objectType("EnglishProductName")
 
-         val discharge = englishName.qualifierDischarges.single()
+         val discharge = englishName.resolvedQualifiers.single()
          discharge.qualifierType.qualifiedName.shouldBe("Language")
          discharge.expression.shouldBeInstanceOf<LiteralExpression>().value.shouldBe("en")
          englishName.effectiveQualifiers.shouldBeEmpty()
@@ -157,7 +157,7 @@ class QualifiedValuesSpec : DescribeSpec({
          """.compiled()
             .objectType("RegionalEnglishName")
          subtype.effectiveQualifiers.map { it.qualifiedName }.shouldContainExactly("Region")
-         subtype.qualifierDischarges.shouldHaveSize(1)
+         subtype.resolvedQualifiers.shouldHaveSize(1)
       }
 
       it("descendants of a discharged subtype see the discharge") {

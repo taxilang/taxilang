@@ -51,7 +51,7 @@ sealed class QualifierBinding {
     * leaf's type (or one of its supertypes):
     * type EnglishProductName inherits ProductName(Language = 'en')
     */
-   data class InheritedDischarge(val assignment: QualifierAssignment) : QualifierBinding() {
+   data class InheritedResolution(val assignment: QualifierAssignment) : QualifierBinding() {
       override val qualifierType: Type = assignment.qualifierType
    }
 }

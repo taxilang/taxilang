@@ -125,7 +125,7 @@ class QualifierResolutionSpec : DescribeSpec({
    }
 
    describe("binding materialization") {
-      it("materializes InheritedDischarge for a discharged subtype leaf") {
+      it("materializes InheritedResolution for a discharged subtype leaf") {
          val field = """
             $taxonomy
             type EnglishProductName inherits ProductName(Language = 'en')
@@ -135,7 +135,7 @@ class QualifierResolutionSpec : DescribeSpec({
          """.compiled().objectType("Product").field("name")
 
          val binding = field.qualifierBindings.single()
-            .shouldBeInstanceOf<QualifierBinding.InheritedDischarge>()
+            .shouldBeInstanceOf<QualifierBinding.InheritedResolution>()
          binding.qualifierType.qualifiedName.shouldBe("Language")
       }
 
@@ -153,7 +153,7 @@ class QualifierResolutionSpec : DescribeSpec({
       it("discharges a qualifier on an inline inherited type") {
          // name : EnglishName inherits ProductName(Language = 'en')
          // The discharge lives on the inline type, so the leaf needs no other
-         // binding - it materializes as an InheritedDischarge.
+         // binding - it materializes as an InheritedResolution.
          val field = """
             $taxonomy
             model Product {
@@ -162,7 +162,7 @@ class QualifierResolutionSpec : DescribeSpec({
          """.compiled().objectType("Product").field("name")
 
          field.qualifierBindings.single()
-            .shouldBeInstanceOf<QualifierBinding.InheritedDischarge>()
+            .shouldBeInstanceOf<QualifierBinding.InheritedResolution>()
             .qualifierType.qualifiedName.shouldBe("Language")
       }
    }

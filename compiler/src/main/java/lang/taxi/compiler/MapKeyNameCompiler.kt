@@ -36,16 +36,16 @@ import org.antlr.v4.runtime.tree.ParseTree
  *
  * Structural validation of binder/constraint *positions* (binder only on a map
  * key, constraint only on a map value) happens globally in
- * [TokenProcessor.validateTypeArgumentBinderPositions]; this class assumes those
+ * [TokenProcessor.validateKeyNamePositions]; this class assumes those
  * positions are legal and does the binding.
  */
-class MapKeyBinderCompiler(
+class MapKeyNameCompiler(
    private val tokenProcessor: TokenProcessor,
    private val fieldCompiler: FieldCompiler,
    private val errors: MutableList<CompilationError>
 ) {
    companion object {
-      const val IMPLICIT_KEY_BINDER = "key"
+      const val IMPLICIT_KEY_NAME = "key"
    }
 
    /**
@@ -53,7 +53,7 @@ class MapKeyBinderCompiler(
     * [MapType] it contains. A no-op (returns the input) when the field type
     * contains no map.
     */
-   fun bindMapKeys(
+   fun compileKeyNames(
       fieldType: Type,
       typeReference: TypeReferenceContext,
       siblingFieldNames: Set<String>,
@@ -76,18 +76,18 @@ class MapKeyBinderCompiler(
    private fun rewrite(
       type: Type,
       typeRef: TypeReferenceContext,
-      enclosingBinders: List<Argument>,
+      enclosingKeyNames: List<Argument>,
       siblingFieldNames: Set<String>,
       referencedIdentifiers: Set<String>,
       nested: Boolean
    ): Type = when (type) {
       is ArrayType -> {
          val memberTypeRef = memberTypeReference(typeRef)
-         val newMember = rewrite(type.memberType, memberTypeRef, enclosingBinders, siblingFieldNames, referencedIdentifiers, nested)
+         val newMember = rewrite(type.memberType, memberTypeRef, enclosingKeyNames, siblingFieldNames, referencedIdentifiers, nested)
          if (newMember === type.memberType) type else type.copy(type = newMember)
       }
 
-      is MapType -> processMap(type, typeRef, enclosingBinders, siblingFieldNames, referencedIdentifiers, nested)
+      is MapType -> processMap(type, typeRef, enclosingKeyNames, siblingFieldNames, referencedIdentifiers, nested)
       else -> type
    }
 
@@ -115,7 +115,7 @@ class MapKeyBinderCompiler(
    private fun processMap(
       mapType: MapType,
       typeRef: TypeReferenceContext,
-      enclosingBinders: List<Argument>,
+      enclosingKeyNames: List<Argument>,
       siblingFieldNames: Set<String>,
       referencedIdentifiers: Set<String>,
       nested: Boolean
@@ -132,56 +132,56 @@ class MapKeyBinderCompiler(
       val keyArg = typeArgs[0]
       val valueArg = typeArgs[1]
 
-      val explicitBinderName = keyArg.identifier()?.text
+      val explicitKeyName = keyArg.identifier()?.text
       // Does the value carry an undischarged qualifier? (unwrap arrays)
       val valueIsQualified = ArrayType.memberTypeIfArray(mapType.valueType).effectiveQualifiers.isNotEmpty()
 
-      val binderName: String? = when {
-         explicitBinderName != null -> {
+      val resolvedKeyName: String? = when {
+         explicitKeyName != null -> {
             when {
-               explicitBinderName in siblingFieldNames -> errors.add(
+               explicitKeyName in siblingFieldNames -> errors.add(
                   CompilationError(
                      keyArg.identifier().start,
-                     "Binder '$explicitBinderName' clashes with sibling field '$explicitBinderName'. Binder names must be unambiguous in the model body"
+                     "Binder '$explicitKeyName' clashes with sibling field '$explicitKeyName'. Binder names must be unambiguous in the model body"
                   )
                )
 
-               enclosingBinders.any { it.name == explicitBinderName } -> errors.add(
+               enclosingKeyNames.any { it.name == explicitKeyName } -> errors.add(
                   CompilationError(
                      keyArg.identifier().start,
-                     "Binder '$explicitBinderName' clashes with an enclosing map binder named '$explicitBinderName'. Binder names must be unambiguous"
+                     "Binder '$explicitKeyName' clashes with an enclosing map binder named '$explicitKeyName'. Binder names must be unambiguous"
                   )
                )
             }
-            explicitBinderName
+            explicitKeyName
          }
 
          // Implicit `key`: only on the outermost (un-nested) map whose value is a
          // qualified value, and only when `key` is free in scope (D1). On any
          // clash or nesting there is no implicit binder and no generated name.
          valueIsQualified && !nested
-            && IMPLICIT_KEY_BINDER !in siblingFieldNames
-            && enclosingBinders.none { it.name == IMPLICIT_KEY_BINDER } -> IMPLICIT_KEY_BINDER
+            && IMPLICIT_KEY_NAME !in siblingFieldNames
+            && enclosingKeyNames.none { it.name == IMPLICIT_KEY_NAME } -> IMPLICIT_KEY_NAME
 
          else -> null
       }
 
-      val binderArgument = binderName?.let { ProjectionFunctionScope(it, mapType.keyType) }
-      var scopesForValue = enclosingBinders + listOfNotNull(binderArgument)
+      val keyArgument = resolvedKeyName?.let { ProjectionFunctionScope(it, mapType.keyType) }
+      var scopesForValue = enclosingKeyNames + listOfNotNull(keyArgument)
 
       // Referencing `key` where it is not a declared binder is the sanctioned D1
       // diagnostic (rather than falling through to a generic 'unresolved
       // identifier'). Inject a synthetic binder so the value constraints still
       // compile, avoiding a confusing cascade of errors.
       val valueBlockIdentifiers = valueArg.parameterConstraint()?.let { identifiersIn(it) } ?: emptySet()
-      if (IMPLICIT_KEY_BINDER in valueBlockIdentifiers && scopesForValue.none { it.name == IMPLICIT_KEY_BINDER }) {
+      if (IMPLICIT_KEY_NAME in valueBlockIdentifiers && scopesForValue.none { it.name == IMPLICIT_KEY_NAME }) {
          errors.add(
             CompilationError(
                valueArg.start,
                "`key` is unavailable here; declare a named binder (eg: Map<lang: ${mapType.keyType.toQualifiedName().typeName}, ...>)"
             )
          )
-         scopesForValue = scopesForValue + ProjectionFunctionScope(IMPLICIT_KEY_BINDER, mapType.keyType)
+         scopesForValue = scopesForValue + ProjectionFunctionScope(IMPLICIT_KEY_NAME, mapType.keyType)
       }
 
       // Recurse into the value type first, so a nested map's value block can see
@@ -194,18 +194,18 @@ class MapKeyBinderCompiler(
 
       // A declared-but-unused explicit binder is a warning (symmetric with unused
       // model qualifiers, §2.2). The implicit `key` binder never warns.
-      if (explicitBinderName != null && explicitBinderName !in referencedIdentifiers) {
+      if (explicitKeyName != null && explicitKeyName !in referencedIdentifiers) {
          errors.add(
             CompilationError(
                keyArg.identifier().start,
-               "Binder '$explicitBinderName' is declared but never used",
+               "Binder '$explicitKeyName' is declared but never used",
                severity = Severity.WARNING
             )
          )
       }
 
       return mapType.copy(
-         keyBinderName = binderName,
+         keyName = resolvedKeyName,
          valueConstraints = valueConstraints,
          valueType = rewrittenValueType
       )

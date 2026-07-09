@@ -23,7 +23,7 @@ import lang.taxi.types.QualifierBinding
  * the outermost, un-nested map, and only when `key` is free in scope). Binding is
  * ordinary tier-1 assignment; there is no implicit map-entry scope.
  */
-class QualifierBinderSpec : DescribeSpec({
+class MapKeyNameSpec : DescribeSpec({
 
    fun List<CompilationMessage>.errors() = filter { it.severity == Severity.ERROR }
    fun List<CompilationMessage>.warnings() = filter { it.severity == Severity.WARNING }
@@ -59,8 +59,8 @@ class QualifierBinderSpec : DescribeSpec({
          """.compiled().objectType("CompanyBProduct")
 
          // The implicit binder is declared
-         product.field("name").mapType().keyBinderName.shouldBe("key")
-         product.field("description").mapType().keyBinderName.shouldBe("key")
+         product.field("name").mapType().keyName.shouldBe("key")
+         product.field("description").mapType().keyName.shouldBe("key")
 
          // The value constraint compiles to a QualifierAssignment on the MapType
          val nameAssignment = product.field("name").mapType().valueConstraints
@@ -86,7 +86,7 @@ class QualifierBinderSpec : DescribeSpec({
             }
          """.compiled().objectType("Product").field("name")
 
-         field.mapType().keyBinderName.shouldBe("lang")
+         field.mapType().keyName.shouldBe("lang")
          field.qualifierBindings.single()
             .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
       }
@@ -100,7 +100,7 @@ class QualifierBinderSpec : DescribeSpec({
             }
          """.compiled().objectType("Product").field("name")
 
-         field.mapType().keyBinderName.shouldBe("lang")
+         field.mapType().keyName.shouldBe("lang")
          field.qualifierBindings.single()
             .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
       }
@@ -116,9 +116,9 @@ class QualifierBinderSpec : DescribeSpec({
          """.compiled().objectType("Product").field("name")
 
          val outer = field.mapType()
-         outer.keyBinderName.shouldBe("lang")
+         outer.keyName.shouldBe("lang")
          val inner = outer.valueType as MapType
-         inner.keyBinderName.shouldBe("region")
+         inner.keyName.shouldBe("region")
          inner.valueConstraints.filterIsInstance<QualifierAssignment>().shouldHaveSize(2)
 
          // Both qualifiers of the innermost value materialize as bindings on the field
@@ -151,7 +151,7 @@ class QualifierBinderSpec : DescribeSpec({
 
          // The field's type is Array<Map<..>>; unwrap to the map.
          val mapType = ArrayType.memberTypeIfArray(field.type) as MapType
-         mapType.keyBinderName.shouldBe("lang")
+         mapType.keyName.shouldBe("lang")
          mapType.valueConstraints.filterIsInstance<QualifierAssignment>().single()
             .qualifierType.qualifiedName.shouldBe("Language")
 
@@ -171,7 +171,7 @@ class QualifierBinderSpec : DescribeSpec({
          // Unwrap both array layers to reach the map.
          val innerArray = ArrayType.memberTypeIfArray(field.type)
          val mapType = ArrayType.memberTypeIfArray(innerArray) as MapType
-         mapType.keyBinderName.shouldBe("lang")
+         mapType.keyName.shouldBe("lang")
          mapType.valueConstraints.filterIsInstance<QualifierAssignment>().single()
             .qualifierType.qualifiedName.shouldBe("Language")
 
@@ -196,7 +196,7 @@ class QualifierBinderSpec : DescribeSpec({
                skusByLanguage : Map<Language, Sku>
             }
          """.compiled().objectType("Product").field("skusByLanguage")
-         field.mapType().keyBinderName.shouldBeNull()
+         field.mapType().keyName.shouldBeNull()
          field.mapType().valueConstraints.shouldBeEmpty()
          field.qualifierBindings.shouldBeEmpty()
       }
@@ -245,7 +245,7 @@ class QualifierBinderSpec : DescribeSpec({
          """.compiled().objectType("Foo")
          // The sibling `key` is untouched
          foo.field("key").type.qualifiedName.shouldBe("TenantKey")
-         foo.field("name").mapType().keyBinderName.shouldBe("lang")
+         foo.field("name").mapType().keyName.shouldBe("lang")
       }
    }
 
@@ -344,7 +344,7 @@ class QualifierBinderSpec : DescribeSpec({
             .shouldBeInstanceOf<QualifierBinding.ModelObligation>()
 
          // The map value binds via the key binder
-         model.field("labels").mapType().keyBinderName.shouldBe("key")
+         model.field("labels").mapType().keyName.shouldBe("key")
          model.field("labels").qualifierBindings.single()
             .shouldBeInstanceOf<QualifierBinding.ExplicitAssignment>()
       }

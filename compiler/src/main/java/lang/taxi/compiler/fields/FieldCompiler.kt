@@ -491,7 +491,7 @@ class FieldCompiler(
                   constraints
                }
                val resolvedFieldType =
-                  bindMapKeys(member, fieldDeclaration, fieldProjection?.projectedType ?: fieldType.type)
+                  compileKeyNames(member, fieldDeclaration, fieldProjection?.projectedType ?: fieldType.type)
                tokenProcessor.mapCollectionOptions(
                   fieldDeclaration?.typeExpression()?.parameterConstraint(),
                   this,
@@ -549,7 +549,7 @@ class FieldCompiler(
     * checks) and the field's expression-compilation scope, which live here on the
     * FieldCompiler - so binding is done here rather than deep in type resolution.
     */
-   private fun bindMapKeys(
+   private fun compileKeyNames(
       member: TaxiParser.TypeMemberDeclarationContext,
       fieldDeclaration: TaxiParser.FieldTypeDeclarationContext?,
       fieldType: Type
@@ -558,8 +558,8 @@ class FieldCompiler(
          ?: return fieldType
       val fieldName = member.fieldDeclaration().identifier().text
       val siblingFieldNames = fieldNamesToDefinitions.keys.filterNotTo(mutableSetOf()) { it == fieldName }
-      return MapKeyBinderCompiler(tokenProcessor, this, errors)
-         .bindMapKeys(fieldType, typeReference, siblingFieldNames, resolutionContext.argumentsInScope)
+      return MapKeyNameCompiler(tokenProcessor, this, errors)
+         .compileKeyNames(fieldType, typeReference, siblingFieldNames, resolutionContext.argumentsInScope)
    }
 
    private fun mapFieldModifiers(fieldModifier: TaxiParser.FieldModifierContext?): List<FieldModifier> {
