@@ -126,11 +126,11 @@ Declare the rule once as a boolean expression type, add it as a field on your mo
 type OrderId inherits String
 type OrderStatus inherits String
 type OrderTotal inherits Decimal
-
+    
 // Expression types that name the business rules
 type IsActive inherits Boolean = OrderStatus == "ACTIVE"
 type IsHighValue inherits Boolean = OrderTotal > 1000
-
+    
 model Order {
    id : OrderId
    customerId : CustomerId
@@ -140,7 +140,7 @@ model Order {
    isActive : IsActive
    isHighValue : IsHighValue
 }
-
+    
 service OrderService {
    operation getOrdersForCustomer(CustomerId):Order[]
 }`,
@@ -178,11 +178,11 @@ Chain filters to combine rules:
 type OrderId inherits String
 type OrderStatus inherits String
 type OrderTotal inherits Decimal
-
+    
 // Expression types that name the business rules
 type IsActive inherits Boolean = OrderStatus == "ACTIVE"
 type IsHighValue inherits Boolean = OrderTotal > 1000
-
+    
 model Order {
    id : OrderId
    customerId : CustomerId
@@ -192,7 +192,7 @@ model Order {
    isActive : IsActive
    isHighValue : IsHighValue
 }
-
+    
 service OrderService {
    operation getOrdersForCustomer(CustomerId):Order[]
 }`,
