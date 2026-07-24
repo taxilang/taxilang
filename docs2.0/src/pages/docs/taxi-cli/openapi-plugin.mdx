@@ -22,7 +22,7 @@ service NotGenerated {
 
 // Written to movies-service.yaml
 service MoviesService {
-   @HttpOperation
+   @HttpOperation(method = "GET", url = "/movies")
    operation listAllMovies():Movie[]
 
    // Not included in the generated OpenApi spec,
@@ -82,7 +82,7 @@ If the `baseUrl` (or `@HttpService` annotation) is not present, the generator wi
 | Name       | Usage                                                                                                                                     | Default  |
 |:-----------|:------------------------------------------------------------------------------------------------------------------------------------------|:---------|
 | outputPath | Defines where the generated OpenApi specs are written.  This is relative to the output parameter in the main project config               | open-api |
-| services   | A list of services to generate OpenAPI specs for.  If left empty, all services with operations containing `@HttpOperation` are generated. | kotlin   |
+| services   | A list of services to generate OpenAPI specs for.  If left empty, all services with operations containing `@HttpOperation` are generated. | (empty - all services) |
 
 
 ### Example:
