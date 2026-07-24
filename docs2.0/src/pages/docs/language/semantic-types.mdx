@@ -3,6 +3,7 @@ title: Semantic Types
 description: Learn how Taxi uses semantic typing to describe the meaning of data, not just its structure
 ---
 
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
 import { Callout } from '@/components/docs/Callout';
 
 ## Core Principle
@@ -86,6 +87,35 @@ In the loosely coupled example:
   By sharing semantics (types) rather than structure (models), systems can evolve independently while maintaining their ability to meaningfully exchange data. This is a fundamental advantage of Taxi's approach to data modeling.
 </Callout>
 
+Because fields are matched by semantic type rather than by name, data from a service can be reshaped into any structure that reuses the same types. Here a service returns a `CustomerRecord`, and the query projects it into differently-named fields - Taxi links them by type:
+
+<PlaygroundSnippet
+  title = 'Mapping data by semantic type'
+  scenario={{
+    "schema": "type CustomerId inherits String\ntype FirstName inherits String\ntype LastName inherits String\ntype EmailAddress inherits String\n\nmodel CustomerRecord {\n   customerId : CustomerId\n   firstName : FirstName\n   lastName : LastName\n   emailAddress : EmailAddress\n}\nservice CustomerApi {\n   operation listCustomers():CustomerRecord[]\n}",
+    "query": "// The service returns CustomerRecord (customerId, firstName, ...).\n// The projection uses different field names - Taxi maps them\n// by semantic type, not by field name.\nfind { CustomerRecord[] } as {\n   id : CustomerId\n   name : FirstName\n   contact : EmailAddress\n}[]",
+    "expectedJson": "[{\"id\":\"C1\",\"name\":\"Jimmy\",\"contact\":\"jimmy@demo.com\"},{\"id\":\"C2\",\"name\":\"Sarah\",\"contact\":\"sarah@demo.com\"}]",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "listCustomers",
+        "response": "[{\"customerId\":\"C1\",\"firstName\":\"Jimmy\",\"lastName\":\"Smith\",\"emailAddress\":\"jimmy@demo.com\"},{\"customerId\":\"C2\",\"firstName\":\"Sarah\",\"lastName\":\"Jones\",\"emailAddress\":\"sarah@demo.com\"}]"
+      }
+    ],
+    "readme": "",
+    "layout": {
+      "showDiagram": false,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    The service returns `customerId` / `firstName` / `emailAddress`; the query asks for `id` / `name` / `contact`. The fields line up because they share the same semantic types.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 ## Basic Concepts
 
 ### What Makes a Type Semantic?
@@ -139,7 +169,7 @@ type Age inherits Int
 type LegalName inherits String
 
 // With format specification (for dates)
-type DateOfBirth inherits Date(@format = "yyyy-MM-dd")
+type DateOfBirth inherits Date( "yyyy-MM-dd" )
 ```
 
 ### Type Inheritance Hierarchies
@@ -257,6 +287,6 @@ find { Transaction[] } as {
     id: TransactionId
     amount: Money
     // System knows to look for Currency conversion if needed
-    amountInUsd: Money(currency = "USD")
+    amountInUsd: Money(Currency == "USD")
 }[]
 ```

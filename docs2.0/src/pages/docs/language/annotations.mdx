@@ -4,7 +4,7 @@ description: Learn how to define and use annotations in Taxi, including inherita
 ---
 
 import { Callout } from '@/components/docs/Callout';
-import { PlaygroundSnippet } from '@/components/PlaygroundSnippet';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
 
 ## Overview
 
@@ -79,7 +79,7 @@ annotation Alert {
 
 annotation Metadata {
     alert: Alert?
-    internal: Boolean = false
+    isInternal: Boolean = false
 }
 
 // Usage with object parameter
@@ -88,9 +88,9 @@ annotation Metadata {
     severity = Severity.HIGH,
     tags = ["validation", "input"],
     details = {
-        code = 1001,
-        description = "Email format is invalid",
-        timestamp = "2024-01-15T10:30:00Z"
+        code: 1001,
+        description: "Email format is invalid",
+        timestamp: "2024-01-15T10:30:00Z"
     }
 )
 type EmailAddress inherits String
@@ -114,9 +114,9 @@ annotation Validate {
 
 // Using object literal syntax
 @Validate(error = {
-    code = 1001,
-    message = "Invalid email format",
-    field = "email"
+    code: 1001,
+    message: "Invalid email format",
+    field: "email"
 })
 type EmailAddress inherits String
 ```
@@ -134,11 +134,11 @@ annotation Rule {
 }
 
 // ✅ Valid - matches Error structure
-@Rule(error = { message = "Required field", severity = 1 })
+@Rule(error = { message: "Required field", severity: 1 })
 type RequiredField inherits String
 
 // ❌ Invalid - field name mismatch
-@Rule(error = { description = "Wrong field name" })  // Compilation error
+@Rule(error = { description: "Wrong field name" })  // Compilation error
 type InvalidField inherits String
 ```
 
@@ -196,7 +196,7 @@ annotation ValidationRule inherits BaseRule {
 // type CustomerId inherits ValidationRule  // Compilation error
 
 // ❌ Invalid: Annotation inheriting from type
-// annotation MyAnnotation inherits String  // Compilation error`
+// annotation MyAnnotation inherits String  // Compilation error
 ```
 
 ### Accessing Inherited Fields
@@ -245,8 +245,8 @@ annotation ValidationRule inherits Rule {
 // Child annotation can use inherited object field
 @ValidationRule(
     error = { 
-        code = 1001, 
-        description = "Must match pattern" 
+        code: 1001, 
+        description: "Must match pattern" 
     },
     pattern = "^[A-Z]+$"
 )
@@ -264,7 +264,7 @@ type CustomerId inherits String
 
 @Internal
 @Deprecated(reason = "Use PersonName instead", since = "2024-01-01")
-type CustomerName inherits String`
+type CustomerName inherits String
 ```
 
 ### On Models
@@ -322,5 +322,5 @@ type CustomerId inherits String
 
 // Overriding defaults
 @Cache(region = "temp-data", ttl = 60, enabled = false)
-type TemporaryId inherits String`
+type TemporaryId inherits String
 ```

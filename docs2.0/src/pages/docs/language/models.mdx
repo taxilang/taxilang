@@ -4,6 +4,7 @@ description: Learn how to define data structures using models in Taxi, and under
 ---
 
 import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
 
 ## Overview
 
@@ -281,6 +282,29 @@ model Order {
     shippingAddress: Address
 }
 ```
+
+An inline object isn't just cosmetic - its fields are real semantic types. That means a query can reach into the nested structure and pull out a field by its type:
+
+<PlaygroundSnippet
+  title='Querying a field inside an inline object'
+  scenario={{
+    "schema": "type OrderId inherits String\ntype StreetAddress inherits String\ntype City inherits String\ntype CountryCode inherits String\nmodel Order {\n    orderId: OrderId\n    address: {\n        street: StreetAddress\n        city: City\n        country: CountryCode\n    }\n}",
+    "query": "given {\n   orders : Order[] = [\n      { orderId: 'O1', address: { street: '1 Main St', city: 'London', country: 'GB' } },\n      { orderId: 'O2', address: { street: '5 High St', city: 'Leeds', country: 'GB' } }\n   ]\n}\nfind { Order[] } as {\n   orderId : OrderId\n   // City is nested inside the inline address object, but still reachable by type\n   city : City\n}[]",
+    "expectedJson": "[{\"orderId\":\"O1\",\"city\":\"London\"},{\"orderId\":\"O2\",\"city\":\"Leeds\"}]",
+    "parameters": {},
+    "stubs": [],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }}>
+  <PlaygroundSnippet.Description>
+    `City` lives inside the inline `address` object, but it's a real semantic field, so the projection pulls it out by type.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ### Inheritance
 

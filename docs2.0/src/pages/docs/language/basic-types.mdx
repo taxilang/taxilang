@@ -3,6 +3,7 @@ title: Basic Types
 description: Understanding Taxi's built-in primitive types and special types that form the foundation of the type system
 ---
 
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
 import { Callout } from '@/components/docs/Callout';
 
 ## Type Hierarchy
@@ -70,6 +71,35 @@ type AppointmentTime inherits DateTime
 @Format("yyyy-MM-dd'T'HH:mm:ss.SSSZ")
 type EventTimestamp inherits Instant
 ```
+
+`@Format` controls how a value is serialised. Here a service returns dates in the default `yyyy-MM-dd` format, and applying `@Format("dd/MM/yyyy")` on the projected field re-serialises them:
+
+<PlaygroundSnippet
+  title = 'Reformatting a date with @Format'
+  scenario={{
+    "schema": "model Appointment {\n   id : AppointmentId inherits String\n   date : AppointmentDate inherits Date\n}\nservice AppointmentApi {\n   operation listAppointments():Appointment[]\n}",
+    "query": "// The source `date` is a plain Date (yyyy-MM-dd).\n// Applying @Format on the projected field re-serialises it.\nfind { Appointment[] } as {\n   id : AppointmentId\n   @Format(\"dd/MM/yyyy\")\n   date : AppointmentDate\n}[]",
+    "expectedJson": "[{\"id\":\"A1\",\"date\":\"15/03/2024\"},{\"id\":\"A2\",\"date\":\"25/12/2024\"}]",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "listAppointments",
+        "response": "[{\"id\":\"A1\",\"date\":\"2024-03-15\"},{\"id\":\"A2\",\"date\":\"2024-12-25\"}]"
+      }
+    ],
+    "readme": "",
+    "layout": {
+      "showDiagram": false,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    The service returns dates in the default `yyyy-MM-dd` format; `@Format("dd/MM/yyyy")` on the projected field controls how each is serialised.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ## Collection Types
 
@@ -143,7 +173,7 @@ model Person {
 model LivingThing {
    name : Name
 }
-type PersonWithAge = Person & Age // contains only name : Name
+type PersonWithName = Person & LivingThing // contains only name : Name
 ```
 
 2. If both models have fields with the same name, but different types, the declaring model's name is prepended:
@@ -167,7 +197,6 @@ type TweetAndUser = Tweet | User
 namespace foo {
   model Tweet {
      id : TweetId inherits Int
-     user : UserId
   }
 }
 
@@ -176,8 +205,11 @@ namespace bar {
      id : UserId inherits Int
   }
 }
-// Contains fields foo_Tweet_id and bar_Tweet_id
-type TweetAndUser = Tweet | User
+
+namespace baz {
+  // Contains fields foo_Tweet_id and bar_Tweet_id
+  type TweetAndUser = foo.Tweet | bar.Tweet
+}
 ```
 
 <Callout type={'note'}>
@@ -376,6 +408,33 @@ This allows:
 - Case-insensitive name matching: `"nz"` matches `Country.NZ`
 - Case-insensitive value matching: `"new zealand"` matches `Country.NZ`
 
+<PlaygroundSnippet
+  title = 'Lenient enum matching'
+  scenario={{
+    "schema": "lenient enum Country {\n   NZ(\"New Zealand\"),\n   AUS(\"Australia\")\n}\nmodel Trip {\n   id : TripId inherits String\n   destination : Country\n}\nservice TripApi {\n   operation listTrips():Trip[]\n}",
+    "query": "// The service returns \"new zealand\" and \"AUSTRALIA\".\n// Lenient matching resolves both, case-insensitively,\n// to the canonical enum values.\nfind { Trip[] }",
+    "expectedJson": "[{\"id\":\"T1\",\"destination\":\"New Zealand\"},{\"id\":\"T2\",\"destination\":\"Australia\"}]",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "listTrips",
+        "response": "[{\"id\":\"T1\",\"destination\":\"new zealand\"},{\"id\":\"T2\",\"destination\":\"AUSTRALIA\"}]"
+      }
+    ],
+    "readme": "",
+    "layout": {
+      "showDiagram": false,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    The service returns `"new zealand"` and `"AUSTRALIA"` in mixed case; the `lenient` enum resolves both to their canonical values.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 #### Special Characters in Lenient Matching
 
 ```taxi
@@ -405,6 +464,33 @@ Default values work with both names and values:
 - `"UK"` resolves to `Country.UNKNOWN`
 - Can be combined with lenient matching
 - Only one default value is allowed per enum
+
+<PlaygroundSnippet
+  title = 'Default enum value for unmatched inputs'
+  scenario={{
+    "schema": "enum Country {\n   NZ(\"New Zealand\"),\n   AUS(\"Australia\"),\n   default UNKNOWN(\"Unknown\")\n}\nmodel Trip {\n   id : TripId inherits String\n   destination : Country\n}\nservice TripApi {\n   operation listTrips():Trip[]\n}",
+    "query": "// \"New Zealand\" matches a member; \"Narnia\" matches nothing,\n// so it falls back to the default, UNKNOWN.\nfind { Trip[] }",
+    "expectedJson": "[{\"id\":\"T1\",\"destination\":\"New Zealand\"},{\"id\":\"T2\",\"destination\":\"UNKNOWN\"}]",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "listTrips",
+        "response": "[{\"id\":\"T1\",\"destination\":\"New Zealand\"},{\"id\":\"T2\",\"destination\":\"Narnia\"}]"
+      }
+    ],
+    "readme": "",
+    "layout": {
+      "showDiagram": false,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }
+  }>
+  <PlaygroundSnippet.Description>
+    `"Narnia"` matches no member, so it resolves to the `default` member, `UNKNOWN`.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ### Synonyms
 

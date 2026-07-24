@@ -4,6 +4,7 @@ description: Learn how to describe your APIs and data sources using Taxi service
 ---
 
 import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
 
 A service in Taxi describes APIs and data sources in your system. Services tell Taxi where to find data, whether that's in REST APIs, databases, or message queues.
 
@@ -23,6 +24,32 @@ service CustomerApi {
   Services define data locations for Taxi queries. When querying for data like customers or orders, Taxi uses these definitions to determine which APIs to call.
 </Callout>
 
+<PlaygroundSnippet
+  title='Querying a defined service'
+  scenario={{
+    "schema": "closed model Customer {\n   id : CustomerId inherits String\n   firstName : FirstName inherits String\n   lastName : LastName inherits String\n}\n\nservice CustomerApi {\n   operation listCustomers() : Customer[]\n}",
+    "query": "// The 'find' asks for Customer data; TaxiQL uses the service\n// definition above to work out that listCustomers() provides it.\nfind { Customer[] }",
+    "expectedJson": "[{\"id\":\"1\",\"firstName\":\"Jimmy\",\"lastName\":\"Smith\"},{\"id\":\"2\",\"firstName\":\"Sarah\",\"lastName\":\"Jones\"}]",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "listCustomers",
+        "response": "[\n  { \"id\": \"1\", \"firstName\": \"Jimmy\", \"lastName\": \"Smith\" },\n  { \"id\": \"2\", \"firstName\": \"Sarah\", \"lastName\": \"Jones\" }\n]"
+      }
+    ],
+    "readme": "",
+    "layout": {
+      "showDiagram": true,
+      "showReadme": false,
+      "showQuery": true,
+      "showSchema": true
+    }
+  }}>
+  <PlaygroundSnippet.Description>
+    The `CustomerApi` service tells TaxiQL that `listCustomers()` is a source of `Customer[]` data, so a plain `find` for `Customer[]` knows to call it.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 ## Service Types
 
 ### REST APIs
@@ -38,7 +65,7 @@ service CustomerApi {
    
    // Resolves to GET https://api.example.com/v1/customers/{id}
    @HttpOperation(method = "GET", url = "/customers/{id}")
-   operation getCustomer( @PathVariable(name = "id") id: CustomerId ):Customer
+   operation getCustomer( @PathVariable(value = "id") id: CustomerId ):Customer
 }
 ```
 
@@ -95,7 +122,7 @@ service OrderApi {
    // PUT with path parameter
    @HttpOperation(method = "PUT", url = "/orders/{orderId}/status")
    operation updateStatus(
-      @PathVariable(name = "orderId") id: OrderId,
+      @PathVariable(value = "orderId") id: OrderId,
       @HttpRequestBody status: OrderStatus
    ):Order
 }
@@ -111,16 +138,18 @@ model Money {
    amount : Decimal
 }
 
-// Contract ensures output currency matches targetCurrency
-operation convertCurrency(
-   input: Money,
-   targetCurrency: CurrencyCode
-) : Money(currency = targetCurrency)
+service ConversionService {
+   // Contract ensures output currency matches targetCurrency
+   operation convertCurrency(
+      input: Money,
+      targetCurrency: CurrencyCode
+   ) : Money(CurrencyCode == targetCurrency)
 
-// Contract specifies output derives from input
-operation normalizeAddress(
-   input: Address
-) : NormalizedAddress( from input )
+   // Contract specifies output derives from input
+   operation normalizeAddress(
+      input: Address
+   ) : NormalizedAddress( from input, ... )
+}
 ```
 
 <Callout type="warning" title="Contract Validation">
@@ -184,7 +213,7 @@ write operation updatePerson(Person):Person
 query UpdatePersonName {
    // TaxiQL will construct a Person object using available fields
    given { 
-      id: PersonId = "123"
+      id: PersonId = "123",
       name: PersonName = "Alice"
    }
    call PersonService::updatePerson
