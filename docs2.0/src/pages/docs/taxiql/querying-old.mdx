@@ -378,11 +378,11 @@ You can use a spread operator (`...`) to include all fields (or exclude certain 
 
 ```taxi
 find { Order[] } as {
-   ...            // Include all Order fields
    tracking: {    // Add extra fields
       location: Location
       status: ShipmentStatus
    }
+   ...            // Include all Order fields
 }[]
 
 // Exclude specific fields
@@ -469,7 +469,7 @@ model Film {
   cast : Actor[]
 }
 
-find { Film ) as { 
+find { Film } as { 
    // this scope contains an entire film record
 }
 ```
@@ -675,11 +675,11 @@ model Customer {
 service CustomerService {
    // Can be called when projecting, because
    // Person has an @Id of type PersonId
-   findCustomer(CustomerId):Customer
+   operation findCustomer(CustomerId):Customer
 
    // Cannot be called when projecting, because
    // Person has an @Id, and it isn't PersonName
-   findCustomerByName(CustomerName):Customer
+   operation findCustomerByName(CustomerName):Customer
 }
 ```
 

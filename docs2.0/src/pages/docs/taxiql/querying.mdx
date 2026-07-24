@@ -813,7 +813,7 @@ find { Customer }
 
 // Multiple values
 given {
-   status : OrderStatus = 'PENDING'
+   status : OrderStatus = 'PENDING',
    customerId : CustomerId = '123'
 }
 find { Order[] }

@@ -25,12 +25,12 @@ In Taxi, parameters are primarily defined by their type:
 // Basic function - parameter defined by type
 function upperTrim(String): String -> String.trim().upperCase()
 
-// Multiple parameters by type
-function concat(String, String): String
+// Multiple parameters by type (signature only, so uses 'declare')
+declare function concat(String, String): String
 
 // Optional variable names for readability
 function upperTrim(text: String): String -> text.trim().upperCase()
-function concat(first: String, second: String): String
+declare function concat(first: String, second: String): String
 ```
 
 ### Parameter access patterns
@@ -276,8 +276,9 @@ They follow the same type-centric parameter approach:
 
 ```taxi
 // Function accepting a lambda
-declare function map<T, R>(items: T[], mapper: (T) -> R): R[]
-declare function filter<T>(items: T[], predicate: (T) -> Boolean): T[]
+// Type parameters are declared before the function name
+declare function <T, R> map(items: T[], mapper: (T) -> R): R[]
+declare function <T> filter(items: T[], predicate: (T) -> Boolean): T[]
 
 // Usage with type-based parameters
 type CustomerNames = map(Customer[], (Customer) -> Customer::Name)
@@ -291,7 +292,7 @@ type ActiveCustomers = filter(Customer[], (c: Customer) -> c::IsActive)
 ### Multiple parameter lambdas
 
 ```taxi
-declare function reduce<T, R>(
+declare function <T, R> reduce(
    items: T[], 
    initial: R, 
    reducer: (R, T) -> R

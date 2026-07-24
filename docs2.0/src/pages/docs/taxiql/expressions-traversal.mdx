@@ -75,60 +75,68 @@ find { Flight[] } as {
   Expression types can only reference other types, not field names. They provide reusable business logic.
 </Callout>
 
-### Using expression types to filter collections
+### Filtering and transforming collections
 
-Create types that filter or transform collections:
+An expression type can filter a collection down to a **single** item.
+To return a **collection**, use a function instead - expression types may not return arrays:
 
 ```taxi
 type IsActive inherits Boolean
 type IsPrimary inherits Boolean
 
-// Filter to single item
+// Expression type - filters to a single item
 type ActiveAddress inherits Address = 
    (Address[]) -> Address[].single((IsActive) -> IsActive == true)
 
-// Filter to collection
-type ActiveAddresses inherits Address[] = 
-   (Address[]) -> Address[].filter((IsActive) -> IsActive == true)
+// Function - returns a collection
+function activeAddresses(Address[]): Address[] ->
+   Address[].filter((IsActive) -> IsActive == true)
 
 // With negation
-type InactiveAddresses inherits Address[] = 
-   (Address[]) -> Address[].filter((IsActive) -> IsActive != true)
+function inactiveAddresses(Address[]): Address[] ->
+   Address[].filter((IsActive) -> IsActive != true)
 ```
 
 ### Collection operations
 
 ```taxi
-// single - find one item
+// single - find one item (returns a single value, so it's an expression type)
 type PrimaryContact = 
    (Contact[]) -> Contact[].single((IsPrimary) -> IsPrimary == true)
 
-// filter - find multiple items
-type ActiveContacts = 
-   (Contact[]) -> Contact[].filter((IsActive) -> IsActive == true)
+// filter - find multiple items (returns a collection, so it's a function)
+function activeContacts(Contact[]): Contact[] ->
+   Contact[].filter((IsActive) -> IsActive == true)
 
-// map - transform items
-type ContactNames = 
-   (Contact[]) -> Contact[].map((Contact) -> Contact::FullName)
+// map - transform items (returns a collection, so it's a function)
+function contactNames(Contact[]): String[] ->
+   Contact[].map((Contact) -> Contact::FullName)
 ```
 
 ## Combining traversal and expressions
 
-Expression types can be traversed using standard type traversal
+Expression types can be traversed using standard type traversal.
+Here `PrimaryContact` filters a collection down to a single item, and `PrimaryEmail`
+traverses into that result to read a field:
 
-```taxi
-// Expression type using traversal
-type PrimaryEmail inherits EmailAddress = 
-   PrimaryContact::EmailAddress
-
-// In a query
-find { Case } as {
-   // Combines traversal with expression types
-   mainContactEmail: PrimaryApplicant::ActiveAddress::EmailAddress
-   // Multiple levels of expression types
-   primaryPhone: PrimaryContact::PreferredPhone
-}
-```
+<PlaygroundSnippet
+  title="Traversing through an expression type"
+  scenario={{
+    "schema": "type ContactName inherits String\ntype EmailAddress inherits String\ntype IsPrimary inherits Boolean\n\nmodel Contact {\n   name : ContactName\n   email : EmailAddress\n   isPrimary : IsPrimary\n}\n\n// Filter a collection down to a single item\ntype PrimaryContact = (Contact[]) -> Contact[].single((IsPrimary) -> IsPrimary == true)\n\n// Traverse into that result to read a field\ntype PrimaryEmail inherits EmailAddress = PrimaryContact::EmailAddress\n\nservice ContactService {\n   operation getContacts(): Contact[]\n}",
+    "query": "find { Contact[] } as {\n   contact : ContactName\n   // Resolves the primary contact, then traverses to its email\n   primaryEmail : PrimaryEmail\n}[]",
+    "expectedJson": "[{\"contact\":\"Alice\",\"primaryEmail\":\"bob@corp.com\"},{\"contact\":\"Bob\",\"primaryEmail\":\"bob@corp.com\"},{\"contact\":\"Carol\",\"primaryEmail\":\"bob@corp.com\"}]",
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "getContacts",
+        "response": "[{\"name\":\"Alice\",\"email\":\"alice@corp.com\",\"isPrimary\":false},{\"name\":\"Bob\",\"email\":\"bob@corp.com\",\"isPrimary\":true},{\"name\":\"Carol\",\"email\":\"carol@corp.com\",\"isPrimary\":false}]"
+      }
+    ]
+  }}>
+  <PlaygroundSnippet.Description>
+    `PrimaryEmail` resolves `PrimaryContact` (the single primary contact) and then traverses to its `EmailAddress`
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ## Data discovery in expressions
 
@@ -153,7 +161,7 @@ find { Order[] } as {
 ## Conditional expressions
 
 ```taxi
-type PricingTier = when {
+type PricingTier inherits String = when {
    OrderTotal > 1000 -> "Premium"
    OrderTotal > 100 -> "Standard"
    else -> "Basic"
@@ -165,9 +173,10 @@ type PricingTier = when {
 ### Nested lambda expressions
 
 ```taxi
-// Find customers with active premium accounts
-type PremiumActiveCustomers = 
-   (Customer[]) -> Customer[]
+// Find customers with active premium accounts.
+// Returns a collection, so this is a function (not an expression type).
+function premiumActiveCustomers(Customer[]): Customer[] ->
+   Customer[]
       .filter((HasAccount) -> HasAccount == true)
       .filter((Account) -> Account::Status == "Premium")
       .filter((Account) -> Account::IsActive == true)
@@ -200,7 +209,7 @@ type ProfitMargin = NetProfit / Revenue * 100
 ### Dynamic categorization
 
 ```taxi
-type CustomerSegment = when {
+type CustomerSegment inherits String = when {
    LifetimeValue > 10000 && LastOrderDays < 30 -> "VIP Active"
    LifetimeValue > 10000 -> "VIP Dormant"  
    LastOrderDays < 90 -> "Regular Active"

@@ -472,9 +472,10 @@ type ChurnRisk inherits String = when {
 Chain operations for complex transformations:
 
 ```taxi
-// Multi-step filtering and transformation
-type PremiumActiveProducts inherits Product[] = 
-   (Product[]) -> Product[]
+// Multi-step filtering and transformation.
+// Returns a collection, so this is a function (expression types may not return arrays).
+function premiumActiveProducts(Product[]): Product[] ->
+   Product[]
       .filter((IsActive) -> IsActive == true)
       .filter((Price) -> Price > 100)
       .filter((Rating) -> Rating >= 4.5)

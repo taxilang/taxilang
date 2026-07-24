@@ -4,6 +4,7 @@ description: Transform and combine data from multiple sources using TaxiQL proje
 ---
 
 import { Callout } from '@/components/docs/Callout';
+import PlaygroundSnippet from "@/components/PlaygroundSnippet";
 
 ## Understanding projections
 
@@ -47,6 +48,20 @@ model CustomerTransaction {
 find { Purchase[] } as CustomerTransaction[]
 ```
 
+<PlaygroundSnippet
+  title='Project to a named type'
+  scenario={{
+  "schema": "model Purchase {\n   transactionId : TransactionId inherits String\n   customerName : CustomerName inherits String\n   price : Price inherits Decimal\n}\n\nmodel CustomerTransaction {\n   transactionId : TransactionId\n   name : CustomerName\n   price : Price\n}",
+  "query": "given { purchases : Purchase[] = [\n   { transactionId: 'T1', customerName: 'Alice', price: 10.5 },\n   { transactionId: 'T2', customerName: 'Bob', price: 22.0 }\n] }\nfind { Purchase[] } as CustomerTransaction[]",
+  "expectedJson": "[{\"transactionId\":\"T1\",\"name\":\"Alice\",\"price\":10.5},{\"transactionId\":\"T2\",\"name\":\"Bob\",\"price\":22.0}]",
+  "parameters": {},
+  "stubs": []
+}}>
+  <PlaygroundSnippet.Description>
+    Each `Purchase` is reshaped into the reusable `CustomerTransaction` model. Fields are matched by type, so `customerName` (a `CustomerName`) populates the model's `name` field.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 ## Field selection
 
 Field selection gives you fine-grained control over which data to include in your projections, allowing you to optimize queries by only requesting the fields you actually need.
@@ -67,6 +82,20 @@ find { Order[] } as {
    status    // Selects OrderStatus
 }[]
 ```
+
+<PlaygroundSnippet
+  title='Select a subset of fields'
+  scenario={{
+  "schema": "model Order {\n   id : OrderId inherits String\n   status : OrderStatus inherits String\n   total : OrderTotal inherits Decimal\n}",
+  "query": "given { orders : Order[] = [\n   { id: 'A1', status: 'SHIPPED', total: 10.5 },\n   { id: 'A2', status: 'PENDING', total: 22.0 }\n] }\nfind { Order[] } as {\n   id\n   status\n}[]",
+  "expectedJson": "[{\"id\":\"A1\",\"status\":\"SHIPPED\"},{\"id\":\"A2\",\"status\":\"PENDING\"}]",
+  "parameters": {},
+  "stubs": []
+}}>
+  <PlaygroundSnippet.Description>
+    Naming just `id` and `status` selects those fields and infers their types from the source. `total` is dropped from the result.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ### Spread operator
 
@@ -89,6 +118,20 @@ find { Order[] } as {
   The spread operator must be the last entry in your field list.
 </Callout>
 
+<PlaygroundSnippet
+  title='Spread all fields except some'
+  scenario={{
+  "schema": "model Order {\n   id : OrderId inherits String\n   status : OrderStatus inherits String\n   total : OrderTotal inherits Decimal\n   customer : CustomerName inherits String\n}",
+  "query": "given { orders : Order[] = [\n   { id: 'A1', status: 'SHIPPED', total: 10.5, customer: 'Alice' },\n   { id: 'A2', status: 'PENDING', total: 22.0, customer: 'Bob' }\n] }\nfind { Order[] } as {\n   ... except { total, customer }\n}[]",
+  "expectedJson": "[{\"id\":\"A1\",\"status\":\"SHIPPED\"},{\"id\":\"A2\",\"status\":\"PENDING\"}]",
+  "parameters": {},
+  "stubs": []
+}}>
+  <PlaygroundSnippet.Description>
+    `...` pulls in every field, and `except { total, customer }` removes the two you don't want - leaving `id` and `status`.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 ## Shaping projected collections
 
 Just like a `find`, a projected collection can carry [collection options](/docs/taxiql/querying#collection-options) — `limit`, `offset`, `orderBy`, `uniqueBy` and cursor pagination.
@@ -104,6 +147,22 @@ find { Person[](limit: 100) } as {
 
 Because these options sit on the projection's `[]`, they apply *after* projection.
 That's a different phase from limiting the source fetch: `find { Person[](limit: 100) } as { ... }[](limit: 10)` fetches 100 and returns 10, whereas `find { Person[](limit: 10) } as { ... }[]` only ever fetches 10.
+
+<PlaygroundSnippet
+  title='Shape the projected collection'
+  scenario={{
+  "schema": "model Person {\n   name : PersonName inherits String\n   dateOfBirth : DateOfBirth inherits Date\n}\n\nservice PersonApi {\n   operation listPeople() : Person[]\n}",
+  "query": "find { Person[] } as {\n   name : PersonName\n   dateOfBirth : DateOfBirth\n}[](limit: 2, orderBy: DateOfBirth desc)",
+  "expectedJson": "[{\"name\":\"Dave\",\"dateOfBirth\":\"2001-07-30\"},{\"name\":\"Alice\",\"dateOfBirth\":\"1990-05-01\"}]",
+  "parameters": {},
+  "stubs": [
+    { "operationName": "listPeople", "response": "[\n { \"name\": \"Alice\", \"dateOfBirth\": \"1990-05-01\" },\n { \"name\": \"Carol\", \"dateOfBirth\": \"1978-11-23\" },\n { \"name\": \"Dave\", \"dateOfBirth\": \"2001-07-30\" }\n]" }
+  ]
+}}>
+  <PlaygroundSnippet.Description>
+    All three people are fetched and projected, then the options on the projection's `[]` order them by date of birth (newest first) and keep the first two.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 Nested collection fields can be shaped the same way:
 
@@ -328,6 +387,23 @@ find { Purchase[] } as {
    customerName : CustomerName
 }[]
 ```
+
+<PlaygroundSnippet
+  title='Enrich from another service'
+  scenario={{
+  "schema": "model Purchase {\n   customerId : CustomerId inherits String\n   amount : Amount inherits Decimal\n}\n\nmodel Customer {\n   @Id customerId : CustomerId\n   name : CustomerName inherits String\n}\n\nservice CustomerService {\n   operation listPurchases() : Purchase[]\n   operation findCustomer(CustomerId) : Customer\n}",
+  "query": "find { Purchase[] } as {\n   amount : Amount\n   customerName : CustomerName\n}[]",
+  "expectedJson": "[{\"amount\":10,\"customerName\":\"Alice\"},{\"amount\":20,\"customerName\":\"Bob\"}]",
+  "parameters": {},
+  "stubs": [
+    { "operationName": "listPurchases", "response": "[\n { \"customerId\": \"c1\", \"amount\": 10 },\n { \"customerId\": \"c2\", \"amount\": 20 }\n]" },
+    { "operationName": "findCustomer", "response": "", "conditionalResponses": [ { "inputs": [ { "name": "p0", "value": "c1" } ], "response": { "body": "{ \"customerId\": \"c1\", \"name\": \"Alice\" }" } }, { "inputs": [ { "name": "p0", "value": "c2" } ], "response": { "body": "{ \"customerId\": \"c2\", \"name\": \"Bob\" }" } } ] }
+  ]
+}}>
+  <PlaygroundSnippet.Description>
+    `Purchase` has no name, only a `customerId`. TaxiQL calls `findCustomer` (keyed by the `@Id` on `Customer`) for each purchase to resolve `CustomerName`.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ### @Id attribute rules
 
