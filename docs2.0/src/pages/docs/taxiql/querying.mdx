@@ -44,6 +44,7 @@ Here's some interactive examples:
   scenario={{
     "schema": "closed model Person {\n    firstName : FirstName inherits String\n    lastName : LastName inherits String\n    age : Age inherits Int\n}\n\nservice PersonApi {\n    operation listPeople():Person[]\n    operation findPerson( FirstName ):Person(...)\n}\n",
     "query": "// Find all the people\nfind { Person[] }",
+    "expectedJson": "[{\"firstName\":\"Jim\",\"lastName\":\"Jackson\",\"age\":38},{\"firstName\":\"Alice\",\"lastName\":\"Jackson\",\"age\":34},{\"firstName\":\"Annie\",\"lastName\":\"Jackson\",\"age\":12}]",
     "parameters": {},
     "stubs": [
       {
@@ -70,6 +71,7 @@ Here's some interactive examples:
   scenario={{
     "schema": "closed model Person {\n    firstName : FirstName inherits String\n    lastName : LastName inherits String\n    age : Age inherits Int\n}\n\nservice PersonApi {\n    operation listPeople():Person[]\n    operation findPerson( FirstName ):Person(...)\n}\n",
     "query": "// Call an operation that specifically returns a person\n// looked up by their first name\n// This query matches the operation defined as:\n// operation findPerson( FirstName ):Person(...)\nfind { Person(FirstName == 'Jim') }",
+    "expectedJson": "{\"firstName\":\"Jim\",\"lastName\":\"Jackson\",\"age\":38}",
     "parameters": {},
     "stubs": [
       {
@@ -104,7 +106,7 @@ Here's some interactive examples:
   }
   }>
   <PlaygroundSnippet.Description>
-    Adding contraints to the data being fetched controls the APIs that are called, only calling operations that satisfy the constraints
+    Adding constraints to the data being fetched controls the APIs that are called, only calling operations that satisfy the constraints
   </PlaygroundSnippet.Description>
 </PlaygroundSnippet>
 
@@ -117,6 +119,7 @@ Learn more about [server-side filtering and constraints](#server-side-constraint
   scenario={{
     "schema": "closed model Person {\n    firstName : FirstName inherits String\n    lastName : LastName inherits String\n    age : Age inherits Int\n}\n\nservice PersonApi {\n    operation listPeople():Person[]\n    operation findPerson( FirstName ):Person(...)\n}\n",
     "query": "// Fetch all the people from the server, then \n// filter those to people younger than 20\nfind { Person[].filter( (Age) -> Age < 20) }",
+    "expectedJson": "{\"firstName\":\"Annie\",\"lastName\":\"Jackson\",\"age\":12}",
     "parameters": {},
     "stubs": [
       {
@@ -138,14 +141,14 @@ Fetches data by calling an operation, then filters the result
   </PlaygroundSnippet.Description>
 </PlaygroundSnippet>
 
-Learn more about [client-side filtering](#client-side-constraints) and [expressions](/docs/taxiql/expressions-traversal)
+Learn more about [client-side filtering](#client-side-filtering) and [expressions](/docs/taxiql/expressions-traversal)
 
 ## Navigating data structures
 
 You can access properties in models in two ways:
 
- - Using semantic types (preferred) - `Customer::AddressLine``
- - Using property names (classic, but not recommended) - `customer.addressLine``
+ - Using semantic types (preferred) - `Customer::AddressLine`
+ - Using property names (classic, but not recommended) - `customer.addressLine`
 
 You can also mix 'n' match these approaches.
 
@@ -190,6 +193,7 @@ Customer::AddressLine1
   scenario={{
     "schema": "model Customer {\n    address : Address\n}\nmodel Address {\n    houseNumber: HouseNumber inherits String\n    line1: AddressLine1 inherits String\n    postcode: PostCode inherits String\n}",
     "query": "import Address\nimport Customer\nimport AddressLine1\ngiven { Customer = {\n    address: {\n        houseNumber: '5a',\n        line1: 'Semantic Ave',\n        postcode: 'SW2 4NN'\n    }\n}}\nfind { \n    // Request simply by type - requires the type be unamgibuous\n    addressLine1: AddressLine1\n    // Find AddressLine1 anywhere in a customer type\n    customerAddressLine1: Customer::AddressLine1\n    // Or be more specific, by describing the entire structure:\n    mostSpecificAddressLine1: Customer::Address::AddressLine1\n}",
+    "expectedJson": "{\"addressLine1\":\"Semantic Ave\",\"customerAddressLine1\":\"Semantic Ave\",\"mostSpecificAddressLine1\":\"Semantic Ave\"}",
     "parameters": {},
     "stubs": [],
     "readme": "",
@@ -226,6 +230,7 @@ For example:
   scenario={{
     "schema": "model FlightBooking {\n    passengers: Passenger[]\n}\nmodel Passenger {\n    name : PersonName inherits String\n}",
     "query": "given {\n    FlightBooking = {\n        passengers: [\n            { name: 'Jim'},\n            { name: 'Jill'}\n        ]\n    }\n}\nfind { \n    // This returns null, as PersonName is not unique\n    passengerName: PersonName\n}",
+    "expectedJson": "{\"passengerName\":null}",
     "parameters": {},
     "stubs": [],
     "readme": "",
@@ -252,6 +257,7 @@ selected instance unambiguous:
   scenario={{
     "schema": "model FlightBooking {\n    passengers: Passenger[]\n}\nmodel Passenger {\n    name : PersonName inherits String\n}",
     "query": "given {\n    FlightBooking = {\n        passengers: [\n            { name: 'Jim'},\n            { name: 'Jill'}\n        ]\n    }\n}\nfind { \n    // Returns all PersonName instances as an array\n    allPassengerNames: PersonName[]\n    // Navigate to specific passenger by index, then access property\n    firstPassengerName: Passenger[].getAtIndex(0).name\n    // Navigate to specific passenger, then access by type\n    secondPassengerName: Passenger[].getAtIndex(1)::PersonName\n}",
+    "expectedJson": "{\"allPassengerNames\":[\"Jim\",\"Jill\"],\"firstPassengerName\":\"Jim\",\"secondPassengerName\":\"Jill\"}",
     "parameters": {},
     "stubs": [],
     "readme": "",
@@ -293,6 +299,7 @@ customer.profile.email
   scenario={{
     "schema": "model Customer {\n    address : Address\n}\nmodel Address {\n    houseNumber: HouseNumber inherits String\n    line1: AddressLine1 inherits String\n    postcode: PostCode inherits String\n}",
     "query": "given { \n    // Note that the customer variable is named here.\n    customer: Customer = {\n    address: {\n        houseNumber: '5a',\n        line1: 'Semantic Ave',\n        postcode: 'SW2 4NN'\n    }\n}}\nfind { \n    // Accessing a property by chaining property access\n    addressLine1: String = customer.address.line1\n    \n    // mixing property name access with type references is also possible\n    postcode: customer.address::PostCode\n}",
+    "expectedJson": "{\"addressLine1\":\"Semantic Ave\",\"postcode\":\"SW2 4NN\"}",
     "parameters": {},
     "stubs": [],
     "readme": "",
@@ -357,13 +364,13 @@ For additional filtering after data retrieval:
 
 ```taxi
 // Filter applied after data is fetched
-find { Customer[].filter(FirstName -> FirstName == 'Jimmy') }
+find { Customer[].filter((FirstName) -> FirstName == 'Jimmy') }
 
 // Multiple conditions
 find { 
-   Customer[].filter(customer -> 
-      customer::FirstName == 'Jimmy' && 
-      customer::Age > 21
+   Customer[].filter((Customer) -> 
+      Customer::FirstName == 'Jimmy' && 
+      Customer::Age > 21
    ) 
 }
 ```
@@ -371,6 +378,48 @@ find {
 <Callout type="note" title="Performance consideration">
   Server-side constraints are more efficient as they reduce data transfer. Client-side filtering is more flexible but may result in more data being transferred.
 </Callout>
+
+<PlaygroundSnippet
+  title='Client-side filtering (single condition)'
+  scenario={{
+  "schema": "model Customer {\n   firstName : FirstName inherits String\n   lastName : LastName inherits String\n   age : Age inherits Int\n}",
+  "query": "given {\n   customers : Customer[] = [\n      { firstName: 'Jimmy', lastName: 'Smith', age: 30 },\n      { firstName: 'Jimmy', lastName: 'Jones', age: 45 },\n      { firstName: 'Jimmy', lastName: 'Fry', age: 18 },\n      { firstName: 'Sarah', lastName: 'Smith', age: 40 }\n   ]\n}\nfind { Customer[].filter((FirstName) -> FirstName == 'Jimmy') }",
+  "expectedJson": "[{\"firstName\":\"Jimmy\",\"lastName\":\"Smith\",\"age\":30},{\"firstName\":\"Jimmy\",\"lastName\":\"Jones\",\"age\":45},{\"firstName\":\"Jimmy\",\"lastName\":\"Fry\",\"age\":18}]",
+  "parameters": {},
+  "stubs": [],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    Fetches every customer, then keeps only those whose `FirstName` is `Jimmy`.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+<PlaygroundSnippet
+  title='Client-side filtering (multiple conditions)'
+  scenario={{
+  "schema": "model Customer {\n   firstName : FirstName inherits String\n   lastName : LastName inherits String\n   age : Age inherits Int\n}",
+  "query": "given {\n   customers : Customer[] = [\n      { firstName: 'Jimmy', lastName: 'Smith', age: 30 },\n      { firstName: 'Jimmy', lastName: 'Jones', age: 45 },\n      { firstName: 'Jimmy', lastName: 'Fry', age: 18 },\n      { firstName: 'Sarah', lastName: 'Smith', age: 40 }\n   ]\n}\nfind { Customer[].filter((Customer) -> Customer::FirstName == 'Jimmy' && Customer::Age > 21) }",
+  "expectedJson": "[{\"firstName\":\"Jimmy\",\"lastName\":\"Smith\",\"age\":30},{\"firstName\":\"Jimmy\",\"lastName\":\"Jones\",\"age\":45}]",
+  "parameters": {},
+  "stubs": [],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    Combine conditions with `&&`. Naming the item `Customer` lets you read its fields by type - here only the Jimmys older than 21 remain.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ## Collection options
 
@@ -380,6 +429,32 @@ They're written after the array marker, alongside an optional predicate:
 ```taxi
 find { Person[](CountryCode == 'GB', limit: 10, orderBy: DateOfBirth desc) }
 ```
+
+<PlaygroundSnippet
+  title='Predicate, limit and order together'
+  scenario={{
+  "schema": "model Person {\n   id : PersonId inherits String\n   name : PersonName inherits String\n   country : CountryCode inherits String\n   dateOfBirth : DateOfBirth inherits Date\n   email : EmailAddress inherits String\n}\n\nservice PersonApi {\n   operation findPeopleByCountry(CountryCode):Person[](...)\n}",
+  "query": "find { Person[](CountryCode == 'GB', limit: 2, orderBy: DateOfBirth desc) }",
+  "expectedJson": "[{\"id\":\"4\",\"name\":\"Dave\",\"country\":\"GB\",\"dateOfBirth\":\"2001-07-30\",\"email\":\"dave@example.com\"},{\"id\":\"1\",\"name\":\"Alice\",\"country\":\"GB\",\"dateOfBirth\":\"1990-05-01\",\"email\":\"alice@example.com\"}]",
+  "parameters": {},
+  "stubs": [
+    {
+      "operationName": "findPeopleByCountry",
+      "response": "[\n  { \"id\": \"1\", \"name\": \"Alice\", \"country\": \"GB\", \"dateOfBirth\": \"1990-05-01\", \"email\": \"alice@example.com\" },\n  { \"id\": \"3\", \"name\": \"Carol\", \"country\": \"GB\", \"dateOfBirth\": \"1978-11-23\", \"email\": \"carol@example.com\" },\n  { \"id\": \"4\", \"name\": \"Dave\", \"country\": \"GB\", \"dateOfBirth\": \"2001-07-30\", \"email\": \"dave@example.com\" }\n]"
+    }
+  ],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    Fetches people in `GB`, orders them by date of birth (newest first), then keeps the first two.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 Collection options describe *what* the result should look like, not *how* to compute it.
 An option-carrying collection reads as: an optional single predicate first (`CountryCode == 'GB'`, which restricts which values match), followed by zero or more named options (`limit: 10`, `orderBy: DateOfBirth desc`, which shape the resulting collection).
@@ -428,6 +503,32 @@ find { Person[](orderBy: PersonName) }
 find { Person[](orderBy: [DateOfBirth desc, PersonName asc]) }
 ```
 
+<PlaygroundSnippet
+  title='Ordering by multiple fields'
+  scenario={{
+  "schema": "model Person {\n   id : PersonId inherits String\n   name : PersonName inherits String\n   country : CountryCode inherits String\n   dateOfBirth : DateOfBirth inherits Date\n   email : EmailAddress inherits String\n}\n\nservice PersonApi {\n   operation listPeople():Person[]\n}",
+  "query": "find { Person[](orderBy: [DateOfBirth desc, PersonName asc]) }",
+  "expectedJson": "[{\"id\":\"1\",\"name\":\"Alice\",\"country\":\"GB\",\"dateOfBirth\":\"1990-05-01\",\"email\":\"alice@example.com\"},{\"id\":\"2\",\"name\":\"Bob\",\"country\":\"US\",\"dateOfBirth\":\"1990-05-01\",\"email\":\"bob@example.com\"},{\"id\":\"3\",\"name\":\"Carol\",\"country\":\"GB\",\"dateOfBirth\":\"1978-11-23\",\"email\":\"carol@example.com\"}]",
+  "parameters": {},
+  "stubs": [
+    {
+      "operationName": "listPeople",
+      "response": "[\n  { \"id\": \"1\", \"name\": \"Alice\", \"country\": \"GB\", \"dateOfBirth\": \"1990-05-01\", \"email\": \"alice@example.com\" },\n  { \"id\": \"2\", \"name\": \"Bob\", \"country\": \"US\", \"dateOfBirth\": \"1990-05-01\", \"email\": \"bob@example.com\" },\n  { \"id\": \"3\", \"name\": \"Carol\", \"country\": \"GB\", \"dateOfBirth\": \"1978-11-23\", \"email\": \"carol@example.com\" }\n]"
+    }
+  ],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    Orders by date of birth descending, breaking ties by name ascending. Alice and Bob share a birth date, so name decides their order.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 Multiple order terms must be wrapped in a list.
 Writing them as bare comma-separated terms isn't allowed, as the comma is ambiguous with the surrounding option list.
 
@@ -443,6 +544,32 @@ find { Person[](uniqueBy: PersonId) }
 // One person per (CountryCode, NationalInsuranceNumber) pair
 find { Person[](uniqueBy: [CountryCode, NationalInsuranceNumber]) }
 ```
+
+<PlaygroundSnippet
+  title='Deduplicating with uniqueBy'
+  scenario={{
+  "schema": "model Person {\n   id : PersonId inherits String\n   name : PersonName inherits String\n   country : CountryCode inherits String\n   dateOfBirth : DateOfBirth inherits Date\n   email : EmailAddress inherits String\n}\n\nservice PersonApi {\n   operation listPeople():Person[]\n}",
+  "query": "find { Person[](uniqueBy: [CountryCode, EmailAddress]) }",
+  "expectedJson": "[{\"id\":\"1\",\"name\":\"Alice\",\"country\":\"GB\",\"dateOfBirth\":\"1990-05-01\",\"email\":\"shared@example.com\"},{\"id\":\"3\",\"name\":\"Carol\",\"country\":\"US\",\"dateOfBirth\":\"1978-11-23\",\"email\":\"shared@example.com\"}]",
+  "parameters": {},
+  "stubs": [
+    {
+      "operationName": "listPeople",
+      "response": "[\n  { \"id\": \"1\", \"name\": \"Alice\", \"country\": \"GB\", \"dateOfBirth\": \"1990-05-01\", \"email\": \"shared@example.com\" },\n  { \"id\": \"2\", \"name\": \"Bob\", \"country\": \"GB\", \"dateOfBirth\": \"1985-03-12\", \"email\": \"shared@example.com\" },\n  { \"id\": \"3\", \"name\": \"Carol\", \"country\": \"US\", \"dateOfBirth\": \"1978-11-23\", \"email\": \"shared@example.com\" }\n]"
+    }
+  ],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    Keeps one person per `(CountryCode, EmailAddress)` pair. Alice and Bob share both, so Bob is dropped; Carol's country differs, so she stays.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 Because it keys on semantic value, `uniqueBy` isn't the same as a generic `.distinct()` — it de-duplicates by the meaning of the requested type(s).
 
@@ -470,6 +597,34 @@ query FindPeople(maxRows: Int) {
 }
 ```
 
+<PlaygroundSnippet
+  title='Passing an option from a query parameter'
+  scenario={{
+  "schema": "model Person {\n   id : PersonId inherits String\n   name : PersonName inherits String\n   country : CountryCode inherits String\n   dateOfBirth : DateOfBirth inherits Date\n   email : EmailAddress inherits String\n}\n\nservice PersonApi {\n   operation listPeople():Person[]\n}",
+  "query": "query FindPeople(maxRows: Int) {\n   find { Person[](limit: maxRows) }\n}",
+  "expectedJson": "[{\"id\":\"1\",\"name\":\"Alice\",\"country\":\"GB\",\"dateOfBirth\":\"1990-05-01\",\"email\":\"alice@example.com\"},{\"id\":\"2\",\"name\":\"Bob\",\"country\":\"US\",\"dateOfBirth\":\"1985-03-12\",\"email\":\"bob@example.com\"}]",
+  "parameters": {
+    "maxRows": 2
+  },
+  "stubs": [
+    {
+      "operationName": "listPeople",
+      "response": "[\n  { \"id\": \"1\", \"name\": \"Alice\", \"country\": \"GB\", \"dateOfBirth\": \"1990-05-01\", \"email\": \"alice@example.com\" },\n  { \"id\": \"2\", \"name\": \"Bob\", \"country\": \"US\", \"dateOfBirth\": \"1985-03-12\", \"email\": \"bob@example.com\" },\n  { \"id\": \"3\", \"name\": \"Carol\", \"country\": \"GB\", \"dateOfBirth\": \"1978-11-23\", \"email\": \"carol@example.com\" }\n]"
+    }
+  ],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    `limit` reads its value from the `maxRows` query parameter, which is resolved before the collection is fetched.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 An option may reference query arguments and values from an enclosing scope, but not values produced by the collection it configures.
 For example `Person[](limit: PersonAge)` is invalid, because `PersonAge` belongs to the very `Person` values being fetched.
 
@@ -487,6 +642,32 @@ This matters for correctness. For example:
 find { Person[](uniqueBy: EmailAddress, limit: 10) }
 ```
 
+<PlaygroundSnippet
+  title='Options apply in a fixed logical order'
+  scenario={{
+  "schema": "model Person {\n   id : PersonId inherits String\n   name : PersonName inherits String\n   country : CountryCode inherits String\n   dateOfBirth : DateOfBirth inherits Date\n   email : EmailAddress inherits String\n}\n\nservice PersonApi {\n   operation listPeople():Person[]\n}",
+  "query": "find { Person[](uniqueBy: EmailAddress, limit: 10) }",
+  "expectedJson": "[{\"id\":\"1\",\"name\":\"Alice\",\"country\":\"GB\",\"dateOfBirth\":\"1990-05-01\",\"email\":\"team@example.com\"},{\"id\":\"3\",\"name\":\"Carol\",\"country\":\"GB\",\"dateOfBirth\":\"1978-11-23\",\"email\":\"carol@example.com\"}]",
+  "parameters": {},
+  "stubs": [
+    {
+      "operationName": "listPeople",
+      "response": "[\n  { \"id\": \"1\", \"name\": \"Alice\", \"country\": \"GB\", \"dateOfBirth\": \"1990-05-01\", \"email\": \"team@example.com\" },\n  { \"id\": \"2\", \"name\": \"Bob\", \"country\": \"US\", \"dateOfBirth\": \"1985-03-12\", \"email\": \"team@example.com\" },\n  { \"id\": \"3\", \"name\": \"Carol\", \"country\": \"GB\", \"dateOfBirth\": \"1978-11-23\", \"email\": \"carol@example.com\" }\n]"
+    }
+  ],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    `uniqueBy` runs before `limit`, so this returns up to 10 unique people rather than 10 rows that are then deduplicated down to fewer.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 returns up to 10 *unique* people — deduplication happens first, then the limit — rather than 10 people that are then deduplicated down to fewer.
 Likewise `orderBy` always precedes `limit`, so `orderBy: DateOfBirth desc, limit: 10` means "order everything, then take 10", not "take 10 arbitrary rows, then sort them".
 
@@ -502,6 +683,32 @@ find { Person[](limit: 100) } as {
 }[](limit: 10)
 ```
 
+<PlaygroundSnippet
+  title='Source limit vs projection limit'
+  scenario={{
+  "schema": "model Person {\n   id : PersonId inherits String\n   name : PersonName inherits String\n   country : CountryCode inherits String\n   dateOfBirth : DateOfBirth inherits Date\n   email : EmailAddress inherits String\n}\n\nservice PersonApi {\n   operation listPeople():Person[]\n}",
+  "query": "find { Person[](limit: 100) } as {\n   name : PersonName\n}[](limit: 2)",
+  "expectedJson": "[{\"name\":\"Alice\"},{\"name\":\"Bob\"}]",
+  "parameters": {},
+  "stubs": [
+    {
+      "operationName": "listPeople",
+      "response": "[\n  { \"id\": \"1\", \"name\": \"Alice\", \"country\": \"GB\", \"dateOfBirth\": \"1990-05-01\", \"email\": \"alice@example.com\" },\n  { \"id\": \"2\", \"name\": \"Bob\", \"country\": \"US\", \"dateOfBirth\": \"1985-03-12\", \"email\": \"bob@example.com\" },\n  { \"id\": \"3\", \"name\": \"Carol\", \"country\": \"GB\", \"dateOfBirth\": \"1978-11-23\", \"email\": \"carol@example.com\" },\n  { \"id\": \"4\", \"name\": \"Dave\", \"country\": \"GB\", \"dateOfBirth\": \"2001-07-30\", \"email\": \"dave@example.com\" },\n  { \"id\": \"5\", \"name\": \"Erin\", \"country\": \"US\", \"dateOfBirth\": \"1995-02-17\", \"email\": \"erin@example.com\" }\n]"
+    }
+  ],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    The source `Person[]` is fetched with `limit: 100`, but the projection returns only the first two results.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 <Callout type="note" title="Position determines the phase">
   The two are **not** interchangeable. An option on the source `Person[]` limits what's fetched; an option on the projection's `[]` limits what's returned after projecting. Limiting the source to 100 and the projection to 10 fetches up to 100 rows and returns 10 — limiting the source to 10 would only ever fetch 10.
 </Callout>
@@ -514,6 +721,60 @@ find { Person[](CountryCode == 'GB', limit: 10, orderBy: PersonName asc) } as {
    transactions: Transaction[](limit: 20, orderBy: TransactionDate desc)
 }[]
 ```
+
+<PlaygroundSnippet
+  title='Options on a nested collection'
+  scenario={{
+  "schema": "model Person {\n   @Id id : PersonId inherits String\n   name : PersonName inherits String\n   country : CountryCode inherits String\n   dateOfBirth : DateOfBirth inherits Date\n   email : EmailAddress inherits String\n}\n\nmodel Transaction {\n   personId : PersonId\n   date : TransactionDate inherits Date\n   amount : Amount inherits Decimal\n}\n\nservice PersonApi {\n   operation findPeopleByCountry(CountryCode):Person[](...)\n   operation getTransactions(PersonId):Transaction[]\n}",
+  "query": "find { Person[](CountryCode == 'GB', limit: 10, orderBy: PersonName asc) } as {\n   name : PersonName\n   transactions : Transaction[](limit: 2, orderBy: TransactionDate desc)\n}[]",
+  "expectedJson": "[{\"name\":\"Alice\",\"transactions\":[{\"personId\":\"1\",\"date\":\"2023-06-01\",\"amount\":20},{\"personId\":\"1\",\"date\":\"2023-03-01\",\"amount\":15}]},{\"name\":\"Dave\",\"transactions\":[{\"personId\":\"4\",\"date\":\"2024-01-01\",\"amount\":200},{\"personId\":\"4\",\"date\":\"2022-05-01\",\"amount\":100}]}]",
+  "parameters": {},
+  "stubs": [
+    {
+      "operationName": "findPeopleByCountry",
+      "response": "[\n  { \"id\": \"1\", \"name\": \"Alice\", \"country\": \"GB\", \"dateOfBirth\": \"1990-05-01\", \"email\": \"alice@example.com\" },\n  { \"id\": \"4\", \"name\": \"Dave\", \"country\": \"GB\", \"dateOfBirth\": \"2001-07-30\", \"email\": \"dave@example.com\" }\n]"
+    },
+    {
+      "operationName": "getTransactions",
+      "response": "",
+      "conditionalResponses": [
+        {
+          "inputs": [
+            {
+              "name": "p0",
+              "value": "1"
+            }
+          ],
+          "response": {
+            "body": "[\n  { \"personId\": \"1\", \"date\": \"2023-01-01\", \"amount\": 10 },\n  { \"personId\": \"1\", \"date\": \"2023-06-01\", \"amount\": 20 },\n  { \"personId\": \"1\", \"date\": \"2023-03-01\", \"amount\": 15 }\n]"
+          }
+        },
+        {
+          "inputs": [
+            {
+              "name": "p0",
+              "value": "4"
+            }
+          ],
+          "response": {
+            "body": "[\n  { \"personId\": \"4\", \"date\": \"2022-05-01\", \"amount\": 100 },\n  { \"personId\": \"4\", \"date\": \"2024-01-01\", \"amount\": 200 }\n]"
+          }
+        }
+      ]
+    }
+  ],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    Each person's transactions are independently limited to their two most recent.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ### Compile-time rules
 
@@ -558,6 +819,45 @@ given {
 find { Order[] }
 ```
 
+<PlaygroundSnippet
+  title='Feeding an input with given'
+  scenario={{
+  "schema": "model Customer {\n   email : EmailAddress inherits String\n   firstName : FirstName inherits String\n   lastName : LastName inherits String\n}\n\nservice CustomerApi {\n   operation findCustomer(EmailAddress):Customer\n}",
+  "query": "given { EmailAddress = 'jimmy@demo.com' }\nfind { Customer }",
+  "expectedJson": "{\"email\":\"jimmy@demo.com\",\"firstName\":\"Jimmy\",\"lastName\":\"Smith\"}",
+  "parameters": {},
+  "stubs": [
+    {
+      "operationName": "findCustomer",
+      "response": "",
+      "conditionalResponses": [
+        {
+          "inputs": [
+            {
+              "name": "p0",
+              "value": "jimmy@demo.com"
+            }
+          ],
+          "response": {
+            "body": "{ \"email\": \"jimmy@demo.com\", \"firstName\": \"Jimmy\", \"lastName\": \"Smith\" }"
+          }
+        }
+      ]
+    }
+  ],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    The `EmailAddress` provided in `given` is used to call an operation that looks up the matching customer.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
 ### Given vs constraints
 
 Understanding the difference is crucial:
@@ -598,6 +898,27 @@ find { Order[] } as {
    total     
 }[]
 ```
+
+<PlaygroundSnippet
+  title='Projecting to a new structure'
+  scenario={{
+  "schema": "model Movie {\n   title : MovieTitle inherits String\n   director : DirectorName inherits String\n   rating : RottenTomatoesScore inherits Int\n}",
+  "query": "given {\n   movies : Movie[] = [\n      { title: 'Jaws', director: 'Spielberg', rating: 97 },\n      { title: 'Alien', director: 'Scott', rating: 93 }\n   ]\n}\nfind { Movie[] } as {\n   title : MovieTitle\n   director : DirectorName\n   rating : RottenTomatoesScore\n}[]",
+  "expectedJson": "[{\"title\":\"Jaws\",\"director\":\"Spielberg\",\"rating\":97},{\"title\":\"Alien\",\"director\":\"Scott\",\"rating\":93}]",
+  "parameters": {},
+  "stubs": [],
+  "readme": "",
+  "layout": {
+    "showDiagram": true,
+    "showReadme": false,
+    "showQuery": true,
+    "showSchema": true
+  }
+}}>
+  <PlaygroundSnippet.Description>
+    Reshapes each `Movie` into a result containing only the fields you ask for.
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
 
 ## Named queries
 
@@ -649,5 +970,5 @@ excluding {
 ## Next steps
 
 - Learn about [projections](projections) for transforming data
-- Explore [expressions and type traversal](expressions-and-traversal) for navigating data
+- Explore [expressions and type traversal](expressions-traversal) for navigating data
 - Understand [functions](functions) for data manipulation

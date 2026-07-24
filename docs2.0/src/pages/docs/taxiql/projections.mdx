@@ -369,7 +369,7 @@ stream { StockPrice } as {
 }
 
 // Filter streams
-stream { StockQuotes.filterEach(StockSymbol -> StockSymbol == 'AAPL') }
+stream { StockQuotes.filterEach((StockSymbol) -> StockSymbol == 'AAPL') }
 ```
 
 ## Common patterns

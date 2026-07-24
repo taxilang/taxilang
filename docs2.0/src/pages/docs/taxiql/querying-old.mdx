@@ -99,13 +99,13 @@ For additional filtering after data retrieval, use filter functions:
 
 ```taxi
 // Filter applied in TaxiQL engine after data is fetched
-find { Customer[].filter(FirstName -> FirstName == 'Jimmy') }
+find { Customer[].filter((FirstName) -> FirstName == 'Jimmy') }
 
 // Multiple conditions
 find { 
-   Customer[].filter(customer -> 
-      customer::FirstName == 'Jimmy' && 
-      customer::Age > 21
+   Customer[].filter((Customer) -> 
+      Customer::FirstName == 'Jimmy' && 
+      Customer::Age > 21
    ) 
 }
 ```
@@ -583,7 +583,7 @@ call TradeBookService::saveTradeSnapshot
 To filter a stream, you can use the `filterEach()` function:
 
 ```taxi
-stream { StockQuotes.filterEach( StockSymbol -> StockSymbol == 'AAPL' ) }
+stream { StockQuotes.filterEach( (StockSymbol) -> StockSymbol == 'AAPL' ) }
 ```
 
 
