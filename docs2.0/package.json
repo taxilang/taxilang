@@ -7,7 +7,8 @@
     "export": "next build && next export",
     "format": "prettier '{src,remark,scripts}/**/*.{css,js,mdx}' --write",
     "knip": "knip",
-    "changelog": "node src/utils/changelog-generator.mjs && node src/utils/changelog-aggregator.mjs"
+    "changelog": "node src/utils/changelog-generator.mjs && node src/utils/changelog-aggregator.mjs",
+    "validate-snippets": "node scripts/validate-playground-snippets.mjs"
   },
   "browserslist": [
     "> 1%"

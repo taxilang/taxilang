@@ -116,79 +116,116 @@ find { Flight[] } as {
 
 ## Collection filtering with expressions
 
-Expression types excel at encapsulating complex filtering logic:
+Expression types capture filtering rules as named, reusable concepts.
+Declare the rule once as a boolean expression type, add it as a field on your model, and filters can then use it by name:
 
 <PlaygroundSnippet
-  title="Smart collection filtering"
+  title="Filtering with an expression type"
   scenario={{
     "schema": `type CustomerId inherits String
 type OrderId inherits String
 type OrderStatus inherits String
 type OrderTotal inherits Decimal
+
+// Expression types that name the business rules
 type IsActive inherits Boolean = OrderStatus == "ACTIVE"
 type IsHighValue inherits Boolean = OrderTotal > 1000
-    
-    // Expression type that filters to active orders
-    type ActiveOrders inherits Order[] = 
-       (Order[]) -> Order[].filter((IsActive) -> IsActive == true)
-    
-    // Expression type that finds high-value active orders
-    type HighValueActiveOrders inherits Order[] = 
-       (Order[]) -> Order[]
-          .filter((IsActive) -> IsActive == true)
-          .filter((IsHighValue) -> IsHighValue == true)
-    
-    model Customer {
-       id : CustomerId
-       name : CustomerName inherits String
-    }
-    
-    model Order {
-       id : OrderId
-       customerId : CustomerId
-       status : OrderStatus
-       total : OrderTotal
-    }
-    
-    service CustomerService {
-       operation getCustomer(CustomerId):Customer
-    }
-    
-    service OrderService {
-       operation getOrdersForCustomer(CustomerId):Order[]
-    }`,
-    "query": `given { CustomerId = "CUST123" }
-find { Customer } as {
-   name : CustomerName
-   // Get all orders
-   allOrders : Order[]
-   // Use expression type to get only active orders
-   activeOrders : ActiveOrders
-   // Use expression type for high-value active orders
-   premiumOrders : HighValueActiveOrders
+
+model Order {
+   id : OrderId
+   customerId : CustomerId
+   status : OrderStatus
+   total : OrderTotal
+   // Evaluated for each order as it's read
+   isActive : IsActive
+   isHighValue : IsHighValue
+}
+
+service OrderService {
+   operation getOrdersForCustomer(CustomerId):Order[]
 }`,
+    "query": `given { CustomerId = "CUST123" }
+find {
+   // Keep only the orders where IsActive is true
+   Order[].filter((IsActive) -> IsActive == true)
+}`,
+    "expectedJson": `[{"id":"ORD001","customerId":"CUST123","status":"ACTIVE","total":500,"isActive":true,"isHighValue":false},{"id":"ORD002","customerId":"CUST123","status":"ACTIVE","total":1500,"isActive":true,"isHighValue":true},{"id":"ORD003","customerId":"CUST123","status":"ACTIVE","total":2000,"isActive":true,"isHighValue":true}]`,
     "parameters": {},
     "stubs": [
-      {
-        "operationName": "getCustomer",
-        "response": `{ "id": "CUST123", "name": "Acme Corp" }`
-      },
       {
         "operationName": "getOrdersForCustomer",
         "response": `[
    { "id": "ORD001", "customerId": "CUST123", "status": "ACTIVE", "total": 500 },
-   { "id": "ORD002", "customerId": "CUST123", "status": "COMPLETED", "total": 1500 },
+   { "id": "ORD002", "customerId": "CUST123", "status": "ACTIVE", "total": 1500 },
    { "id": "ORD003", "customerId": "CUST123", "status": "ACTIVE", "total": 2000 },
    { "id": "ORD004", "customerId": "CUST123", "status": "CANCELLED", "total": 750 },
-   { "id": "ORD005", "customerId": "CUST123", "status": "ACTIVE", "total": 300 }
+   { "id": "ORD005", "customerId": "CUST123", "status": "COMPLETED", "total": 300 }
 ]`
       }
     ]
   }}>
   <PlaygroundSnippet.Description>
-    Expression types that filter collections encapsulate business rules about what data is relevant, making queries cleaner and more maintainable
+    `IsActive` defines the rule once, so the filter reads as "keep the active orders"
   </PlaygroundSnippet.Description>
 </PlaygroundSnippet>
+
+Chain filters to combine rules:
+
+<PlaygroundSnippet
+  title="Combining expression types"
+  scenario={{
+    "schema": `type CustomerId inherits String
+type OrderId inherits String
+type OrderStatus inherits String
+type OrderTotal inherits Decimal
+
+// Expression types that name the business rules
+type IsActive inherits Boolean = OrderStatus == "ACTIVE"
+type IsHighValue inherits Boolean = OrderTotal > 1000
+
+model Order {
+   id : OrderId
+   customerId : CustomerId
+   status : OrderStatus
+   total : OrderTotal
+   // Evaluated for each order as it's read
+   isActive : IsActive
+   isHighValue : IsHighValue
+}
+
+service OrderService {
+   operation getOrdersForCustomer(CustomerId):Order[]
+}`,
+    "query": `given { CustomerId = "CUST123" }
+find {
+   // Chain filters to combine rules
+   Order[].filter((IsActive) -> IsActive == true)
+          .filter((IsHighValue) -> IsHighValue == true)
+}`,
+    "expectedJson": `[{"id":"ORD002","customerId":"CUST123","status":"ACTIVE","total":1500,"isActive":true,"isHighValue":true},{"id":"ORD003","customerId":"CUST123","status":"ACTIVE","total":2000,"isActive":true,"isHighValue":true}]`,
+    "parameters": {},
+    "stubs": [
+      {
+        "operationName": "getOrdersForCustomer",
+        "response": `[
+   { "id": "ORD001", "customerId": "CUST123", "status": "ACTIVE", "total": 500 },
+   { "id": "ORD002", "customerId": "CUST123", "status": "ACTIVE", "total": 1500 },
+   { "id": "ORD003", "customerId": "CUST123", "status": "ACTIVE", "total": 2000 },
+   { "id": "ORD004", "customerId": "CUST123", "status": "CANCELLED", "total": 750 },
+   { "id": "ORD005", "customerId": "CUST123", "status": "COMPLETED", "total": 300 }
+]`
+      }
+    ]
+  }}>
+  <PlaygroundSnippet.Description>
+    Each filter applies one rule - chaining them keeps the active, high-value orders
+  </PlaygroundSnippet.Description>
+</PlaygroundSnippet>
+
+<Callout type="note" title="Add the expression type as a field">
+  To filter on an expression type, include it as a field on the model (like `isActive : IsActive` above).
+  The engine evaluates expression types as each item is read - an expression type that isn't a field on the model won't match any items.
+</Callout>
 
 ## Dynamic data discovery
 

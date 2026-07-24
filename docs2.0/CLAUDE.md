@@ -70,6 +70,36 @@ npm run changelog
 - The stdlib documentation (`src/pages/docs/language/stdlib.mdx`) is automatically generated from the compiler codebase
 - Docs include interactive examples with the `PlaygroundSnippet` component
 
+## Validating PlaygroundSnippet Examples
+The `<PlaygroundSnippet>` examples embedded in the docs can be validated against a running
+Taxi Playground so that broken or out-of-date examples are caught at build time.
+
+```bash
+# Validate every doc page (scans src/pages/docs/**.mdx|.md)
+npm run validate-snippets
+
+# Validate a single page or a directory
+node scripts/validate-playground-snippets.mjs src/pages/docs/taxiql/querying.mdx
+node scripts/validate-playground-snippets.mjs src/pages/docs/taxiql
+
+# Point at a local playground (default: https://playground.taxilang.org)
+node scripts/validate-playground-snippets.mjs --playground-url=http://localhost:9500
+PLAYGROUND_URL=http://localhost:9500 npm run validate-snippets
+
+# Only run strict expectedJson comparisons, skip the compile/run smoke-checks
+node scripts/validate-playground-snippets.mjs --expected-only
+```
+
+Snippets with a non-empty `expectedJson` are checked via `POST /api/validate` (the server
+performs the structural comparison); snippets without one get a `POST /api/query` smoke-check
+that only fails if the example does not compile/run. All failures are collated and the process
+exits non-zero if anything fails.
+
+Skip rules:
+- Generated pages (first ~15 lines contain "This file is generated") are skipped — they are
+  generated and validated by the Kotlin compiler-module tests.
+- Add `validatePlaygroundSnippets: false` to a page's frontmatter to opt that page out.
+
 ## Working with the Taxi Playground Integration
 When using or modifying the `PlaygroundSnippet` component:
 1. The component embeds code examples that can be run in the browser

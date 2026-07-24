@@ -32,8 +32,9 @@ class StdLibDocumentationExamplesVerifierSpec : DescribeSpec({
       .callTimeout(10L, TimeUnit.SECONDS)
       .build()
    val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-   val playgroundHost = "https://playground.taxilang.org"
-//   val playgroundHost = "http://localhost:9500"
+   val playgroundHost = System.getProperty("playground.url")
+      ?: System.getenv("PLAYGROUND_URL")
+      ?: "https://playground.taxilang.org"
    val queryEndpoint = "$playgroundHost/api/query"
 
    describe("StdLib functions with runnable examples") {
