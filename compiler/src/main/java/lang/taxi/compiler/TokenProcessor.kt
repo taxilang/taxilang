@@ -1625,7 +1625,15 @@ class TokenProcessor(
     */
    internal fun fieldTypeSpecOrError(
       fieldTypeContext: FieldTypeDeclarationContext,
-      fieldCompiler: FieldCompiler
+      fieldCompiler: FieldCompiler,
+      /**
+       * The arguments that are in scope where this field is declared - eg., the named
+       * scopes of a projection:
+       * find { Customer[] } as (customer:Customer) -> { ... }
+       *
+       * These have to be passed in, as they're only known to the caller.
+       */
+      scopedArguments: List<Argument> = emptyList()
    ): Either<List<CompilationError>, FieldTypeSpec> {
       val namespace = fieldTypeContext.findNamespace()
       return when {
@@ -1668,7 +1676,10 @@ class TokenProcessor(
                            fieldTypeContext.typeExpression().parameterConstraint()?.expressionGroup() != null -> {
                               val expressionGroup =
                                  fieldTypeContext.typeExpression().parameterConstraint().expressionGroup()
-                              val expression = expressionCompiler(fieldCompiler).compile(expressionGroup)
+                              // Pass the scoped arguments through, so that the argument
+                              // can reference a named projection scope.
+                              // eg: name : upperCase(customer.firstName)
+                              val expression = expressionCompiler(fieldCompiler, scopedArguments).compile(expressionGroup)
                                  .map { expression -> listOf(expression) }
                               expression
                            }

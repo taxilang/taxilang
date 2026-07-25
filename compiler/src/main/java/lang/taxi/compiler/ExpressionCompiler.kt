@@ -1318,6 +1318,12 @@ class ExpressionCompiler(
       }
    }
 
+   override fun compileExpressionGroupArgument(
+      expressionGroup: ExpressionGroupContext
+   ): Either<List<CompilationError>, Expression> {
+      return compile(expressionGroup)
+   }
+
    override fun parseTypeMemberReference(
       lhsExpressionGroup: ExpressionGroupContext,
       typeMemberReference: TaxiParser.MemberReferenceContext

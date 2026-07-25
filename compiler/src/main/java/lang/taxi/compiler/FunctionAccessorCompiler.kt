@@ -49,6 +49,17 @@ interface FunctionParameterReferenceResolver {
       lhsExpressionGroup: TaxiParser.ExpressionGroupContext,
       typeMemberReference: TaxiParser.MemberReferenceContext
    ): Either<List<CompilationError>, Expression>
+
+   /**
+    * Compiles an expression that has been passed as an argument to a function.
+    *
+    * The caller compiles this, rather than the FunctionAccessorCompiler, so that
+    * anything in scope where the function is called - fields of the enclosing model,
+    * and named projection scopes - stays visible inside the argument.
+    */
+   fun compileExpressionGroupArgument(
+      expressionGroup: TaxiParser.ExpressionGroupContext
+   ): Either<List<CompilationError>, Expression>
 }
 
 class FunctionAccessorCompiler(
@@ -265,7 +276,7 @@ class FunctionAccessorCompiler(
    }
 
    private fun compileExpressionGroupParameter(expressionGroup: TaxiParser.ExpressionGroupContext): Either<List<CompilationError>, Expression> {
-      return tokenProcessor.expressionCompiler().compile(expressionGroup)
+      return referenceResolver.compileExpressionGroupArgument(expressionGroup)
    }
 
    private fun compileTypeReferenceAccessor(

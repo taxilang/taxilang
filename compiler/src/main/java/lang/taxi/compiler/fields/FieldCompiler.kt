@@ -204,7 +204,11 @@ class FieldCompiler(
          }
          // It wasn't a path, so resolve as a function
          fieldTypeDeclaration != null -> {
-            tokenProcessor.fieldTypeSpecOrError(fieldTypeDeclaration, this)
+            tokenProcessor.fieldTypeSpecOrError(
+               fieldTypeDeclaration,
+               this,
+               scopedArguments = this.resolutionContext.argumentsInScope
+            )
                .flatMap { fieldTypeSpec ->
                   parseFieldProjection(member, fieldTypeSpec)
                      .flatMap { fieldProjectionType ->
