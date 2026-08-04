@@ -1,0 +1,18 @@
+# `synonym of BankDirection.<caret>` offers the values of the referenced enum (Buy, Sell). The
+# generic type list is suppressed here so only the enum's values are offered. The enclosing
+# ClientDirection enum is deliberately unterminated (no closing brace), which is the normal mid-edit
+# state; partial compilation still resolves BankDirection so its values are available.
+source: |
+  enum BankDirection { Buy, Sell }
+
+  enum ClientDirection {
+     ClientBuys synonym of BankDirection.<caret>
+expect:
+  contains:
+    - "Buy"
+    - "Sell"
+  absent:
+    - "BankDirection"
+    - "Int"
+    - "String"
+    - "concat"

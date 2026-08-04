@@ -1,0 +1,16 @@
+# `ClientBuys synonym of <caret>` offers the available enum types (a synonym target must be an enum).
+# The enclosing ClientDirection enum is deliberately unterminated (the normal mid-edit state); partial
+# compilation still resolves the declared enums so they can be offered.
+source: |
+  enum BankDirection { Buy, Sell }
+
+  enum ClientDirection {
+     ClientBuys synonym of <caret>
+expect:
+  contains:
+    - "BankDirection"
+    - "ClientDirection"
+  absent:
+    - "Int"
+    - "String"
+    - "concat"

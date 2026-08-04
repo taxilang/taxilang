@@ -1,0 +1,9 @@
+# A broken, unterminated model (caret after `name : `, no closing brace) offers nothing. Contrast
+# with broken-source/dangling-colon.yaml, the same broken field but with a closing `}`, which offers
+# the full type list - the behaviour turns on whether the model body is closed.
+source: |
+  type FirstName inherits String
+  model Person {
+     name : <caret>
+expect:
+  contains: []

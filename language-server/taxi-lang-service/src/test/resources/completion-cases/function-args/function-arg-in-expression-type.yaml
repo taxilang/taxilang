@@ -1,0 +1,12 @@
+# Ticket 5 (stretch, deliberately NOT implemented): a function-call argument in an expression type
+# (`type UpperName inherits String by upperCase(<caret>)`). As with function-arg-in-model, the generic
+# type + stdlib-function list is offered rather than parameter-type-filtered symbols. Pins current
+# behaviour.
+source: |
+  type FirstName inherits String
+  type UpperName inherits String by upperCase(<caret>)
+expect:
+  contains:
+    - "FirstName"
+    - "String"
+    - "upperCase"

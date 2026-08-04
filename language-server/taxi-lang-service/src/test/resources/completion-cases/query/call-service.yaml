@@ -1,0 +1,17 @@
+# Ticket 3: `find { Film } call <caret>` - choosing the mutation target service. The caret resolves to
+# a MutationContext with no member reference yet, so the services (from the query data source) are
+# offered. BEFORE: nothing was offered here.
+source: |
+  model Film {
+     title : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find { Film } call <caret>
+expect:
+  contains:
+    - "FilmService"
+  absent:
+    - "String"
+    - "getFilms"

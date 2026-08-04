@@ -17,6 +17,10 @@ import lang.taxi.types.CollectionOptions
  */
 class UniqueByOptionStrategy : CollectionOptionStrategy {
    override val optionName = "uniqueBy"
+   override val description =
+      "Deduplicates the collection so it contains at most one item per distinct combined key value. " +
+         "Requires one or more expressions; this is not a generic .distinct()."
+   override val valueDescription = "expression or list: Type, or [Type, Type]"
 
    override fun compile(option: CollectionOptionCompilation): Either<List<CompilationError>, CollectionOptionsMutation> {
       val errors = mutableListOf<CompilationError>()

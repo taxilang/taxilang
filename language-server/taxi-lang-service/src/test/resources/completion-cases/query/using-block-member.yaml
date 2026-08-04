@@ -1,0 +1,17 @@
+# Ticket 4b (mid-typing): `find { Film } using { FilmService::<caret> }` - a member reference inside
+# the service-restriction block. This is handled by the same query call/member provider that serves
+# `call Svc::` (the service is resolved from the LHS), so the service's members are offered.
+source: |
+  model Film {
+     title : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find { Film } using { FilmService::<caret> }
+expect:
+  contains:
+    - "getFilms"
+  absent:
+    - "String"
+    - "Film"

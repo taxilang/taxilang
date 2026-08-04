@@ -1,0 +1,34 @@
+# `find { Person[](<caret>) }` - the constraint / collection-options slot offers all six
+# collection-option names alongside the type list. The behaviour is exercised in depth under
+# completion-cases/collection-options/; this case is the query-corpus regression check. The option
+# labels carry a trailing colon (`limit:`, `orderBy:`); the snippet inserts `limit: ` ready for a
+# value.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](<caret>) }
+expect:
+  contains:
+    - "Any"
+    - "Boolean"
+    - "Date"
+    - "DateTime"
+    - "Decimal"
+    - "Double"
+    - "Instant"
+    - "Int"
+    - "Long"
+    - "Nothing"
+    - "Person"
+    - "String"
+    - "Time"
+    - "Void"
+    - "after:"
+    - "before:"
+    - "limit:"
+    - "offset:"
+    - "orderBy:"
+    - "uniqueBy:"
+  absent:
+    - "concat"

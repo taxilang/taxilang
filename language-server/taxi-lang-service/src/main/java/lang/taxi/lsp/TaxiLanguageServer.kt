@@ -37,7 +37,9 @@ import kotlin.system.exitProcess
 
 
 class TaxiLanguageServer(
-   private val compilerConfig: CompilerConfig = CompilerConfig(),
+   // Partial/tooling compilation on by default for the language server (design note 5.1(a)) - see
+   // TaxiCompilerService. A syntax error in one place no longer erases semantics everywhere else.
+   private val compilerConfig: CompilerConfig = CompilerConfig(partialCompilationEnabled = true),
    private val compilerService: TaxiCompilerService = TaxiCompilerService(compilerConfig),
    private val textDocumentService: TaxiTextDocumentService = TaxiTextDocumentService(compilerService),
    private val workspaceService: TaxiWorkspaceService = TaxiWorkspaceService(compilerService),

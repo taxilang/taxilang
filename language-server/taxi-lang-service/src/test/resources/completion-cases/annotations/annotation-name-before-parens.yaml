@@ -1,0 +1,26 @@
+# With the caret between the annotation name and its `(` (`@LivesIn<caret>(...)`), the caret is on
+# the annotation NAME slot. Per the annotation-name behaviour (ORB tech-debt ticket 1), the name slot
+# offers only the annotation types (declared / imported / builtin) - NOT the full type + stdlib
+# function list, and NOT the annotation's field names.
+#
+# BEFORE (pre-consolidation): the whole type + function list was offered here (the generic
+# type/function provider fired). AFTER: only annotation types (`LivesIn`), because the raw-token
+# lookbehind recognises the `@` name slot and the generic provider stands down.
+# (Inside the parentheses, `@LivesIn(<caret>)`, the field names are offered; see
+# annotation-field-names.yaml.)
+source: |
+  enum CountryCode { US, UK }
+  annotation LivesIn {
+     country : CountryCode
+  }
+  @LivesIn<caret>(country = US)
+  model Person {}
+expect:
+  contains:
+    - "LivesIn"
+  absent:
+    - "String"
+    - "CountryCode"
+    - "Person"
+    - "upperCase"
+    - "country = "

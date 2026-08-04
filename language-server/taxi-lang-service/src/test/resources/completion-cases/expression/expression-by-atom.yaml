@@ -1,0 +1,10 @@
+# An expression position after `by` offers nothing. Once the expression grammar became general-purpose
+# atoms there is no specific node to key off until the block is complete, so expression completion has
+# no output here.
+source: |
+  type FirstName inherits String
+  model Person {
+     name : FirstName by <caret>
+  }
+expect:
+  contains: []

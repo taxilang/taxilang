@@ -1,0 +1,17 @@
+# Ticket 4b: `find { Film } using { <caret> }` - inside a service-restriction block. The services and
+# their `Service::member` targets are offered (from the query data source).
+# BEFORE: nothing was offered (ServiceOrMemberReferenceList was unhandled). AFTER: services + members.
+source: |
+  model Film {
+     title : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find { Film } using { <caret> }
+expect:
+  contains:
+    - "FilmService"
+    - "FilmService::getFilms"
+  absent:
+    - "String"

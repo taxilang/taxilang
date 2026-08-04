@@ -1,0 +1,18 @@
+# Mid-typing inside an `import` statement (`import acme.fx.Cur`) offers the workspace's importable
+# type names. Because the caret is already writing an import, no auto-import edit is attached (the
+# `imports` assertion below requires the item to carry none), and primitives / stdlib functions are
+# not offered - only importable declared types.
+source: |
+  import acme.fx.Cur<caret>
+otherSources:
+  "fx.taxi": |
+    namespace acme.fx
+    type CurrencySymbol inherits String
+expect:
+  contains:
+    - "CurrencySymbol (acme.fx)"
+  absent:
+    - "String"
+    - "concat"
+  imports:
+    "CurrencySymbol (acme.fx)": ""

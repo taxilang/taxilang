@@ -34,18 +34,21 @@ class CompilationResultTypeRepository(
        }
    }
    override fun getTypeNames(): List<Pair<QualifiedName, Type?>> {
-      val compiledDoc = lastSuccessfulCompilationResult?.document
+      val successfulDoc = lastSuccessfulCompilationResult?.document
+      // Under partial compilation the current (still-erroring) document resolves types mid-edit, so
+      // fall back to it when the last successful compilation does not know a name. This lets
+      // enum-aware completions (getEnumTypes) work while a file is being typed.
+      val currentDoc = lastCompilationResult?.document
       val lastSuccessfulCompilationTypeNames = lastSuccessfulCompilationResult?.compiler?.declaredTypeNames()
          ?: emptyList()
       val lastCompilationResultTypeNames = lastCompilationResult?.compiler?.declaredTypeNames() ?: emptyList()
       val typeNames = (lastCompilationResultTypeNames + lastSuccessfulCompilationTypeNames).distinct()
 
       return typeNames.map { name ->
-         if (compiledDoc?.containsType(name.fullyQualifiedName) == true) { // == true because of nulls
-            name to compiledDoc.type(name.fullyQualifiedName)
-         } else {
-            name to null
-         }
+         val fqn = name.fullyQualifiedName
+         val resolved = successfulDoc?.takeIf { it.containsType(fqn) }?.type(fqn)
+            ?: currentDoc?.takeIf { it.containsType(fqn) }?.type(fqn)
+         name to resolved
       }
    }
 
@@ -56,7 +59,12 @@ class CompilationResultTypeRepository(
    }
 
    override fun getEnumType(fullyQualifiedName: String): EnumType? {
-      return lastSuccessfulCompilationResult?.document?.enumType(fullyQualifiedName)
+      // Prefer the last successful compilation, but fall back to the current partially-compiled
+      // document so enum values resolve while the file is mid-edit (e.g. an unterminated enum).
+      return lastSuccessfulCompilationResult?.document?.takeIf { it.containsType(fullyQualifiedName) }
+         ?.enumType(fullyQualifiedName)
+         ?: lastCompilationResult?.document?.takeIf { it.containsType(fullyQualifiedName) }
+            ?.enumType(fullyQualifiedName)
    }
 
    override fun annotation(annotationName: String): AnnotationType? {

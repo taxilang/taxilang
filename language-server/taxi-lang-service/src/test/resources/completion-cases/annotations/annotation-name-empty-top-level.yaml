@@ -1,0 +1,20 @@
+# Ticket 1: `@<caret>` at the top level (above a model). A bare `@` here resolves only to a
+# ToplevelObjectContext with no AnnotationContext, so the slot is detected by a raw-token lookbehind
+# (previous non-whitespace char is `@`). Only annotation types are offered.
+# BEFORE: nothing was offered (no provider claimed the bare `@` slot). AFTER: the declared annotation
+# type `Foo` (plus any builtin annotation types).
+source: |
+  annotation Foo {
+     bar : String
+  }
+  model Sample {}
+  @<caret>
+  model Person {}
+expect:
+  contains:
+    - "Foo"
+  absent:
+    - "String"
+    - "Person"
+    - "Sample"
+    - "upperCase"

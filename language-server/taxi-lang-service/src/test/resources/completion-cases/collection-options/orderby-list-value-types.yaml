@@ -1,0 +1,28 @@
+# `find { Person[](orderBy: [<caret>]) }` - a fresh multi-field orderBy list. The empty `[]` reparses
+# as a value-array expression (an orderByList needs at least one spec), so the innermost node is a
+# value array; it is claimed here only because it sits under a collection option, and the type list is
+# offered. A value array anywhere else (e.g. an annotation) is unaffected.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](orderBy: [<caret>]) }
+expect:
+  contains:
+    - "Any"
+    - "Boolean"
+    - "Date"
+    - "DateTime"
+    - "Decimal"
+    - "Double"
+    - "Instant"
+    - "Int"
+    - "Long"
+    - "Nothing"
+    - "Person"
+    - "String"
+    - "Time"
+    - "Void"
+  absent:
+    - "limit:"
+    - "orderBy:"

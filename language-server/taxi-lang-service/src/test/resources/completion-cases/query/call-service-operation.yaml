@@ -1,0 +1,21 @@
+# Ticket 3: `call FilmService::<caret>` - the half-typed member reference reparses as an
+# `expressionGroup memberReference`; the service is resolved from the left-hand `FilmService` and its
+# callable members are offered (labelled by member name).
+# BEFORE: the whole type + stdlib function list was dumped here. AFTER: the service's members
+# (`getFilms`) only.
+source: |
+  model Film {
+     title : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find { Film } call FilmService::<caret>
+expect:
+  contains:
+    - "getFilms"
+  absent:
+    - "String"
+    - "Film"
+    - "upperCase"
+    - "FilmService"

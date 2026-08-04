@@ -1,0 +1,16 @@
+# `find { Person[](orderBy: [name de<caret>]) }` - the sort direction of a term inside a multi-field
+# orderBy list. As with the single-field case, only `asc` / `desc` are offered.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](orderBy: [name de<caret>]) }
+expect:
+  contains:
+    - "asc"
+    - "desc"
+  absent:
+    - "Int"
+    - "Person"
+    - "concat"
+  exact: true

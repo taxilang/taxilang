@@ -37,7 +37,10 @@ import java.util.*
 import java.util.concurrent.atomic.AtomicReference
 
 class TaxiCompilerService(
-   private val compilerConfig: CompilerConfig = CompilerConfig(),
+   // Pillar 1 (design note 5.1(a)): the language server runs the compiler in partial/tooling mode, so
+   // a syntax error in one declaration no longer wipes out semantics for the rest of the file and
+   // workspace. Interactive features (completion, hover, definition) keep working mid-keystroke.
+   private val compilerConfig: CompilerConfig = CompilerConfig(partialCompilationEnabled = true),
 ) {
    private var taxiProjects: List<TaxiPackageProject> = emptyList()
    private lateinit var workspaceSourceService: WorkspaceSourceService
@@ -125,6 +128,25 @@ class TaxiCompilerService(
 
    fun source(uri: URI): String {
       return this.sources[uri] ?: error("Could not find source with url ${uri.toASCIIString()}")
+   }
+
+   fun isKnownSource(uri: URI): Boolean {
+      return this.sources.containsKey(uri)
+   }
+
+   /**
+    * Returns the URIs of known sources that share a trailing file name with the provided uri,
+    * but are registered under a different URI.
+    *
+    * A non-empty result for a uri that isn't itself known is a strong signal that a client
+    * is sending edits under a different URI than the one the workspace registered the file
+    * with (eg., a file:// uri for a source registered under a workspace:// uri).
+    */
+   fun findKnownSourcesWithSameFileName(uri: URI): List<URI> {
+      val fileName = uri.toASCIIString().substringAfterLast('/')
+      return this.sources.keys.filter { knownUri ->
+         knownUri != uri && knownUri.toASCIIString().substringAfterLast('/') == fileName
+      }
    }
 
    fun source(path: String): String {
