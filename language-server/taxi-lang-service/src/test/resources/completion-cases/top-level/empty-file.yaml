@@ -1,0 +1,13 @@
+# An empty document offers the top-level language snippets (type / model / enum / type alias /
+# service). `exact: true` asserts exactly that set. This also guards the `model` snippet's label
+# (it previously read "type" by a copy-paste slip).
+source: |
+  <caret>
+expect:
+  exact: true
+  contains:
+    - "enum"
+    - "model"
+    - "service"
+    - "type"
+    - "type alias"

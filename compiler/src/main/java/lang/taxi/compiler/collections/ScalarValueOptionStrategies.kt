@@ -90,22 +90,38 @@ abstract class NonNegativeIntOptionStrategy : ScalarValueOptionStrategy() {
 
 class LimitOptionStrategy : NonNegativeIntOptionStrategy() {
    override val optionName = "limit"
+   override val description =
+      "Restricts the collection to at most N items. Fewer values may be returned if fewer are available; " +
+         "it does not mean exactly N. Must be non-negative."
+   override val valueDescription = "Int expression"
    override fun set(options: CollectionOptions, value: Expression) = options.copy(limit = value)
 }
 
 class OffsetOptionStrategy : NonNegativeIntOptionStrategy() {
    override val optionName = "offset"
+   override val description =
+      "Skips N items from the collection before returning results. Must be non-negative, and is unstable " +
+         "without an accompanying orderBy."
+   override val valueDescription = "Int expression"
    override fun set(options: CollectionOptions, value: Expression) = options.copy(offset = value)
 }
 
 class AfterOptionStrategy : ScalarValueOptionStrategy() {
    override val optionName = "after"
    override val expectedType = PrimitiveType.STRING
+   override val description =
+      "Cursor-based pagination: requests the page of results after the given opaque cursor. " +
+         "Mutually exclusive with 'before', and may not be combined with 'offset'."
+   override val valueDescription = "String (cursor) expression"
    override fun set(options: CollectionOptions, value: Expression) = options.copy(after = value)
 }
 
 class BeforeOptionStrategy : ScalarValueOptionStrategy() {
    override val optionName = "before"
    override val expectedType = PrimitiveType.STRING
+   override val description =
+      "Cursor-based pagination: requests the page of results before the given opaque cursor. " +
+         "Mutually exclusive with 'after', and may not be combined with 'offset'."
+   override val valueDescription = "String (cursor) expression"
    override fun set(options: CollectionOptions, value: Expression) = options.copy(before = value)
 }

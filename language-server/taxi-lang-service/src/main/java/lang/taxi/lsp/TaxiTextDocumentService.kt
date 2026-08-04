@@ -7,6 +7,7 @@ import lang.taxi.lsp.sourceService.isWebIdeUri
 import lang.taxi.lsp.utils.Ranges
 import lang.taxi.packages.MalformedTaxiConfFileException
 import lang.taxi.types.SourceNames
+import lang.taxi.utils.log
 import org.eclipse.lsp4j.CodeAction
 import org.eclipse.lsp4j.CodeActionParams
 import org.eclipse.lsp4j.Command
@@ -411,11 +412,40 @@ class TaxiTextDocumentService(services: LspServicesConfig) : TextDocumentService
    }
 
    private fun triggerCompilation(textDocumentUri: String, content: String) {
-      val compilationTrigger = CompilationTrigger(
-         URI.create(SourceNames.normalize(textDocumentUri))
-      )
+      val documentUri = URI.create(SourceNames.normalize(textDocumentUri))
+      warnIfDocumentShadowsKnownSource(documentUri)
       compilerService.updateSource(textDocumentUri, content)
-      this.compilerService.triggerAsyncCompilation(compilationTrigger)
+      this.compilerService.triggerAsyncCompilation(CompilationTrigger(documentUri))
+   }
+
+   /**
+    * Updating a source under a URI the compiler doesn't know registers a new source.
+    * If that URI shares its file name with an already-registered source, the likely cause is a
+    * client sending edits under a different URI than the one the workspace registered the file
+    * with (eg., a file:// uri for a source registered under a workspace:// uri). The same file
+    * then gets compiled twice, and every symbol in it reports a duplicate declaration error.
+    *
+    * We deliberately do not remap the edit onto the existing source - guessing the client's
+    * intent invites subtle inconsistencies. Instead we warn loudly, on both the server log and
+    * the client, because this indicates a bug in the client's uri handling.
+    */
+   private fun warnIfDocumentShadowsKnownSource(documentUri: URI) {
+      if (compilerService.isKnownSource(documentUri)) {
+         return
+      }
+      val shadowedSources = compilerService.findKnownSourcesWithSameFileName(documentUri)
+      if (shadowedSources.isEmpty()) {
+         return
+      }
+      val message =
+         "Received an edit for ${documentUri.toASCIIString()}, which is not a source the compiler knows about, " +
+            "but it has the same file name as: ${shadowedSources.joinToString(", ") { it.toASCIIString() }}. " +
+            "The edit will be registered as a new source, which will cause duplicate symbol errors if this is actually the same file. " +
+            "This suggests the editor client is sending edits under a different URI than the one the workspace sources were registered with."
+      log().error(message)
+      if (connected) {
+         client.logMessage(MessageParams(MessageType.Error, message))
+      }
    }
 
 

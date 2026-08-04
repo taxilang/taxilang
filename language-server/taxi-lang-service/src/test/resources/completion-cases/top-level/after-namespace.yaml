@@ -1,0 +1,14 @@
+# A fresh line after a `namespace` declaration is a top-level position, so the top-level language
+# snippets (type / model / enum / type alias / service) are offered.
+source: |
+  namespace com.foo
+
+  <caret>
+expect:
+  exact: true
+  contains:
+    - "enum"
+    - "model"
+    - "service"
+    - "type"
+    - "type alias"

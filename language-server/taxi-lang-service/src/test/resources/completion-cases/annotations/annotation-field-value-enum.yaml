@@ -1,0 +1,20 @@
+# Completing an enum-typed annotation field's value offers the enum's values (US, UK). The caret is
+# mid-typing the value (`country = U`), which is where partial compilation gives a document to
+# resolve the field's type against. (At the truly-empty value `country = <caret>` the parser
+# reparses the argument list as an expression with no annotation node, so the value is not reachable
+# - completion fires once the first value character is typed.)
+source: |
+  enum CountryCode { US, UK }
+  annotation LivesIn {
+     country : CountryCode
+  }
+  @LivesIn(country = U<caret>)
+  model Person {}
+expect:
+  contains:
+    - "UK"
+    - "US"
+  absent:
+    - "CountryCode"
+    - "String"
+    - "concat"

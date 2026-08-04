@@ -17,6 +17,10 @@ import lang.taxi.types.SortDirection
  */
 class OrderByOptionStrategy : CollectionOptionStrategy {
    override val optionName = "orderBy"
+   override val description =
+      "Orders the collection by one or more expressions. Direction defaults to 'asc' if omitted; " +
+         "'desc' is also supported. Use a bracketed list for multi-field ordering."
+   override val valueDescription = "orderBy term or list: Type [asc|desc], or [Type asc, Type desc]"
 
    override fun compile(option: CollectionOptionCompilation): Either<List<CompilationError>, CollectionOptionsMutation> {
       val errors = mutableListOf<CompilationError>()

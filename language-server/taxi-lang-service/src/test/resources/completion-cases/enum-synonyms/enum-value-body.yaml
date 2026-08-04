@@ -1,0 +1,10 @@
+# Caret on a blank line inside an enum body (between constants) offers the `synonym of` prompt (the
+# position resolves to an enum-constant context).
+source: |
+  enum Direction {
+     Buy,
+     <caret>
+  }
+expect:
+  contains:
+    - "synonym of"

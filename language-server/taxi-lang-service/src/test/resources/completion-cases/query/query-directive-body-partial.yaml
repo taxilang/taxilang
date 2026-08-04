@@ -1,0 +1,19 @@
+# Ticket 4c (mid-typing): `query Q { fi<caret> }`. A half-typed body reparses as a top-level object
+# value (no query context), so the query directives are offered via the source lookbehind and the
+# client filters them by the typed `fi` (matching `find`). The generic type/function provider stands
+# down here.
+source: |
+  model Film {
+     title : String
+  }
+  query Q {
+     fi<caret>
+  }
+expect:
+  contains:
+    - "find"
+    - "stream"
+    - "given"
+  absent:
+    - "String"
+    - "Film"

@@ -1,0 +1,13 @@
+# `find { Person[](name == "x", <caret>) }` - after a predicate and a comma. This should offer the
+# option names (a predicate followed by a comma is exactly the `expressionGroup ',' collectionOptionList`
+# shape), but offers nothing: same cause as gap-after-comma - the dangling comma makes the parser
+# abandon the constraint and reparse the tail as an expression group, so the caret has no
+# ParameterConstraint ancestry to key off.
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](name == "x", <caret>) }
+expect:
+  contains: []
+  exact: true

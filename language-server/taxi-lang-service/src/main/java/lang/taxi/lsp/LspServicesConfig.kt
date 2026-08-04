@@ -2,7 +2,7 @@ package lang.taxi.lsp
 
 import lang.taxi.lsp.actions.CodeActionService
 import lang.taxi.lsp.completion.CompletionService
-import lang.taxi.lsp.completion.CompositeCompletionService
+import lang.taxi.lsp.completion.engine.ProviderRegistryCompletionService
 import lang.taxi.lsp.formatter.FormatterService
 import lang.taxi.lsp.gotoDefinition.GotoDefinitionService
 import lang.taxi.lsp.highlighting.SemanticTokenService
@@ -17,7 +17,10 @@ import lang.taxi.lsp.taxiconf.TaxiConfService
  */
 data class LspServicesConfig(
     val compilerService: TaxiCompilerService = TaxiCompilerService(),
-    val completionService: CompletionService = CompositeCompletionService.withDefaults(compilerService.typeCompletionBuilder),
+    // PHASE 2: the default completion engine is now the provider-registry router
+    // (ProviderRegistryCompletionService). The legacy CompositeCompletionService.withDefaults path
+    // remains available (deprecated) for downstream compatibility.
+    val completionService: CompletionService = ProviderRegistryCompletionService.withDefaults(compilerService.typeCompletionBuilder),
     val formattingService: FormatterService = FormatterService(),
     val gotoDefinitionService: GotoDefinitionService = GotoDefinitionService(compilerService.typeCompletionBuilder),
     val hoverService: HoverService = HoverService(),

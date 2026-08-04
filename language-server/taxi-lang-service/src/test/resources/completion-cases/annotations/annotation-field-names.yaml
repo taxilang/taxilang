@@ -1,0 +1,15 @@
+# `@LivesIn(<caret>)` offers the annotation's field names, each with a trailing " = " insert
+# affordance. `exact: true` asserts the whole set: only the field names appear, nothing else.
+source: |
+  enum CountryCode { US, UK }
+  annotation LivesIn {
+     country : CountryCode
+     since : Int
+  }
+  @LivesIn(<caret>)
+  model Person {}
+expect:
+  exact: true
+  contains:
+    - "country = "
+    - "since = "

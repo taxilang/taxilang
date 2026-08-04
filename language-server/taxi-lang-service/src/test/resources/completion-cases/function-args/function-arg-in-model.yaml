@@ -1,0 +1,15 @@
+# Ticket 5 (stretch, deliberately NOT implemented): inside a function-call argument position
+# (`by upperCase(<caret>)`). The stretch was to offer only symbols assignable to the parameter type;
+# instead the generic type + stdlib-function list is offered (unchanged behaviour). Signature help
+# already provides the parameter hint, so narrowing here was left out as low-value / higher-risk.
+# This case pins the current behaviour so a future implementation of ticket 5 changes it deliberately.
+source: |
+  type FirstName inherits String
+  model Person {
+     name : FirstName by upperCase(<caret>)
+  }
+expect:
+  contains:
+    - "FirstName"
+    - "String"
+    - "upperCase"

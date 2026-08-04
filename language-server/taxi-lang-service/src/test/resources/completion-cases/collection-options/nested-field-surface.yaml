@@ -1,0 +1,39 @@
+# Collection options on a nested collection field inside a projection
+# (`... as { transactions : Transaction[](<caret>) }[]`). The constraint is reached through a field
+# declaration inside a type body - a different ancestry than the find/projection surfaces - and the
+# provider handles it identically: option names + type list.
+source: |
+  model Person {
+     name : String
+  }
+  model Transaction {
+     date : String
+  }
+  find { Person[] } as {
+     transactions : Transaction[](<caret>)
+  }[]
+expect:
+  contains:
+    - "Any"
+    - "Boolean"
+    - "Date"
+    - "DateTime"
+    - "Decimal"
+    - "Double"
+    - "Instant"
+    - "Int"
+    - "Long"
+    - "Nothing"
+    - "Person"
+    - "String"
+    - "Time"
+    - "Transaction"
+    - "Void"
+    - "after:"
+    - "before:"
+    - "limit:"
+    - "offset:"
+    - "orderBy:"
+    - "uniqueBy:"
+  absent:
+    - "concat"

@@ -1,0 +1,15 @@
+# `find { Person[](limit: 10, <caret>) }` - a second option name after a comma. This should offer the
+# remaining option names (all except the already-used `limit`), but offers nothing: a partial option
+# position after a comma has no valid grammar interpretation until `: value` is added, so the parser
+# abandons the parameterConstraint and reparses the tail as an unrelated expression group with no
+# ParameterConstraint in the node's ancestry. No provider can reach the caret. (The remaining-option
+# filtering is implemented, but no clean-parse state reaches an option-name slot with a prior option
+# present, so it cannot be demonstrated here.)
+source: |
+  model Person {
+     name : String
+  }
+  find { Person[](limit: 10, <caret>) }
+expect:
+  contains: []
+  exact: true

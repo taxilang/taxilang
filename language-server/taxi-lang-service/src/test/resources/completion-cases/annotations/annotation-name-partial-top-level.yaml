@@ -1,0 +1,19 @@
+# Ticket 1: `@F<caret>` at the top level. The partial name builds an AnnotationContext, but the caret
+# resolves through the generic identifier path; the raw-token lookbehind recognises the `@` name slot.
+# Only annotation types are offered (client-filtered by the typed `F`).
+# BEFORE: the whole type + stdlib function list was dumped here. AFTER: only annotation types.
+source: |
+  annotation Foo {
+     bar : String
+  }
+  model Sample {}
+  @F<caret>
+  model Person {}
+expect:
+  contains:
+    - "Foo"
+  absent:
+    - "String"
+    - "Person"
+    - "Sample"
+    - "upperCase"

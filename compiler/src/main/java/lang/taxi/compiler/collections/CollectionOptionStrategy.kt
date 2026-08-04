@@ -29,6 +29,19 @@ interface CollectionOptionStrategy {
    val optionName: String
 
    /**
+    * A one or two sentence, human-readable description of what this option does,
+    * suitable for showing in an editor tooltip (eg on completion / hover).
+    */
+   val description: String
+
+   /**
+    * A short description of the value this option expects
+    * (eg `"Int expression"`, `"orderBy term or list: Type asc|desc"`),
+    * suitable for showing alongside the option name in tooling.
+    */
+   val valueDescription: String
+
+   /**
     * Compiles and validates this option's value.
     * Returns a [CollectionOptionsMutation] to apply on success, or the compilation errors.
     */

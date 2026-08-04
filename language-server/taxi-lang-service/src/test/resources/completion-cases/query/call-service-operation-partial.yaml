@@ -1,0 +1,17 @@
+# Ticket 3 (mid-typing): `call FilmService::get<caret>` - the member reference has parsed into a
+# MutationContext; the service is resolved from `mutation.typeReference()` and its members are offered
+# (the client filters by the typed `get`).
+source: |
+  model Film {
+     title : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find { Film } call FilmService::get<caret>
+expect:
+  contains:
+    - "getFilms"
+  absent:
+    - "String"
+    - "Film"

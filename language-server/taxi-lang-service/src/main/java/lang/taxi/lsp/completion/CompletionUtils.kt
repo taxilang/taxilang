@@ -23,6 +23,25 @@ fun Position.isBetween(left: Token?, right: Token?): Boolean {
    }
 }
 
+/**
+ * True when this caret sits strictly past [token]'s first-character column - i.e. the caret is
+ * after the token, not on or before it. (ANTLR token lines are 1-based; LSP [Position] lines are
+ * 0-based.)
+ */
+fun Position.isStrictlyAfter(token: Token): Boolean {
+   val tokenLine = token.line - 1
+   return this.line > tokenLine || (this.line == tokenLine && this.character > token.charPositionInLine)
+}
+
+/**
+ * True when this caret sits at or before [token]'s first-character column - i.e. the caret has not
+ * yet passed the token. (ANTLR token lines are 1-based; LSP [Position] lines are 0-based.)
+ */
+fun Position.isAtOrBefore(token: Token): Boolean {
+   val tokenLine = token.line - 1
+   return this.line < tokenLine || (this.line == tokenLine && this.character <= token.charPositionInLine)
+}
+
 fun Token.locationIsBeforeOrEqualTo(oneBasedLineNumber: Int, character: Int): Boolean {
    return this.line <= oneBasedLineNumber && this.charPositionInLine <= character
 }

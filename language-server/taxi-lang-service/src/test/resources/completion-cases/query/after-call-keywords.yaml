@@ -1,0 +1,23 @@
+# Ticket 4a: `find { Film } as { bar: Bar } call FilmService::getFilms <caret>` - after a mutation.
+# Only `using` / `excluding` remain grammatically viable (`call` is dropped once a mutation is
+# present). The type list stands down here (the caret sits past a completed service member reference),
+# so only the keywords are offered.
+source: |
+  model Film {
+     title : String
+  }
+  model Bar {
+     name : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find { Film } as { bar: Bar } call FilmService::getFilms <caret>
+expect:
+  contains:
+    - "using"
+    - "excluding"
+  absent:
+    - "call"
+    - "String"
+    - "getFilms"
