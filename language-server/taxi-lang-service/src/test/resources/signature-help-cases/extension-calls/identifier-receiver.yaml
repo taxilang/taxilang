@@ -1,0 +1,12 @@
+# Method-style extension call with an identifier receiver.
+# `numbers.max(...)` parses as a single functionCall whose qualifiedName is `numbers.max`;
+# the receiver binds the function's first parameter (`collection`), so the hint at the
+# caret is for the second parameter (`callback`).
+source: |
+  import taxi.stdlib.max
+
+  given { numbers : Int[] = [3,2] }
+  find { numbers.max(<caret>) }
+expect:
+  label: "max(collection: T[], callback: (T) -> A)"
+  activeParameter: 1

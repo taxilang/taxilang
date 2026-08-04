@@ -1,6 +1,6 @@
 # Language Server: Review and Target Architecture
 
-Status: IN PROGRESS — implemented on this branch (uncommitted): Phase 1 (compiler:
+Status: IN PROGRESS — implemented on this branch: Phase 1 (compiler:
 `partialCompilationEnabled` flag, per-declaration guards, token-cache invalidation fix,
 collection-options vocabulary API), Phase 0 (golden-file completion corpus + grammar
 tripwire), Phase 2 core (provider-registry engine, legacy dispatchers ported), the
@@ -13,7 +13,10 @@ backed by a pluggable `QueryCompletionDataSource` seam. OSS ships a
 integration point is to implement that interface over its federated `Schema` + query-engine
 graph search (the one OSS-empty capability, `discoverableModelsGivenFacts`) and delete its
 ~600-line provider. The seam is injected via `ProviderRegistryCompletionService.withDefaults`
-/ `LspServicesConfig`. Remaining: §5.3 state model, §6 feature migrations, and the
+/ `LspServicesConfig`. Signature help now resolves method-style extension calls
+(`numbers.max(<caret>)`), and the golden corpus covers signature help as well as
+completion (`src/test/resources/signature-help-cases`, shared YAML/caret machinery in
+`lang.taxi.lsp.golden`). Remaining: §5.3 state model, §6 feature migrations, and the
 function-argument-type-aware completion stretch (deliberately deferred).
 Branch: `language-server-revisit`
 
