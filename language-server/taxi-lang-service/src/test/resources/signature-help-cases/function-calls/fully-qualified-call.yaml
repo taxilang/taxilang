@@ -1,0 +1,9 @@
+# A fully-qualified call is a plain function call: the dotted name resolves as-is,
+# and no parameter is receiver-bound.
+source: |
+  model Person {
+     firstName : taxi.stdlib.left(<caret>)
+  }
+expect:
+  label: "left(source: String, count: Int)"
+  activeParameter: 0

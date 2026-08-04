@@ -1,0 +1,10 @@
+# Function-style invocation of an extension function, caret in the second argument:
+# the argument position maps 1:1 to the parameter list (no receiver offset).
+source: |
+  import taxi.stdlib.max
+
+  given { numbers : Int[] = [3,2] }
+  find { max(numbers, <caret>) }
+expect:
+  label: "max(collection: T[], callback: (T) -> A)"
+  activeParameter: 1

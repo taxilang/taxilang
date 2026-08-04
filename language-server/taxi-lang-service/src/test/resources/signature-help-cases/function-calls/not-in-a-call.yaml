@@ -1,0 +1,8 @@
+# The caret isn't inside any call: no signatures offered.
+source: |
+  model Person {
+     firstName : String
+     <caret>
+  }
+expect:
+  none: true
