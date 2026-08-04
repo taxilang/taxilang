@@ -1,0 +1,7 @@
+# A call to a name that doesn't resolve to any known function offers no signatures,
+# rather than guessing.
+source: |
+  given { numbers : Int[] = [3,2] }
+  find { numbers.fooBar(<caret>) }
+expect:
+  none: true

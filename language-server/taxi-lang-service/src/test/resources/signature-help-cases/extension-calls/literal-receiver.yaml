@@ -1,0 +1,11 @@
+# Method-style extension call with a literal receiver.
+# `"hello".left(...)` parses as `expressionGroup '.' methodCall` - a different tree shape
+# than an identifier receiver. The receiver still binds the first parameter (`source`),
+# so the hint is for `count`.
+source: |
+  import taxi.stdlib.left
+
+  find { "hello".left(<caret>) }
+expect:
+  label: "left(source: String, count: Int)"
+  activeParameter: 1

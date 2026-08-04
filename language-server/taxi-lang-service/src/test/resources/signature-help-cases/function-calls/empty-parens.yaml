@@ -1,0 +1,9 @@
+# Inside the empty parens of a plain (non-method-style) function call, the first
+# parameter is hinted.
+source: |
+  model Person {
+     firstName : left(<caret>)
+  }
+expect:
+  label: "left(source: String, count: Int)"
+  activeParameter: 0

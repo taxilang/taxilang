@@ -17,9 +17,8 @@ import lang.taxi.lsp.taxiconf.TaxiConfService
  */
 data class LspServicesConfig(
     val compilerService: TaxiCompilerService = TaxiCompilerService(),
-    // PHASE 2: the default completion engine is now the provider-registry router
-    // (ProviderRegistryCompletionService). The legacy CompositeCompletionService.withDefaults path
-    // remains available (deprecated) for downstream compatibility.
+    // CompositeCompletionService.withDefaults remains available (deprecated) for
+    // downstream compatibility.
     val completionService: CompletionService = ProviderRegistryCompletionService.withDefaults(compilerService.typeCompletionBuilder),
     val formattingService: FormatterService = FormatterService(),
     val gotoDefinitionService: GotoDefinitionService = GotoDefinitionService(compilerService.typeCompletionBuilder),

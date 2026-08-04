@@ -50,6 +50,9 @@ model Person {}
          }
       }
 
+      // Method-style extension calls (eg `numbers.max(<caret>)`) are covered by the
+      // golden signature-help corpus: src/test/resources/signature-help-cases.
+
       it("should provide signature help when inside a function") {
 
          val (service, workspacePath) = documentServiceWithFiles(
