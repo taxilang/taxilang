@@ -2,9 +2,6 @@ package lang.taxi.lsp.signatures
 
 import lang.taxi.Compiler
 import lang.taxi.TaxiParser.AnnotationContext
-import lang.taxi.TaxiParser.ArgumentContext
-import lang.taxi.TaxiParser.ArgumentListContext
-import lang.taxi.TaxiParser.ElementValuePairContext
 import lang.taxi.TaxiParser.FieldTypeDeclarationContext
 import lang.taxi.TaxiParser.FunctionCallContext
 import lang.taxi.TaxiParser.IdentifierContext
@@ -13,9 +10,6 @@ import lang.taxi.expressions.Expression
 import lang.taxi.functions.Function
 import lang.taxi.lsp.CompilationResult
 import lang.taxi.lsp.completion.toMarkupOrEmpty
-import lang.taxi.lsp.utils.asRange
-import lang.taxi.lsp.utils.contains
-import lang.taxi.lsp.utils.isBefore
 import lang.taxi.searchUpForRule
 import lang.taxi.types.AnnotationType
 import lang.taxi.types.ArrayType
@@ -24,13 +18,14 @@ import lang.taxi.types.QualifiedName
 import lang.taxi.types.Type
 import lang.taxi.types.TypeArgument
 import org.antlr.v4.runtime.ParserRuleContext
+import org.antlr.v4.runtime.Token
+import org.antlr.v4.runtime.tree.TerminalNode
 import org.eclipse.lsp4j.ParameterInformation
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.SignatureHelp
 import org.eclipse.lsp4j.SignatureHelpParams
 import org.eclipse.lsp4j.SignatureInformation
 import java.util.concurrent.CompletableFuture
-import kotlin.math.max
 import kotlin.math.min
 
 class SignatureHelpService {
@@ -51,7 +46,7 @@ class SignatureHelpService {
       val importableToken = schema.importableToken(callSite.symbolText)
 
       val (signatureInformation, activeParameter) = when (importableToken) {
-         is Function -> getFunctionSignatureInformation(importableToken, token, callSite.parameterOffset)
+         is Function -> getFunctionSignatureInformation(importableToken, token, callSite.parameterOffset, params.position)
          is AnnotationType -> getAnnotationSignatureInformation(importableToken, token, params.position)
          else -> return empty
       }
@@ -79,7 +74,7 @@ class SignatureHelpService {
          )
       }
       val label = signatureLabel(annotationType.toQualifiedName(), params)
-      val activeParam = calculateAnnotationActiveParamIndex(token, position)
+      val activeParam = min(calculateAnnotationActiveParamIndex(token, position), params.size - 1)
       return SignatureInformation(
          label,
          annotationType.typeDoc.toMarkupOrEmpty(),
@@ -94,7 +89,8 @@ class SignatureHelpService {
    private fun getFunctionSignatureInformation(
       function: Function,
       token: ParserRuleContext,
-      parameterOffset: Int
+      parameterOffset: Int,
+      position: Position
    ): Pair<SignatureInformation, Int> {
       val parameters = function.parameters.map { param ->
          val label = if (param.name != null) {
@@ -112,7 +108,7 @@ class SignatureHelpService {
       val label = signatureLabel(function.toQualifiedName(), parameters)
 
       val activeParam = min(
-         calculateFunctionActiveParamIndex(token) + parameterOffset,
+         calculateFunctionActiveParamIndex(token, position) + parameterOffset,
          parameters.size - 1
       )
       return SignatureInformation(
@@ -136,13 +132,38 @@ class SignatureHelpService {
       else -> type.toQualifiedName().typeName
    }
 
-   private fun calculateFunctionActiveParamIndex(token: ParserRuleContext): Int {
-      // No argument at the cursor yet (eg., the caret is inside empty parens) means
-      // the user is about to type the first argument.
-      val thisArg = token.searchUpForRule<ArgumentContext>() ?: return 0
-      val list = token.searchUpForRule<ArgumentListContext>() ?: return 0
+   private fun calculateFunctionActiveParamIndex(token: ParserRuleContext, position: Position): Int {
+      // The active parameter is the number of argument separators before the caret in the
+      // enclosing call. Counting separators (rather than locating the argument node at the
+      // caret) stays correct mid-typing, when the argument being typed hasn't parsed yet:
+      // eg `left("a", <caret>)`.
+      val argumentList = when (val call = token.searchUpForRule(
+         listOf(FunctionCallContext::class.java, MethodCallContext::class.java)
+      )) {
+         is FunctionCallContext -> call.argumentList()
+         is MethodCallContext -> call.argumentList()
+         else -> null
+      } ?: return 0
+      return separatorsBeforeCaret(argumentList, position)
+   }
 
-      return max(0, list.argument().indexOf(thisArg))
+   private fun calculateAnnotationActiveParamIndex(token: ParserRuleContext, position: Position): Int {
+      val pairs = token.searchUpForRule<AnnotationContext>()?.elementValuePairs() ?: return 0
+      return separatorsBeforeCaret(pairs, position)
+   }
+
+   /** Counts the `,` separators of [list] that sit before the caret. */
+   private fun separatorsBeforeCaret(list: ParserRuleContext, position: Position): Int {
+      return (0 until list.childCount)
+         .map { list.getChild(it) }
+         .filterIsInstance<TerminalNode>()
+         .count { it.symbol.text == "," && it.symbol.isBefore(position) }
+   }
+
+   /** True when this token starts before [position]. LSP lines are 0-based; token lines are 1-based. */
+   private fun Token.isBefore(position: Position): Boolean {
+      val tokenLine = line - 1
+      return tokenLine < position.line || (tokenLine == position.line && charPositionInLine < position.character)
    }
 
    /**
@@ -206,23 +227,5 @@ class SignatureHelpService {
          }
       }
       return candidates
-   }
-
-   companion object {
-      fun calculateAnnotationActiveParamIndex(token: ParserRuleContext, position: Position): Int {
-         val annotation = token.searchUpForRule<AnnotationContext>() ?: return -1;
-         val thisParam = token.searchUpForRule<ElementValuePairContext>() ?: return  -1;
-         val index = annotation.elementValuePairs().elementValuePair().indexOf(thisParam)
-
-         val paramRange = thisParam.asRange()
-
-         // If the cursor is just before or after the current param, then use the next one.
-         // This happens if the user hasn't started typing the next param yet
-         return when {
-            paramRange.contains(position) -> index
-            position.isBefore(paramRange.start) -> max(0, index -1)
-            else -> min(annotation.elementValuePairs().elementValuePair().size, index + 1)
-         }
-      }
    }
 }

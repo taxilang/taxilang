@@ -1,0 +1,11 @@
+# Inside a nested call, the inner function's signature wins.
+# (`p0` is the compiler's synthesized name for the undeclared parameter name in
+# `declare extension function trim(String):String` - the label shows the semantic
+# model faithfully.)
+source: |
+  model Person {
+     lastName : left(trim(<caret>), 2)
+  }
+expect:
+  label: "trim(p0: String)"
+  activeParameter: 0

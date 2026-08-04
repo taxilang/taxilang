@@ -1,0 +1,11 @@
+# Nullable annotation fields carry a `?` in their parameter label.
+source: |
+  annotation Cached {
+     ttl : Int?
+  }
+
+  @Cached(<caret>)
+  model Person {}
+expect:
+  label: "Cached(ttl: Int?)"
+  activeParameter: 0

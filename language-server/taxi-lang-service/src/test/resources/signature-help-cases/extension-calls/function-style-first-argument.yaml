@@ -1,0 +1,10 @@
+# An extension function invoked function-style: no receiver, so no parameter is
+# bound - the first parameter (`collection`) is hinted, unlike a method-style call.
+source: |
+  import taxi.stdlib.max
+
+  given { numbers : Int[] = [3,2] }
+  find { max(<caret>) }
+expect:
+  label: "max(collection: T[], callback: (T) -> A)"
+  activeParameter: 0

@@ -1,0 +1,9 @@
+# Mid-typing: the second argument doesn't exist yet. The separator before the caret
+# still moves the hint to the second parameter.
+source: |
+  model Person {
+     lastName : left("hello", <caret>)
+  }
+expect:
+  label: "left(source: String, count: Int)"
+  activeParameter: 1
