@@ -130,6 +130,25 @@ class TaxiCompilerService(
       return this.sources[uri] ?: error("Could not find source with url ${uri.toASCIIString()}")
    }
 
+   fun isKnownSource(uri: URI): Boolean {
+      return this.sources.containsKey(uri)
+   }
+
+   /**
+    * Returns the URIs of known sources that share a trailing file name with the provided uri,
+    * but are registered under a different URI.
+    *
+    * A non-empty result for a uri that isn't itself known is a strong signal that a client
+    * is sending edits under a different URI than the one the workspace registered the file
+    * with (eg., a file:// uri for a source registered under a workspace:// uri).
+    */
+   fun findKnownSourcesWithSameFileName(uri: URI): List<URI> {
+      val fileName = uri.toASCIIString().substringAfterLast('/')
+      return this.sources.keys.filter { knownUri ->
+         knownUri != uri && knownUri.toASCIIString().substringAfterLast('/') == fileName
+      }
+   }
+
    fun source(path: String): String {
       val uri = URI.create(SourceNames.normalize(path))
       return source(uri)
