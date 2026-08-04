@@ -1,0 +1,11 @@
+# A user-declared function (not stdlib): the label comes from the declaration,
+# including parameter names.
+source: |
+  declare function greet(name: String, times: Int): String
+
+  model Person {
+     greeting : greet(<caret>)
+  }
+expect:
+  label: "greet(name: String, times: Int)"
+  activeParameter: 0

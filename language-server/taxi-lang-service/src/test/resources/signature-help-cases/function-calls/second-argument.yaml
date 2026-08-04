@@ -1,0 +1,8 @@
+# The caret is inside the second argument, so the second parameter is hinted.
+source: |
+  model Person {
+     lastName : left("hello", 2<caret>)
+  }
+expect:
+  label: "left(source: String, count: Int)"
+  activeParameter: 1

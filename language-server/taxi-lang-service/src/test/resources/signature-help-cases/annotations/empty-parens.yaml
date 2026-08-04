@@ -1,0 +1,12 @@
+# Annotation signature help inside empty parens: all fields shown, first hinted.
+source: |
+  annotation Sample {
+     textA : String
+     textB : String
+  }
+
+  @Sample(<caret>)
+  model Person {}
+expect:
+  label: "Sample(textA: String, textB: String)"
+  activeParameter: 0
