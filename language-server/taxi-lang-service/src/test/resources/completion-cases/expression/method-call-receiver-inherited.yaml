@@ -1,0 +1,13 @@
+# The receiver's declared type inherits from String, so the String extension functions apply to it
+# too (receiver compatibility is inheritance-aware, not an exact-name match).
+source: |
+  type FirstName inherits String
+  given { name: FirstName = "Jimmy" }
+  find { name.<caret> }
+expect:
+  contains:
+    - "trim"
+    - "upperCase"
+  absent:
+    - "String"
+    - "reduce"

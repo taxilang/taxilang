@@ -86,7 +86,7 @@ internal fun memberSignature(member: ServiceMember): String {
 }
 
 /** Short type name, rendering `Foo[]` / `Foo` for array / stream wrappers (as [TypeCompletionBuilder] does). */
-private fun displayTypeName(type: Type): String {
+internal fun displayTypeName(type: Type): String {
    val name: QualifiedName = type.toQualifiedName()
    return when {
       Arrays.isArray(name) && name.parameters.isNotEmpty() -> name.parameters[0].typeName + "[]"

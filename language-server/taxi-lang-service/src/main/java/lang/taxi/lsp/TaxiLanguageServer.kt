@@ -111,8 +111,10 @@ class TaxiLanguageServer(
                supported = true
                setChangeNotifications(true)
             })
-            val completionOptions = CompletionOptions()
-            capabilities.completionProvider = completionOptions
+            // `.` fires completion for method-style extension calls (`s.<caret>`) and
+            // namespace-qualified names (`demo.<caret>`). Other keystrokes rely on the client's
+            // word-based auto-trigger.
+            capabilities.completionProvider = CompletionOptions(false, listOf("."))
          } catch (e: Exception) {
             client.logMessage(
                MessageParams(
