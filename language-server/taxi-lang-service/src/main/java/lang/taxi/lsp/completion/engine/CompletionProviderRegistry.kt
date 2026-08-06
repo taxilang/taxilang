@@ -7,6 +7,7 @@ import lang.taxi.lsp.completion.engine.providers.CollectionOptionsCompletionProv
 import lang.taxi.lsp.completion.engine.providers.EnumAndSynonymCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.ExpressionCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.ImportStatementCompletionProvider
+import lang.taxi.lsp.completion.engine.providers.MethodCallCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.QueryCallCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.QueryKeywordCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.QueryTypeListCompletionProvider
@@ -62,6 +63,9 @@ class CompletionProviderRegistry(
          QueryKeywordCompletionProvider(),
          QueryCallCompletionProvider(typeCompletionBuilder),
          ServiceRestrictionsCompletionProvider(typeCompletionBuilder),
+         // Method-style calls on an expression receiver (`s.<caret>`). Must precede the generic
+         // type/function provider, which stands down in exactly this slot.
+         MethodCallCompletionProvider(),
          TopLevelCompletionProvider(),
          TypeAndFunctionCompletionProvider(typeCompletionBuilder),
       )

@@ -35,7 +35,8 @@ class TypeAndFunctionCompletionProvider(
          !context.isAnnotationNameSlot() &&
          !context.isServiceMemberReferenceSlot(node) &&
          !context.isInsideServiceRestrictions(node) &&
-         !context.isQueryDirectiveBodySlot()
+         !context.isQueryDirectiveBodySlot() &&
+         !context.isMethodCallReceiverSlot(node)
    }
 
    override fun provide(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> {

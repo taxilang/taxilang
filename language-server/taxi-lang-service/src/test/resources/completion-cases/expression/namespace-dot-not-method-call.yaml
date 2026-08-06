@@ -1,0 +1,15 @@
+# Non-regression: a dot after a namespace prefix (`demo.<caret>`) parses identically to a
+# method-call receiver, but `demo` does not resolve to an in-scope variable, so the method provider
+# declines and the generic type+function list is served as before (which is why `trim` still
+# appears here - as a plain function suggestion, part of the pre-existing generic dump).
+source: |
+  find { demo.<caret> }
+otherSources:
+  "other.taxi": |
+    namespace demo
+    model Film { title : String }
+expect:
+  contains:
+    - "Film (demo)"
+    - "String"
+    - "trim"
