@@ -1,0 +1,27 @@
+# `s.<caret>` where `s` is a given-block fact of type String - a method-style extension call
+# position. Offers the extension functions applicable to String (plus Any/generic receivers like
+# applyFormat / convert / equals), NOT the full type list and NOT extensions of other receivers
+# (Array's `reduce`, Decimal's `round`).
+source: |
+  given { s: String = "hello" }
+  find { s.<caret> }
+expect:
+  contains:
+    - "trim"
+    - "upperCase"
+    - "lowerCase"
+    - "left"
+    - "right"
+    - "indexOf"
+    - "startsWith"
+    - "endsWith"
+    - "matches"
+    - "applyFormat"
+  absent:
+    - "String"
+    - "Nothing"
+    - "Boolean"
+    - "reduce"
+    - "round"
+    - "sum"
+    - "concat"

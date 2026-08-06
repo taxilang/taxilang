@@ -1,0 +1,18 @@
+# An array-typed receiver offers the Array extension functions (reduce / map / sum / ...) and not
+# the String ones.
+source: |
+  model Person { name : String }
+  given { people: Person[] = [] }
+  find { people.<caret> }
+expect:
+  contains:
+    - "reduce"
+    - "map"
+    - "filter"
+    - "first"
+    - "size"
+  absent:
+    - "trim"
+    - "upperCase"
+    - "String"
+    - "Person"

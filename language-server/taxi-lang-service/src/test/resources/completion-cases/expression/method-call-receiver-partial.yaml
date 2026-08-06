@@ -1,0 +1,13 @@
+# `s.tr<caret>` - mid-typing a method name after the dot. Parses as a dotted qualified name
+# (`s.tr`), but the receiver still resolves to the String fact, so the same String method list is
+# offered (the client filters by the `tr` prefix).
+source: |
+  given { s: String = "hello" }
+  find { s.tr<caret> }
+expect:
+  contains:
+    - "trim"
+    - "upperCase"
+  absent:
+    - "String"
+    - "reduce"
