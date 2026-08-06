@@ -2,6 +2,7 @@ package lang.taxi.types
 
 import com.google.common.cache.CacheBuilder
 import lang.taxi.packages.PackageIdentifier
+import lang.taxi.packages.ProjectName
 import java.io.File
 import java.lang.Exception
 import java.net.URI
@@ -10,25 +11,37 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 object WorkspaceUri {
-   const val PREFIX = "workspace://"
+   // Note: MUST NOT be workspace://
+   // This is because of Uri creation rules.
+   // workspace://xxx makes the xxx an "authority", which must be parsed case insensitive.
+   // Monaco in the UI therefore lowercases it causing matching errors.
+   // For similar reasons, we used to declare workspaceUris as workspace://com.foo.acme:myProject:1.0.0/queries/foo.taxi
+   // However, that doesn't work in Monaco either, as the : gets uriEncoded inconsistently.
+   const val PREFIX = "workspace:/"
    /**
     * Generates a uri in a custom workspace uri format, containing the packageIdentifier.
     * This is preferred to using the path property, as it doesn't leak physical disk location,
     * but is still unique
     *
-    * eg: workspace://com.foo.acme:myProject:1.0.0/queries/foo.taxi
+    * eg: workspace:/com.foo.acme/myProject/1.0.0/queries/foo.taxi
     */
+   // Note: Migrated from workspace://com.foo.acme:myProject:1.0.0/queries/foo.taxi for reasons documented above
    fun toWorkspaceUri(packageIdentifier: PackageIdentifier?, name: String): String? {
       return if (packageIdentifier != null) {
          // Convert to Taxi PackageIdentifier
-         "$PREFIX${packageIdentifier.uriSafeId}/$name"
+         "$PREFIX${packageIdentifier.id}/$name"
       } else null
    }
 
    fun splitWorkspaceUri(workspaceUri: String):Pair<PackageIdentifier, String> {
       val uri = URI.create(workspaceUri)
-      val packageIdentifier = PackageIdentifier.fromUriSafeId(uri.authority)
-      return packageIdentifier to uri.path.removePrefix("/")
+      val pathParts = uri.path.removePrefix("/") // In the form of workspace:/com.foo/acme  ... then the path starts /com.foo
+         .split("/")
+
+      val (packageParts, filePathParts) = pathParts.take(3) to pathParts.drop(3)
+      require(packageParts.size == 3) {"$workspaceUri is an invalid workspaceUri - expected to parse at least 3 parts for the package identifier"}
+      val packageIdentifier = PackageIdentifier(ProjectName(packageParts[0], packageParts[1]), packageParts[2])
+      return packageIdentifier to filePathParts.joinToString("/")
    }
 }
 
