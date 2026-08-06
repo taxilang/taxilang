@@ -23,6 +23,7 @@ title: next release notes
 
 * **compiler:** capture collection options on top-level projections (ORB-1176) ([a2869bd](https://gitlab.com/taxi-lang/taxi-lang/commit/a2869bdff091695c28fdeee0e35504be14669aa7))
 * **compiler:** support collection result-shaping options (ORB-1176) ([61d72ed](https://gitlab.com/taxi-lang/taxi-lang/commit/61d72edd5942bbae7bcd218fd59792b1534ff68f))
+* **language-server:** complete extension functions after a dot on an expression receiver ([28ea865](https://gitlab.com/taxi-lang/taxi-lang/commit/28ea865cfc096d3faede6b7bb7951391c4f59079))
 
 
 
