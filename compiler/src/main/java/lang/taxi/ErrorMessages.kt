@@ -26,7 +26,7 @@ object Errors {
    fun unresolvedType(type: String, compilationUnit: CompilationUnit): CompilationError {
       return CompilationError(
          compilationUnit,
-         "$type is not defined",
+         "$type is not a defined type. Was expecting to see a recognized type name here",
          errorCode = ErrorCodes.UNRESOLVED_TYPE.errorCode
       )
    }
