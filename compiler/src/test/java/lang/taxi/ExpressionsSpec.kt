@@ -400,7 +400,7 @@ class ExpressionsSpec : DescribeSpec({
             stream { StockPrice.filterEach((Sto)) }
          """.trimIndent()
          )
-         error.errors.shouldContainMessage("Sto is not defined")
+         error.errors.shouldContainMessage(Errors.unresolvedTypeMessage("Sto"))
       }
 
       describe("chaning accessors") {

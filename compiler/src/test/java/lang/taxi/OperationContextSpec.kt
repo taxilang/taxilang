@@ -98,7 +98,7 @@ class OperationContextSpec : DescribeSpec({
          }
          """.validated()
             errors.should.have.size(1)
-            errors.first().detailMessage.should.equal("foo is not defined")
+            errors.first().detailMessage.should.equal(Errors.unresolvedTypeMessage("foo"))
          }
 
          it("compiles return type with property field equal to param") {
