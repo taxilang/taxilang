@@ -184,6 +184,16 @@
             <version>${commons-io.version}</version>
          </dependency>
 
+         <!-- CVE-2025-67030 (directory traversal in the file/archive helpers).
+              plexus-utils arrives transitively at 4.0.2 via maven-resolver-provider and at
+              3.4.2 via maven-model, so it is pinned here at the root rather than per-module:
+              a module-level dependencyManagement entry does not reach downstream consumers. -->
+         <dependency>
+            <groupId>org.codehaus.plexus</groupId>
+            <artifactId>plexus-utils</artifactId>
+            <version>4.0.3</version>
+         </dependency>
+
          <!-- ByteBuddy dependencies are transitive dependencies of Mocktio, and we seem to
          be picking up old versions, leading to "Mockito can only mock non-private & non-final classes." errors -->
          <dependency>

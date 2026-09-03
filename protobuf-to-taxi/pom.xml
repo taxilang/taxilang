@@ -14,7 +14,9 @@
    <properties>
       <maven.compiler.source>11</maven.compiler.source>
       <maven.compiler.target>11</maven.compiler.target>
-      <wire.version>4.5.1</wire.version>
+      <!-- CVE-2026-45799: skipGroup() missing a negative-length check allows
+           unbounded reads. Resolved in 6.3.0; tracking current 6.x. -->
+      <wire.version>6.4.7</wire.version>
       <okio.version>3.3.0</okio.version>
    </properties>
 
@@ -22,6 +24,22 @@
       <dependency>
          <groupId>com.squareup.wire</groupId>
          <artifactId>wire-compiler</artifactId>
+         <exclusions>
+            <!--
+               wire 6 routes its gRPC client through okhttp 5, published as the
+               separate artifact okhttp-jvm rather than as a new version of okhttp.
+               Consumers cannot reconcile that with okhttp 4.x - different
+               artifactIds, so both copies of the okhttp3 packages end up on the
+               classpath and okhttp 5 wins, which breaks anything built against
+               okhttp 4 (MockWebServer in particular).
+               We only use wire to parse protobuf schemas, never its gRPC client,
+               so drop the okhttp it drags in rather than leak it downstream.
+            -->
+            <exclusion>
+               <groupId>com.squareup.okhttp3</groupId>
+               <artifactId>okhttp-jvm</artifactId>
+            </exclusion>
+         </exclusions>
       </dependency>
 
       <dependency>
