@@ -77,7 +77,7 @@ class TaxiQlServiceRestrictionsSpec : DescribeSpec({
             find { Film[] }
             using { FilmService2, FilmService::getBlockbusters }
          """.trimIndent())
-         compilationException.errors.shouldContainMessage("FilmService2 is not a defined type. Was expecting to see a recognized type name here")
+         compilationException.errors.shouldContainMessage(Errors.unresolvedTypeMessage("FilmService2"))
       }
       it("is an error to specify an operation that does not exist") {
          val compilationException = schemaSrc.compiledWithQueryProducingCompilationException("""

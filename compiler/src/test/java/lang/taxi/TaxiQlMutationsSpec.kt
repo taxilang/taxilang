@@ -174,7 +174,7 @@ class TaxiQlMutationsSpec : DescribeSpec ({
            ).compileWithMessages()
 
            compilationError.shouldNotBeEmpty()
-           compilationError.first().detailMessage.should.equal("FooService is not a defined type. Was expecting to see a recognized type name here")
+           compilationError.first().detailMessage.should.equal(Errors.unresolvedTypeMessage("FooService"))
        }
 
        it ("A query-with-projection can have a mutation-with-projection") {

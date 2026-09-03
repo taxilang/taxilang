@@ -72,7 +72,7 @@ class AnnotationSpec : DescribeSpec({
             }
          """.validated()
          errors.should.have.size(1)
-         errors.first().detailMessage.should.equal("Person is not a defined type. Was expecting to see a recognized type name here")
+         errors.first().detailMessage.should.equal(Errors.unresolvedTypeMessage("Person"))
       }
 
 
