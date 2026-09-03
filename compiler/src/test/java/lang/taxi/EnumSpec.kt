@@ -250,7 +250,7 @@ enum Australian {
 }
             """.trimIndent()
             Compiler(src).validate()
-               .shouldContainMessage("Word.Single is not defined")
+               .shouldContainMessage("Word.Single is not a defined type. Was expecting to see a recognized type name here")
          }
          it("should support referencing enum synonyms before they have been defined") {
             val src = """

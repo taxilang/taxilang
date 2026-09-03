@@ -85,7 +85,7 @@ class PartialModelsSpec : DescribeSpec({
             partial model PartialPerson from Person
          """.validated()
             .errors()
-            .shouldContainMessage("Person is not defined")
+            .shouldContainMessage("Person is not a defined type. Was expecting to see a recognized type name here")
       }
 
       // I'm not sure this is the right behaviour. I think it probably is.
