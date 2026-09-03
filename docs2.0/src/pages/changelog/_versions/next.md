@@ -1,11 +1,11 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-08-06
+releaseDate: 2026-09-03
 title: next release notes
 ---
 ## next
-2026-08-06
+2026-09-03
 
 ### Bug Fixes
 
