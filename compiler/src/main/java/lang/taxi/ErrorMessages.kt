@@ -23,10 +23,13 @@ object Errors {
       )
    }
 
+   fun unresolvedTypeMessage(type: String) =
+      "$type is not a defined type. Was expecting to see a recognized type name here"
+
    fun unresolvedType(type: String, compilationUnit: CompilationUnit): CompilationError {
       return CompilationError(
          compilationUnit,
-         "$type is not a defined type. Was expecting to see a recognized type name here",
+         unresolvedTypeMessage(type),
          errorCode = ErrorCodes.UNRESOLVED_TYPE.errorCode
       )
    }

@@ -318,7 +318,7 @@ type Foo {
       val exception = assertThrows<CompilationException> {
          Compiler(source).compile()
       }
-      expect(exception.message).to.contain(ErrorMessages.unresolvedType("Bar"))
+      expect(exception.message).to.contain(Errors.unresolvedTypeMessage("Bar"))
    }
 
    @Test

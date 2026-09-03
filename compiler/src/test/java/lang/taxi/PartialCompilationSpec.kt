@@ -189,7 +189,7 @@ class PartialCompilationSpec : DescribeSpec({
          doc.containsType("Owner").shouldBe(true)
          messages.errors().shouldNotBeEmpty()
          // The cascade surfaces as a normal semantic error, not a crash.
-         messages.any { it.detailMessage.contains("is not defined") }.shouldBe(true)
+         messages.any { it.errorCode == ErrorCodes.UNRESOLVED_TYPE.errorCode }.shouldBe(true)
       }
    }
 

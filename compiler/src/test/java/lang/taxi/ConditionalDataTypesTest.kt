@@ -345,7 +345,7 @@ class ConditionalDataTypesTest {
          }
       """.trimIndent()
       Compiler(src).validate()
-         .shouldContainMessage("FixedOrFloatLeg.Float is not defined")
+         .shouldContainMessage(Errors.unresolvedTypeMessage("FixedOrFloatLeg.Float"))
 
    }
 
