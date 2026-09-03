@@ -15,10 +15,8 @@
  */
 package com.squareup.wire.schema
 
-import com.squareup.javapoet.JavaFile
 import com.squareup.kotlinpoet.FileSpec
 import com.squareup.wire.ProtoAdapter
-import com.squareup.wire.java.JavaGenerator
 import com.squareup.wire.kotlin.KotlinGenerator
 import com.squareup.wire.kotlin.RpcCallStyle
 import com.squareup.wire.kotlin.RpcRole
@@ -103,19 +101,6 @@ class RepoBuilder {
    @Throws(IOException::class)
    fun protoAdapter(messageTypeName: String): ProtoAdapter<Any> {
       return schema().protoAdapter(messageTypeName, true)
-   }
-
-   @Throws(IOException::class)
-   @JvmOverloads fun generateJava(typeName: String, profileName: String? = null): String {
-      val schema = schema()
-      val javaGenerator = JavaGenerator.get(schema)
-         .withProfile(profile(profileName))
-      val type = schema.getType(typeName)
-      val typeSpec = javaGenerator.generateType(type)
-      val packageName = javaGenerator.generatedTypeName(type).packageName()
-      val javaFile = JavaFile.builder(packageName, typeSpec)
-         .build()
-      return javaFile.toString()
    }
 
    fun generateKotlin(

@@ -12,20 +12,12 @@
    <artifactId>package-manager</artifactId>
    <name>${artifactId}</name>
    <properties>
-      <http4k.version>4.48.0.0</http4k.version>
+      <!-- CVE-2026-53659 / GHSA-m4w9-hjfw-vwj4 (unbounded gzip decompression in
+           ServerFilters.GZip), resolved in 5.42.0.0 -->
+      <http4k.version>5.47.0.0</http4k.version>
       <maven-resolver.version>2.0.16</maven-resolver.version>
       <jgit.version>6.8.0.202311291450-r</jgit.version>
    </properties>
-
-   <dependencyManagement>
-      <dependencies>
-         <dependency>
-            <groupId>org.codehaus.plexus</groupId>
-            <artifactId>plexus-utils</artifactId>
-            <version>4.0.3</version>
-         </dependency>
-      </dependencies>
-   </dependencyManagement>
 
    <dependencies>
       <dependency>

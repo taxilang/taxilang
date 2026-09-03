@@ -91,6 +91,23 @@ disabled by default locally
                <groupId>io.confluent</groupId>
                <artifactId>kafka-avro-serializer</artifactId>
             </exclusion>
+            <!--
+               SOAP support drags in the whole Apache CXF stack (and with it
+               CVE-2026-50645 / CVE-2026-42402, since soap-connector pins its own
+               cxf 4.0.6). Nothing here needs it: TranspilingWorkspaceSourceService
+               constructs TaxiSchemaSourcesAdaptor directly and injects it into
+               FileSystemPackageLoader, so SchemaSourcesAdaptorFactory - the only
+               thing that would ever instantiate SoapSchemaSourcesAdaptor - is never
+               reached. Transpilation is taxi-only.
+            -->
+            <exclusion>
+               <groupId>com.orbitalhq</groupId>
+               <artifactId>soap-connector</artifactId>
+            </exclusion>
+            <exclusion>
+               <groupId>org.taxilang</groupId>
+               <artifactId>soap-to-taxi</artifactId>
+            </exclusion>
          </exclusions>
       </dependency>
       <dependency>
