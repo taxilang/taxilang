@@ -1,6 +1,7 @@
 package lang.taxi.lsp.completion
 
 import lang.taxi.TaxiParser.*
+import lang.taxi.compiler.SymbolKind
 import lang.taxi.expressions.Expression
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.lsp.CompilationResult
@@ -116,7 +117,8 @@ class EditorCompletionService(private val typeCompletionBuilder: TypeCompletionB
       val annotationCtx = contextAtCursor.searchUpForRule<AnnotationContext>()!!
       return compilationResult.compiler.lookupSymbolByName(
          annotationCtx.qualifiedName().text,
-         annotationCtx.qualifiedName()
+         annotationCtx.qualifiedName(),
+         SymbolKind.ANNOTATION
       ).map { annotationName ->
          val annotationType = compilationResult.document?.annotation(annotationName)
             ?: return emptyList()
@@ -158,7 +160,8 @@ class EditorCompletionService(private val typeCompletionBuilder: TypeCompletionB
       val annotationContext = context.searchUpForRule<AnnotationContext>() ?: return emptyList()
       val annotationName = compilationResult.compiler.lookupSymbolByName(
          annotationContext.qualifiedName().text,
-         annotationContext.qualifiedName()
+         annotationContext.qualifiedName(),
+         SymbolKind.ANNOTATION
       )
          .getOrNull() ?: return emptyList()
       if (compilationResult.document?.containsType(annotationName) != true) {

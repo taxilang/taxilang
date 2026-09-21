@@ -158,10 +158,20 @@ class TokenProcessor(
       return lookupSymbolByName(namespace, contextRule)
    }
 
-   fun lookupSymbolByName(text: String, contextRule: ParserRuleContext): Either<List<CompilationError>, String> {
+   /**
+    * Resolves an unqualified name to its fully qualified name.
+    *
+    * Pass the [symbolKind] of the thing being looked for - a name is only resolved against
+    * symbols of that kind, so looking for a function won't return a type that shares its name.
+    */
+   fun lookupSymbolByName(
+      text: String,
+      contextRule: ParserRuleContext,
+      symbolKind: SymbolKind = SymbolKind.TYPE
+   ): Either<List<CompilationError>, String> {
       createEmptyTypes()
       val namespace = contextRule.findNamespace()
-      return attemptToLookupSymbolByName(namespace, text, contextRule).wrapErrorsInList()
+      return attemptToLookupSymbolByName(namespace, text, contextRule, symbolKind).wrapErrorsInList()
    }
 
    fun findDeclaredServiceNames(): List<QualifiedName> {

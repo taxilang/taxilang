@@ -1,6 +1,7 @@
 package lang.taxi.lsp.completion.engine.providers
 
 import lang.taxi.TaxiParser
+import lang.taxi.compiler.SymbolKind
 import lang.taxi.expressions.Expression
 import lang.taxi.lsp.CompilationResult
 import lang.taxi.lsp.completion.CompilationResultTypeRepository
@@ -64,7 +65,8 @@ class AnnotationFieldCompletionProvider(
       val annotationCtx = node.searchUpForRule<TaxiParser.AnnotationContext>() ?: return emptyList()
       return compilationResult.compiler.lookupSymbolByName(
          annotationCtx.qualifiedName().text,
-         annotationCtx.qualifiedName()
+         annotationCtx.qualifiedName(),
+         SymbolKind.ANNOTATION
       ).map { annotationName ->
          val annotationType = compilationResult.document?.annotation(annotationName)
             ?: return emptyList()
@@ -102,7 +104,8 @@ class AnnotationFieldCompletionProvider(
       val annotationContext = node.searchUpForRule<TaxiParser.AnnotationContext>() ?: return emptyList()
       val annotationName = compilationResult.compiler.lookupSymbolByName(
          annotationContext.qualifiedName().text,
-         annotationContext.qualifiedName()
+         annotationContext.qualifiedName(),
+         SymbolKind.ANNOTATION
       ).getOrNull() ?: return emptyList()
       if (compilationResult.document?.containsType(annotationName) != true) {
          return emptyList()
