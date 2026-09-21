@@ -291,7 +291,8 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
       // just by adding another type with a similar name elsewhere.
       // Keeping it for now, but should decide if this is a bad idea.
       val matchedImplicitImports =
-         (importedTokenMap + compiledTokens).values.map { it.toQualifiedName() }.filter { it.typeName == name }
+         (importedTokenMap + compiledTokens).values.filter { symbolKind.matches(it) }
+            .map { it.toQualifiedName() }.filter { it.typeName == name }
       if (matchedImplicitImports.size == 1) {
          return matchedImplicitImports.first().toString()
       } else if (matchedImplicitImports.size > 1) {

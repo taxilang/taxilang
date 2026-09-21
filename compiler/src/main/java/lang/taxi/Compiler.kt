@@ -6,6 +6,7 @@ import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import com.google.common.collect.Table
 import lang.taxi.TaxiParser.ExpressionGroupContext
+import lang.taxi.compiler.SymbolKind
 import lang.taxi.compiler.TokenProcessor
 import lang.taxi.expressions.Expression
 import lang.taxi.linter.Linter
@@ -493,8 +494,18 @@ class Compiler(
       return tokenProcessorWithoutImports.findDeclaredServiceNames()
    }
 
-   fun lookupSymbolByName(text: String, contextRule: ParserRuleContext): Either<List<CompilationError>, String> {
-      return tokenProcessorWithImports.lookupSymbolByName(text, contextRule)
+   /**
+    * Resolves an unqualified name to its fully qualified name.
+    *
+    * Pass the [symbolKind] of the thing being looked for - a name is only resolved against
+    * symbols of that kind, so looking for a function won't return a type that shares its name.
+    */
+   fun lookupSymbolByName(
+      text: String,
+      contextRule: ParserRuleContext,
+      symbolKind: SymbolKind = SymbolKind.TYPE
+   ): Either<List<CompilationError>, String> {
+      return tokenProcessorWithImports.lookupSymbolByName(text, contextRule, symbolKind)
    }
 
    fun lookupTypeByName(typeType: TaxiParser.TypeReferenceContext): QualifiedName {

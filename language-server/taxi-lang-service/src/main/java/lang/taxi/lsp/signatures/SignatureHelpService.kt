@@ -6,6 +6,7 @@ import lang.taxi.TaxiParser.FieldTypeDeclarationContext
 import lang.taxi.TaxiParser.FunctionCallContext
 import lang.taxi.TaxiParser.IdentifierContext
 import lang.taxi.TaxiParser.MethodCallContext
+import lang.taxi.compiler.SymbolKind
 import lang.taxi.expressions.Expression
 import lang.taxi.functions.Function
 import lang.taxi.lsp.CompilationResult
@@ -210,8 +211,12 @@ class SignatureHelpService {
          else -> null
       } ?: return emptyList()
 
+      // Look the name up as the kind of symbol the call site can actually be: an annotation for
+      // `@Foo(...)`, a function everywhere else. Looking a function up as a type finds nothing.
+      val symbolKind = if (foundRule is AnnotationContext) SymbolKind.ANNOTATION else SymbolKind.FUNCTION
+
       fun resolve(text: String): String? =
-         compiler.lookupSymbolByName(text, tokenWithFunctionName).getOrNull()
+         compiler.lookupSymbolByName(text, tokenWithFunctionName, symbolKind).getOrNull()
 
       val nameText = tokenWithFunctionName.text
       val candidates = mutableListOf<CallSite>()
