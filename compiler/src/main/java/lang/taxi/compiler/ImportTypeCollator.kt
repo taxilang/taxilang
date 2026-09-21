@@ -17,7 +17,15 @@ internal class ImportedTypeCollator(
    private val tokens: Tokens,
    private val importSources: List<TaxiDocument>
 ) {
-   fun collect(): Pair<List<CompilationError>, List<ImportableToken>> {
+   /**
+    * Reports the imports declared in these sources that don't name anything.
+    *
+    * Everything the imported documents declare is available to the sources being compiled,
+    * whether or not they declared an import for it, so the tokens themselves are read from
+    * the documents - see [lang.taxi.ImportedTokens].
+    */
+   fun collectErrors(): List<CompilationError> {
+      // Names already looked at, so that a name referenced twice is only reported once.
       val collected = mutableMapOf<String, ImportableToken>()
       val importQueue = LinkedList<Pair<String, Token>>()
       val errors = mutableListOf<CompilationError>()
@@ -50,14 +58,7 @@ internal class ImportedTypeCollator(
          }
       }
 
-      return if (importQueue.isEmpty()) {
-         // TODO : This is pretty brute-force.
-         // No imports were specified, so we return all the types.
-         // Need to reconsider what we actually want here.
-         errors to importSources.flatMap { it.types.plus(it.functions).plus(it.services) }
-      } else {
-         errors to collected.values.toList()
-      }
+      return errors
    }
 
 

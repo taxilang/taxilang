@@ -15,19 +15,34 @@ import lang.taxi.utils.toEither
 import org.antlr.v4.runtime.ParserRuleContext
 import org.antlr.v4.runtime.Token
 
-class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
+class TypeSystem internal constructor(private val importedTokens: ImportedTokens) : TypeProvider {
 
-   private val importedTokenMap: Map<String, ImportableToken> = importedTokens.associateBy { it.qualifiedName }
-   val symbolTree = SymbolTree.withPrimitives()
-      .registerAll(importedTokens)
+   constructor(importedTokens: List<ImportableToken>) : this(ImportedTokens.of(importedTokens))
+
+   // The tokens compiled here are registered on top of the primitives and the symbols of the
+   // documents being imported, in the order they'd have been registered in a single tree.
+   val symbolTree = SymbolTree(listOf(SymbolTree.primitives) + importedTokens.symbolTrees)
 
 
    private val compiledTokens = mutableMapOf<String, ImportableToken>()
    private val referencesToUnresolvedTypes = mutableMapOf<String, Token>()
    private val serviceDefinitionMap = mutableMapOf<String, ServiceDefinition>()
 
+   // Tokens compiled from the sources being compiled now, kept up to date as each one
+   // is registered.
+   private val compiledTokenIndex = TokenNameIndex()
+
+   /**
+    * Adds a token to [compiledTokens] and to the index of compiled tokens.
+    * Call this everywhere a token is added, so that the two describe the same set.
+    */
+   private fun addCompiledToken(qualifiedName: String, token: ImportableToken) {
+      compiledTokens[qualifiedName] = token
+      compiledTokenIndex.add(qualifiedName, token)
+   }
+
    fun tokenList(includeImportedTypes: Boolean = false): List<ImportableToken> {
-      val importedTypes = if (includeImportedTypes) importedTokenMap.values.toList()
+      val importedTypes = if (includeImportedTypes) importedTokens.tokensByName.values.toList()
       else emptyList()
       return compiledTokens.values.toList() + importedTypes
    }
@@ -44,11 +59,17 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
          return getImportedType(typeName)
       }
 
-      return compiledTokens.getOrPut(typeName, { ObjectType.undefined(typeName) }) as Type
+      val existing = compiledTokens[typeName]
+      if (existing != null) {
+         return existing as Type
+      }
+      val created = ObjectType.undefined(typeName)
+      addCompiledToken(typeName, created)
+      return created
    }
 
    private fun getImportedToken(name: String): ImportableToken {
-      return importedTokenMap[name] ?:  error("Token $name not imported")
+      return importedTokens.tokenOrNull(name) ?:  error("Token $name not imported")
    }
 
    private fun getImportedService(serviceName: String): Service {
@@ -75,8 +96,8 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
    }
 
    private fun isImported(qualifiedName: String, symbolKind: SymbolKind): Boolean {
-      return importedTokenMap.containsKey(qualifiedName)
-         && symbolKind.matches(importedTokenMap.getValue(qualifiedName))
+      val importedToken = importedTokens.tokenOrNull(qualifiedName) ?: return false
+      return symbolKind.matches(importedToken)
    }
 
    fun isDefined(qualifiedName: String): Boolean {
@@ -116,7 +137,7 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
          }
       } else {
          symbolTree.register(type)
-         compiledTokens[type.qualifiedName] = type
+         addCompiledToken(type.qualifiedName, type)
       }
       return type
    }
@@ -130,7 +151,7 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
          throw IllegalArgumentException("Attempting to redefine type ${token.qualifiedName}")
       } else {
          symbolTree.register(token)
-         compiledTokens[token.qualifiedName] = token
+         addCompiledToken(token.qualifiedName, token)
       }
 
    }
@@ -140,6 +161,16 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
       predicate: (ImportableToken) -> Boolean
    ): List<ImportableToken> {
       return this.tokenList(includeImportedTypes).filter(predicate).toList()
+   }
+
+   /**
+    * The tokens declared with exactly this name - the one compiled here, then the one an
+    * imported document declared.  Usually there's at most one of each.
+    *
+    * Same result as filtering [tokenList] by name, without looking at every token.
+    */
+   fun tokensWithName(qualifiedName: String): List<ImportableToken> {
+      return listOfNotNull(compiledTokens[qualifiedName], importedTokens.tokenOrNull(qualifiedName))
    }
 
    fun getTokenOrError(
@@ -274,12 +305,9 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
       }
 
       // If the type wasn't explicitly imported, but exists in the same namespace, then resolve to that.
-      val matchesInNamespace = this.getTokens(includeImportedTypes = true) { token ->
-         val qualifiedName = token.toQualifiedName()
-         val matchesOnName =
-            qualifiedName.namespace == namespace && qualifiedName.typeName == name && symbolKind.matches(token)
-         matchesOnName
-      }
+      val matchesInNamespace =
+         (compiledTokenIndex.inNamespace(namespace, name) + importedTokens.inNamespace(namespace, name))
+            .filter { token -> symbolKind.matches(token) }
       if (matchesInNamespace.size == 1) {
          return matchesInNamespace.first().qualifiedName
       }
@@ -290,9 +318,9 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
       // However, I'm not sure it makes good sense, as compilation in a file can break
       // just by adding another type with a similar name elsewhere.
       // Keeping it for now, but should decide if this is a bad idea.
-      val matchedImplicitImports =
-         (importedTokenMap + compiledTokens).values.filter { symbolKind.matches(it) }
-            .map { it.toQualifiedName() }.filter { it.typeName == name }
+      val matchedImplicitImports = tokensNamed(name)
+         .filter { symbolKind.matches(it) }
+         .map { it.toQualifiedName() }
       if (matchedImplicitImports.size == 1) {
          return matchedImplicitImports.first().toString()
       } else if (matchedImplicitImports.size > 1) {
@@ -317,12 +345,62 @@ class TypeSystem(importedTokens: List<ImportableToken>) : TypeProvider {
       return "$namespace.$name"
    }
 
+   /**
+    * Every token with this short name, one per fully qualified name.
+    * A compiled token replaces the imported token of the same name, and imported tokens
+    * come first, which is the order the ambiguity message lists them in.
+    */
+   private fun tokensNamed(name: String): Collection<ImportableToken> {
+      val imported = importedTokens.withName(name)
+      val compiled = compiledTokenIndex.withName(name)
+      if (compiled.isEmpty()) {
+         return imported.values
+      }
+      val tokensByQualifiedName = LinkedHashMap(imported)
+      tokensByQualifiedName.putAll(compiled)
+      return tokensByQualifiedName.values
+   }
+
    fun registerServiceDefinitions(serviceDefinitions: List<ServiceDefinition>) {
       serviceDefinitions.forEach { serviceDefinition ->
          serviceDefinitionMap[serviceDefinition.qualifiedName] = serviceDefinition
       }
    }
 
+}
+
+/**
+ * Lets [TypeSystem.qualify] resolve a short name like "Person" without looking at every token
+ * in the schema.  Groups tokens both by the namespace and short name they were declared
+ * with, and by short name alone.
+ */
+internal class TokenNameIndex {
+   private val byNamespaceAndName = mutableMapOf<Pair<String, String>, MutableList<ImportableToken>>()
+   private val byName = mutableMapOf<String, LinkedHashMap<String, ImportableToken>>()
+
+   fun add(qualifiedName: String, token: ImportableToken) {
+      val name = token.toQualifiedName()
+      byNamespaceAndName.getOrPut(name.namespace to name.typeName) { mutableListOf() }
+         .add(token)
+      byName.getOrPut(name.typeName) { LinkedHashMap() }[qualifiedName] = token
+   }
+
+   fun addAll(tokens: Map<String, ImportableToken>) {
+      tokens.forEach { (qualifiedName, token) -> add(qualifiedName, token) }
+   }
+
+   /**
+    * The tokens declared in this namespace with this short name.
+    * A name declared twice appears twice.
+    */
+   fun inNamespace(namespace: String, name: String): List<ImportableToken> =
+      byNamespaceAndName[namespace to name] ?: emptyList()
+
+   /**
+    * The tokens with this short name, whichever namespace they're in, keyed by
+    * fully qualified name and in the order they were added.
+    */
+   fun withName(name: String): Map<String, ImportableToken> = byName[name] ?: emptyMap()
 }
 
 class AmbiguousNameException(message: String) : RuntimeException(message)

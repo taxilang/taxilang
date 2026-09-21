@@ -317,8 +317,8 @@ inlineAnonynousType : K_Type anonymousTypeDefinition;
 typeReference
     :   qualifiedName typeArguments? arrayMarker?;
     //
-unionType : typeReference ('|' typeReference)*;
-intersectionType : typeReference ('&' typeReference)*;
+unionType : typeReference ('|' typeReference)+;
+intersectionType : typeReference ('&' typeReference)+;
 
 // Use in call sites where optional types are permitted
 nullableTypeReference : (typeReference | unionType | intersectionType) Nullable?;

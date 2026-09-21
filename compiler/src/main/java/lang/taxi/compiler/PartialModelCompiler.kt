@@ -28,7 +28,7 @@ class PartialModelCompiler(private val tokenProcessor: TokenProcessor) {
       partialTypeName: QualifiedName,
       tokenRule: TaxiParser.PartialModelDeclarationContext
    ): Either<List<CompilationError>, ObjectType> {
-      return tokenProcessor.parseType(tokenRule.findNamespace(), tokenRule.typeReference()).flatMap { baseType ->
+      return tokenProcessor.parseType(tokenProcessor.namespaceOf(tokenRule), tokenRule.typeReference()).flatMap { baseType ->
          compilePartialModel(baseType, partialTypeName, tokenRule)
       }
    }

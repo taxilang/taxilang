@@ -342,7 +342,7 @@ class ExpressionCompiler(
                // This is a standard type as a lambda input
                // eg: ( SomeType )
                expressionInput.nullableTypeReference() != null -> tokenProcessor.parseType(
-                  expressionInput.findNamespace(),
+                  tokenProcessor.namespaceOf(expressionInput),
                   expressionInput.nullableTypeReference().typeReference()
                ).map { type ->
                   ProjectionFunctionScope(parameterName, type)
@@ -710,7 +710,7 @@ class ExpressionCompiler(
             argumentContexts,
             operationInvocation,
             member.qualifiedName,
-            operationInvocation.findNamespace()
+            tokenProcessor.namespaceOf(operationInvocation)
          ).map { parameters ->
             OperationInvocationExpression(
                service,
@@ -1015,7 +1015,7 @@ class ExpressionCompiler(
       receiver: Expression
    ): Either<List<CompilationError>, FunctionExpression> {
       return functionCompiler.buildFunctionAccessor(
-         methodCall.findNamespace(),
+         tokenProcessor.namespaceOf(methodCall),
          methodCall.identifier().text,
          methodCall,
          methodCall.argumentList()?.argument() ?: emptyList(),
@@ -1057,7 +1057,7 @@ class ExpressionCompiler(
       //    d : String = anotherFunction() // anotherFunction should return String
       // }
       val declaredFunctionReturnType = assignmentType?.right() ?: tokenProcessor.getType(
-         namespace = readFunction.findNamespace(),
+         namespace = tokenProcessor.namespaceOf(readFunction),
          name = PrimitiveType.ANY.qualifiedName,
          context = readFunction
       )

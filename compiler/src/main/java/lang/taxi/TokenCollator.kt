@@ -82,6 +82,26 @@ data class Tokens(
       unparsedTypes.map { (name, _, _) -> QualifiedName.from(name) }.toSet()
    }
 
+   /**
+    * The unparsed types, looked up by name.  Where a name is declared more than once,
+    * this holds the first declaration - the same one that searching the list would find.
+    */
+   val unparsedTypesByName: Map<String, Triple<String, Namespace, ParserRuleContext>> by lazy {
+      val byName = mutableMapOf<String, Triple<String, Namespace, ParserRuleContext>>()
+      unparsedTypes.forEach { unparsedType -> byName.putIfAbsent(unparsedType.first, unparsedType) }
+      byName
+   }
+
+   /**
+    * The inline types, looked up by the name of the inline type.
+    * Where a name is declared more than once, this holds the first declaration.
+    */
+   val unparsedInlineTypesByName: Map<String, Pair<String, String>> by lazy {
+      val byName = mutableMapOf<String, Pair<String, String>>()
+      unparsedInlineTypes.forEach { inlineType -> byName.putIfAbsent(inlineType.first, inlineType) }
+      byName
+   }
+
    private val typeNamesBySource: Map<String, List<QualifiedName>> by lazy {
       unparsedTypes.map { (name, _, context) ->
          context.source().normalizedSourceName to QualifiedName.from(name)
@@ -165,7 +185,7 @@ data class Tokens(
    }
 
    fun hasUnparsedImportableToken(qualifiedName: String): Boolean {
-      return this.unparsedTypes.any { (name, _, _) -> name == qualifiedName } ||
+      return this.unparsedTypesByName.containsKey(qualifiedName) ||
              this.unparsedFunctions.any { (name, _, _) -> name == qualifiedName }
    }
 
@@ -173,14 +193,14 @@ data class Tokens(
       return when {
          containsUnparsedInlineType(qualifiedTypeName) -> true
          else -> {
-            val unparsedToken = this.unparsedTypes.find { (name, _, _) -> name == qualifiedTypeName }
+            val unparsedToken = this.unparsedTypesByName[qualifiedTypeName]
             unparsedToken != null && symbolKind.matches(unparsedToken.third)
          }
       }
    }
 
    private fun containsUnparsedInlineType(qualifiedName: String): Boolean {
-      return this.unparsedInlineTypes.any { (name, _) -> name == qualifiedName }
+      return this.unparsedInlineTypesByName.containsKey(qualifiedName)
    }
 
    fun containsUnparsedService(qualifiedName: String): Boolean {
