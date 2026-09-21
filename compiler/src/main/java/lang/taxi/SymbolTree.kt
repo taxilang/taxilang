@@ -23,7 +23,15 @@ private object TreeRootNode : Named {
    override val qualifiedName: String = ""
 }
 
-class SymbolTree {
+class SymbolTree(
+   /**
+    * Symbols that were registered before anything in this tree - the primitives, and the
+    * symbols of the documents being imported.  They are searched before the symbols
+    * registered here, in the order given, which is the order a single tree containing
+    * everything would have resolved them in.
+    */
+   parents: List<SymbolTree> = emptyList()
+) {
    companion object {
       fun withPrimitives(): SymbolTree {
          val tree = SymbolTree()
@@ -33,11 +41,40 @@ class SymbolTree {
          return tree
       }
 
+      /**
+       * The primitive types, in a tree that nothing can register into, so that every
+       * compile can share it.
+       */
+      internal val primitives: SymbolTree by lazy { withPrimitives().asSharedTree() }
 
+      /**
+       * Builds a tree holding these symbols which nothing can register into, so that it
+       * can be shared by every compile that imports them.
+       */
+      internal fun shared(symbols: Iterable<ImportableToken>): SymbolTree {
+         return SymbolTree().registerAll(symbols).asSharedTree()
+      }
    }
 
    private val root = SymbolTreeNode("", TreeRootNode)
    private val symbolsByName = ConcurrentHashMap<String, Named>()
+
+   /**
+    * Every tree to search, in the order symbols were registered: the parents first, then
+    * this tree.  A symbol registered earlier wins, which is how a single tree behaved.
+    */
+   private val searchOrder: List<SymbolTree> = parents.flatMap { it.searchOrder } + this
+
+   /**
+    * True once this tree is shared between compiles.  Shared trees are read-only, as
+    * registering into one would change what other compiles can see.
+    */
+   private var shared: Boolean = false
+
+   private fun asSharedTree(): SymbolTree {
+      shared = true
+      return this
+   }
 
    fun registerAll(symbols: Iterable<ImportableToken>): SymbolTree {
       symbols.forEach { register(it) }
@@ -45,6 +82,7 @@ class SymbolTree {
    }
 
    fun register(symbol: ImportableToken): SymbolTree {
+      check(!shared) { "Cannot register ${symbol.qualifiedName}, as this set of symbols is shared with other compilations" }
       val nameParts = symbol.qualifiedName.split(".")
       val (head, remaining) = nameParts.takeHead()
       val existing = symbolsByName.putIfAbsent(symbol.qualifiedName, symbol)
@@ -79,33 +117,63 @@ class SymbolTree {
       }
    }
 
-   private fun findMostSpecificTreeNode(
-      name: String,
-      node: SymbolTreeNode
-   ): Triple<SymbolTreeNode, TextFragmentWithCompiledToken, List<String>> {
-      val nameParts = name.split(".")
-      val requestedNode = nameParts.foldIndexed(node) { index, treeNode, namePart ->
-         val nextNode = treeNode.children[namePart]
-         @Suppress("IfThenToElvis")
-         if (nextNode == null) {
-            // Couldn't match any further, so the value of treeNode
-            // the most specific node we could find.
-            // (could be the root)
-            // return the node, along with the remaining parts of the requested name
-            val matchedNameParts = nameParts.subList(0, index).joinToString(".")
-            return Triple(
-               treeNode,
-               TextFragmentWithCompiledToken(matchedNameParts, treeNode.node),
-               nameParts.subList(index, nameParts.size)
-            )
-         } else {
-            nextNode
-         }
+   /**
+    * How many parts of [nameParts] this tree alone can follow, and the node it stopped at.
+    */
+   private fun descend(nameParts: List<String>): Pair<SymbolTreeNode, Int> {
+      var node = root
+      var depth = 0
+      while (depth < nameParts.size) {
+         node = node.children[nameParts[depth]] ?: break
+         depth++
       }
-      val matchedToken = TextFragmentWithCompiledToken(name, requestedNode.node)
-      return Triple(requestedNode, matchedToken, emptyList())
+      return node to depth
    }
 
+   /**
+    * Finds the node matching the most parts of [name], looking in every tree being searched.
+    * When two trees match the same number of parts, the earlier one wins - that's the symbol
+    * that was registered first.
+    */
+   private fun findMostSpecificTreeNode(name: String): TreeMatch {
+      val nameParts = name.split(".")
+      var matchedNode = root
+      var matchedDepth = 0
+      for (tree in searchOrder) {
+         if (matchedDepth == nameParts.size) {
+            // Matched the whole name already, and an earlier tree wins, so there's
+            // nothing left to look for.
+            break
+         }
+         val (node, depth) = tree.descend(nameParts)
+         if (depth > matchedDepth) {
+            matchedNode = node
+            matchedDepth = depth
+         }
+      }
+      return if (matchedDepth == nameParts.size) {
+         TreeMatch(matchedNode, TextFragmentWithCompiledToken(name, matchedNode.node), emptyList(), matchedDepth)
+      } else {
+         // Couldn't match any further, so matchedNode is the most specific node we could find
+         // (could be the root).  Return it, along with the remaining parts of the requested name.
+         TreeMatch(
+            matchedNode,
+            TextFragmentWithCompiledToken(nameParts.subList(0, matchedDepth).joinToString("."), matchedNode.node),
+            nameParts.subList(matchedDepth, nameParts.size),
+            matchedDepth
+         )
+      }
+   }
+
+   /**
+    * The symbol registered with this exact name, from the first tree that has one.
+    */
+   private fun findSymbol(name: String): Named? {
+      searchOrder.forEach { tree ->
+         tree.symbolsByName[name]?.let { return it }
+      }
+      return null
+   }
 
    private fun resolveViaImports(
       nameToMatch: String,
@@ -124,7 +192,7 @@ class SymbolTree {
       // Is the name imported?
       val matchedByImport = imports.filter { it.endsWith(nameToMatch) }
          .singleOrNull()?.let { matchingImport ->
-            symbolsByName[matchingImport] ?:
+            findSymbol(matchingImport) ?:
             return ErrorMessages.unresolvedType(nameToMatch).left()
          }
       if (matchedByImport != null) {
@@ -152,7 +220,25 @@ class SymbolTree {
    }
 
    private fun symbolsEndingWithName(searchName: String): List<Named> {
-      return this.symbolsByName.values.filter { it.qualifiedName == searchName || it.qualifiedName.toQualifiedName().typeName == searchName }
+      if (searchOrder.size == 1) {
+         return this.symbolsByName.values.filter { endsWithName(it, searchName) }
+      }
+      // A name that's registered in more than one of the trees being searched appears once,
+      // using the symbol from the tree it was registered in first.
+      val matches = mutableListOf<Named>()
+      val matchedNames = mutableSetOf<String>()
+      searchOrder.forEach { tree ->
+         tree.symbolsByName.values.forEach { symbol ->
+            if (endsWithName(symbol, searchName) && matchedNames.add(symbol.qualifiedName)) {
+               matches.add(symbol)
+            }
+         }
+      }
+      return matches
+   }
+
+   private fun endsWithName(symbol: Named, searchName: String): Boolean {
+      return symbol.qualifiedName == searchName || symbol.qualifiedName.toQualifiedName().typeName == searchName
    }
 
    private fun joinNameParts(parent: Named, namePart: String): String {
@@ -205,8 +291,8 @@ class SymbolTree {
    }
 
    fun getBestMatch(requestedName: String, currentNamespace: String, imports: List<String>): Pair<TextFragmentWithCompiledToken, List<String>> {
-      val (mostSpecificNode, matchedToken, unresolvedNameParts) =  findMostSpecificTreeNode(requestedName, root)
-      if (mostSpecificNode == root) {
+      val match = findMostSpecificTreeNode(requestedName)
+      if (match.matchedNothing) {
          // MP 12:Oct
          // If the name to match is many parts, just try to match the first part,
          // Here's the rationale
@@ -220,7 +306,7 @@ class SymbolTree {
                return resolved to nameParts.drop(1)
             }
       }
-      return matchedToken to unresolvedNameParts
+      return match.matchedToken to match.unmatchedNameParts
    }
 
    fun getSymbol(
@@ -234,25 +320,25 @@ class SymbolTree {
       tokenProcessor: TokenProcessor,
       compileIfRequired: Boolean = true
    ): Either<List<CompilationError>, List<TextFragmentWithCompiledToken>> {
-      val (mostSpecificNode, matchedToken, unresolvedNameParts) = findMostSpecificTreeNode(requestedName, root)
-      if (unresolvedNameParts.isEmpty()) {
-         return listOf(TextFragmentWithCompiledToken(requestedName, mostSpecificNode.node)).right()
+      val match = findMostSpecificTreeNode(requestedName)
+      if (match.unmatchedNameParts.isEmpty()) {
+         return listOf(TextFragmentWithCompiledToken(requestedName, match.node.node)).right()
       }
 
-      if (mostSpecificNode == root) {
+      if (match.matchedNothing) {
          val resolvedViaImports = resolveViaImports(
-            unresolvedNameParts.first(),
+            match.unmatchedNameParts.first(),
             currentNamespace,
             imports
          ).getOrElse { return context.createCompilationError(it) }
-         val remainingNameParts = unresolvedNameParts.drop(1)
+         val remainingNameParts = match.unmatchedNameParts.drop(1)
          return if (remainingNameParts.isEmpty()) {
             listOf(resolvedViaImports).right()
          } else {
             resolveMember(resolvedViaImports, remainingNameParts, currentNamespace, imports, tokenProcessor, context, compileIfRequired)
          }
       } else {
-         return resolveMember(matchedToken, unresolvedNameParts, currentNamespace, imports, tokenProcessor, context, compileIfRequired)
+         return resolveMember(match.matchedToken, match.unmatchedNameParts, currentNamespace, imports, tokenProcessor, context, compileIfRequired)
       }
    }
 
@@ -294,8 +380,9 @@ class SymbolTree {
 
             is NamespaceToken -> {
                val combinedToken = listOf(last.text, name).joinToString(".")
-               if (symbolsByName.containsKey(combinedToken)) {
-                  val resolvedMember = TextFragmentWithCompiledToken(combinedToken, symbolsByName[combinedToken]!!)
+               val symbol = findSymbol(combinedToken)
+               if (symbol != null) {
+                  val resolvedMember = TextFragmentWithCompiledToken(combinedToken, symbol)
                   acc + resolvedMember
                } else {
                   return context.createCompilationError(ErrorMessages.unresolvedType(combinedToken))
@@ -349,6 +436,22 @@ class SymbolTree {
    }
 }
 
+/**
+ * The closest match found for a requested name: the node it matched, the text that matched,
+ * and the parts of the name that didn't match.
+ */
+private class TreeMatch(
+   val node: SymbolTreeNode,
+   val matchedToken: TextFragmentWithCompiledToken,
+   val unmatchedNameParts: List<String>,
+   /**
+    * How many parts of the requested name matched.  Zero means the match is the root of
+    * the tree, ie. nothing matched.
+    */
+   matchedNameParts: Int
+) {
+   val matchedNothing: Boolean = matchedNameParts == 0
+}
 
 
 /**

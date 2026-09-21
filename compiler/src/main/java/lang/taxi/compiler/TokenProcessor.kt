@@ -38,7 +38,9 @@ import lang.taxi.types.PrimitiveType.Companion.INHERITS_FROM_ANY
 import lang.taxi.utils.*
 import lang.taxi.values.PrimitiveValues
 import org.antlr.v4.runtime.ParserRuleContext
+import org.antlr.v4.runtime.RuleContext
 import org.antlr.v4.runtime.tree.TerminalNode
+import java.util.IdentityHashMap
 import kotlin.collections.component1
 import kotlin.collections.component2
 import kotlin.collections.flatten
@@ -106,16 +108,22 @@ class TokenProcessor(
    private val queries = mutableListOf<TaxiQlQuery>()
    private val topLevelExpressions = mutableListOf<Expression>()
 
-   init {
-      val importedTypes = if (collectImports) {
-         val (errorsInImports, types) = ImportedTypeCollator(tokens, importSources).collect()
-         this.errors.addAll(errorsInImports)
-         types
-      } else {
-         emptyList()
-      }.filter { token -> importFilter(token.qualifiedName, token.compilationUnits) }
+   /**
+    * The namespace each part of the parse tree sits in.
+    * Working this out means walking up the tree and looking at everything else declared
+    * alongside on the way, and we ask about the same file over and over while compiling it.
+    */
+   private val namespaceByContext = IdentityHashMap<RuleContext, String>()
 
-      typeSystem = TypeSystem(importedTypes)
+   init {
+      val importedTokens = if (collectImports) {
+         this.errors.addAll(ImportedTypeCollator(tokens, importSources).collectErrors())
+         ImportedTokens.forDocuments(importSources, importFilter)
+      } else {
+         ImportedTokens.NONE
+      }
+
+      typeSystem = TypeSystem(importedTokens)
       synonymRegistry = SynonymRegistry(typeSystem)
    }
 
@@ -154,7 +162,7 @@ class TokenProcessor(
    // compile time - though it should be safe to use in all scnearios
    fun lookupSymbolByName(contextRule: TypeReferenceContext): String {
       createEmptyTypes()
-      val namespace = contextRule.findNamespace()
+      val namespace = namespaceOf(contextRule)
       return lookupSymbolByName(namespace, contextRule)
    }
 
@@ -170,7 +178,7 @@ class TokenProcessor(
       symbolKind: SymbolKind = SymbolKind.TYPE
    ): Either<List<CompilationError>, String> {
       createEmptyTypes()
-      val namespace = contextRule.findNamespace()
+      val namespace = namespaceOf(contextRule)
       return attemptToLookupSymbolByName(namespace, text, contextRule, symbolKind).wrapErrorsInList()
    }
 
@@ -280,14 +288,14 @@ class TokenProcessor(
       tokensCurrentlyCompiling.add(named.qualifiedName)
       val result = when {
          named is EnumType -> {
-            val token = tokens.unparsedTypes.find { (name, _, _) -> name == named.qualifiedName }
+            val token = tokens.unparsedTypesByName[named.qualifiedName]
                ?: return context.createCompilationError("An internal error occurred: Cannot compile requsted token ${named.qualifiedName} as it was not found")
             compileEnum(namespace, named.qualifiedName, token.third as EnumDeclarationContext)
                .map { it as T }
          }
 
          named is Type -> {
-            val token = tokens.unparsedTypes.find { (name, _, _) -> name == named.qualifiedName }
+            val token = tokens.unparsedTypesByName[named.qualifiedName]
                ?: return context.createCompilationError("An internal error occurred: Cannot compile requsted token ${named.qualifiedName} as it was not found")
             compileType(namespace, named.qualifiedName, token.third as TypeDeclarationContext)
                .map { it as T }
@@ -441,7 +449,7 @@ class TokenProcessor(
                         val annotations = collateAnnotations(queryParam.annotation())
                         val parameterName = queryParam.identifier().text ?: "p$idx"
                         val queryParameter: Either<List<CompilationError>, Parameter> =
-                           typeOrError(namedQueryContext.findNamespace(), queryParam.nullableTypeReference().typeReference()).map { parameterType ->
+                           typeOrError(namespaceOf(namedQueryContext), queryParam.nullableTypeReference().typeReference()).map { parameterType ->
                               val isNullable = queryParam.nullableTypeReference().Nullable() != null
                               Parameter(parameterName, FactValue.Variable(parameterType, parameterName), annotations, isNullable)
                            }
@@ -470,7 +478,8 @@ class TokenProcessor(
       // Now we have a full picture of all the enums, we can
       // map the synonyms effectively
       val typesWithSynonyms = synonymRegistry.getTypesWithSynonymsRegistered()
-      typeSystem.getTokens(includeImportedTypes = true) { typesWithSynonyms.contains(it.toQualifiedName()) }
+      typesWithSynonyms.keys
+         .flatMap { typeName -> typeSystem.tokensWithName(typeName.fullyQualifiedName) }
          .filterIsInstance<EnumType>()
          .map { enum ->
             val valueExtensions = typesWithSynonyms.getValue(enum.toQualifiedName()).flatMap { enumValueQualifiedName ->
@@ -586,7 +595,7 @@ class TokenProcessor(
    }
 
    private fun compileToken(tokenName: String, token: ParserRuleContext) {
-      val inlineTypeEntry = tokens.unparsedInlineTypes.find { (name, _) -> name == tokenName }
+      val inlineTypeEntry = tokens.unparsedInlineTypesByName[tokenName]
       if (inlineTypeEntry != null) {
          // The requested type is defined inline.
          // Rather than compile the requested type, compile the type that declares it.
@@ -603,7 +612,7 @@ class TokenProcessor(
          compileToken(inlineTypeDeclarationType, token)
          return
       }
-      val (_, namespace, tokenRule) = tokens.unparsedTypes.find { (name, _, _) -> name == tokenName }!!
+      val (_, namespace, tokenRule) = tokens.unparsedTypesByName[tokenName]!!
       if (typeSystem.isDefined(tokenName) && typeSystem.getType(tokenName) is TypeAlias) {
          // As type aliases can be defined inline, it's perfectly acceptable for
          // this to already exist
@@ -1281,7 +1290,7 @@ class TokenProcessor(
       val result = annotations.map { annotation ->
          val annotationName = annotation.qualifiedName().text
          val annotationType = resolveUserType(
-            annotation.findNamespace(),
+            namespaceOf(annotation),
             annotationName,
             annotation,
             symbolKind = SymbolKind.ANNOTATION
@@ -1537,7 +1546,7 @@ class TokenProcessor(
          elementValue.annotation() != null -> {
             val annotation = elementValue.annotation()
             resolveUserType(
-               annotation.findNamespace(),
+               namespaceOf(annotation),
                annotation.qualifiedName().text,
                annotation,
                symbolKind = SymbolKind.ANNOTATION
@@ -1571,7 +1580,7 @@ class TokenProcessor(
    ): Either<List<CompilationError>, Type> {
       return when {
          typeReference.typeReference() != null -> parseType(
-            typeReference.findNamespace(),
+            namespaceOf(typeReference),
             typeReference.typeReference(),
             typeArgumentsInScope
          )
@@ -1750,7 +1759,7 @@ class TokenProcessor(
       fieldTypeContext: FieldTypeDeclarationContext,
       fieldCompiler: FieldCompiler
    ): Either<List<CompilationError>, FieldTypeSpec> {
-      val namespace = fieldTypeContext.findNamespace()
+      val namespace = namespaceOf(fieldTypeContext)
       return when {
          fieldTypeContext.inlineInheritedType() != null -> compileInlineInheritedType(
             namespace,
@@ -1835,7 +1844,7 @@ class TokenProcessor(
    internal fun typeOrError(
       typeType: TypeReferenceContext,
       typeArgumentsInScope: List<TypeArgument> = emptyList()
-   ): Either<List<CompilationError>, Type> = typeOrError(typeType.findNamespace(), typeType, typeArgumentsInScope)
+   ): Either<List<CompilationError>, Type> = typeOrError(namespaceOf(typeType), typeType, typeArgumentsInScope)
 
 
    internal fun typeOrError(
@@ -2137,7 +2146,7 @@ class TokenProcessor(
       }
 
       val importsInSource = importTokens.map { it.qualifiedName().text }
-      val currentNamespace = context.findNamespace()
+      val currentNamespace = namespaceOf(context)
       return currentNamespace to importsInSource
    }
 
@@ -2175,7 +2184,7 @@ class TokenProcessor(
          symbols.map { symbol ->
             if (symbol.value is ObjectType && !symbol.value.isDefined && compileIfRequired) {
                val typeName = symbol.value.toQualifiedName()
-               val uncompiledToken = tokens.unparsedTypes.find { (name, _, _) -> name == typeName.fullyQualifiedName }
+               val uncompiledToken = tokens.unparsedTypesByName[typeName.fullyQualifiedName]
                val tokenToCompile = when {
                   uncompiledToken == null -> {
                      listOf(
@@ -2232,7 +2241,7 @@ class TokenProcessor(
       context: ParserRuleContext,
       symbolKind: SymbolKind = SymbolKind.TYPE_OR_FUNCTION
    ): Either<List<CompilationError>, ImportableToken> {
-      val namespace = context.findNamespace()
+      val namespace = namespaceOf(context)
       return resolveUserToken(
          namespace,
          tokenName,
@@ -2319,8 +2328,43 @@ class TokenProcessor(
          .map { it as Function }
    }
 
+   /**
+    * The same answer as [findNamespace], but remembered.
+    * A rule that doesn't declare a namespace itself sits in the same namespace as its parent,
+    * so as we walk up we record the answer for every rule we pass.  The next lookup from a
+    * nearby part of the tree then stops as soon as it reaches one of them.
+    */
+   internal fun namespaceOf(context: RuleContext): String {
+      namespaceByContext[context]?.let { return it }
+
+      val rulesTakingNamespaceFromParent = mutableListOf<RuleContext>()
+      var rule: RuleContext? = context
+      var namespace: String? = null
+      while (rule != null && namespace == null) {
+         namespace = namespaceByContext[rule] ?: rule.declaredNamespaceHereOrBelow()
+         if (namespace == null) {
+            rulesTakingNamespaceFromParent.add(rule)
+            rule = rule.parent
+         }
+      }
+
+      val resolved = namespace ?: Namespaces.DEFAULT_NAMESPACE
+      rulesTakingNamespaceFromParent.forEach { namespaceByContext[it] = resolved }
+      return resolved
+   }
+
+   /**
+    * The types imported by each source file, kept by file name.
+    * We ask for these every time a type name is resolved, but there are only
+    * ever a handful of files, so the answer is worth keeping.
+    */
+   private val importsBySourceName = mutableMapOf<String, List<QualifiedName>>()
+
    private fun importsInSource(context: ParserRuleContext): List<QualifiedName> {
-      return tokens.importedTypeNamesInSource(context.source().normalizedSourceName)
+      // Read the file name straight off the token, rather than context.source(),
+      // which also copies out the source text we don't need here.
+      val sourceName = SourceNames.normalize(context.start.inputStream.sourceName)
+      return importsBySourceName.getOrPut(sourceName) { tokens.importedTypeNamesInSource(sourceName) }
    }
 
 
@@ -2364,7 +2408,7 @@ class TokenProcessor(
          return listOf(CompilationError(typeArguments.toCompilationUnit(), "An enum supports at most 1 type argument"))
             .left()
       }
-      return parseType(typeArguments.findNamespace(), typeReferences.single())
+      return parseType(namespaceOf(typeArguments), typeReferences.single())
    }
 
    private fun deriveEnumBaseType(enumValues: List<EnumValue>): PrimitiveType {
@@ -2576,7 +2620,7 @@ class TokenProcessor(
       if (matchedSymbol.value is EnumType) {
          val enumValueName = unresolvedParts.first()
          return resolveUserType(
-            parserRuleContext.findNamespace(),
+            namespaceOf(parserRuleContext),
             matchedSymbol.value.qualifiedName,
             parserRuleContext
          )
@@ -2750,7 +2794,7 @@ class TokenProcessor(
    }
 
    private fun compileQueryOperation(queryOperation: QueryOperationDeclarationContext): Either<List<CompilationError>, QueryOperation> {
-      val namespace = queryOperation.findNamespace()
+      val namespace = namespaceOf(queryOperation)
       return parseType(namespace, queryOperation.typeReference())
          .flatMap { returnType ->
             parseCapabilities(queryOperation).map { capabilities ->
@@ -2782,7 +2826,7 @@ class TokenProcessor(
    }
 
    private fun compileStream(streamDeclaration: StreamDeclarationContext): Either<List<CompilationError>, ServiceMember> {
-      val namespace = streamDeclaration.findNamespace()
+      val namespace = namespaceOf(streamDeclaration)
       return parseType(namespace, streamDeclaration.typeReference())
          .flatMap { returnType ->
             if (!StreamType.isStreamTypeName(returnType.toQualifiedName())) {
@@ -2806,7 +2850,7 @@ class TokenProcessor(
    }
 
    private fun compileTable(tableDeclaration: TableDeclarationContext): Either<List<CompilationError>, ServiceMember> {
-      val namespace = tableDeclaration.findNamespace()
+      val namespace = namespaceOf(tableDeclaration)
       return parseType(namespace, tableDeclaration.typeReference())
          .flatMap { returnType ->
             if (!ArrayType.isTypedCollection(returnType.toQualifiedName())) {
@@ -2859,7 +2903,7 @@ class TokenProcessor(
 
    private fun compileOperation(operationDeclaration: ServiceOperationDeclarationContext): Either<List<CompilationError>, Operation> {
       val signature = operationDeclaration.operationSignature()
-      val namespace = operationDeclaration.findNamespace()
+      val namespace = namespaceOf(operationDeclaration)
       return parseTypeOrVoid(namespace, signature.operationReturnType())
          .flatMap { returnType ->
             val scope = operationDeclaration.operationScope()?.text
@@ -2951,13 +2995,13 @@ class TokenProcessor(
    ): Either<List<CompilationError>, Type> {
       return lambdaSignature.expressionInputs().expressionInput().map { inputType ->
          parseType(
-            lambdaSignature.findNamespace(),
+            namespaceOf(lambdaSignature),
             inputType.nullableTypeReference().typeReference(),
             typeArgumentsInScope
          )
       }.invertEitherList().flattenErrors().flatMap { inputTypes ->
          parseType(
-            lambdaSignature.findNamespace(),
+            namespaceOf(lambdaSignature),
             lambdaSignature.typeReference(),
             typeArgumentsInScope
          ).map { returnType ->

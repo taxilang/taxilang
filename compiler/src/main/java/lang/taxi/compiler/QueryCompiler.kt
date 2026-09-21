@@ -171,7 +171,7 @@ internal class QueryCompiler(
       parameters: List<Parameter>,
       queryDirective: QueryMode
    ): Either<List<CompilationError>, DiscoveryType?> {
-      val namespace = queryBodyContext.findNamespace()
+      val namespace = tokenProcessor.namespaceOf(queryBodyContext)
       val constraintBuilder =
          ConstraintBuilder(expressionCompiler.withParameters(parameters))
 
@@ -310,7 +310,7 @@ internal class QueryCompiler(
       parameters: List<Parameter>
    ): Either<List<CompilationError>, Parameter> {
       val variableName = factCtx.factDeclaration()?.variableName()?.identifier()?.text ?: "fact$index"
-      val namespace = factCtx.findNamespace()
+      val namespace = tokenProcessor.namespaceOf(factCtx)
 
       return when {
          factCtx.variableName() != null && factCtx.factDeclaration() == null -> parseFactVariableReference(
@@ -444,7 +444,7 @@ internal class QueryCompiler(
 
       val baseTypeOrErrors =
          if (concreteProjectionTypeType != null) {
-            this.tokenProcessor.parseType(queryProjection.findNamespace(), concreteProjectionTypeType)
+            this.tokenProcessor.parseType(tokenProcessor.namespaceOf(queryProjection), concreteProjectionTypeType)
          } else null.right()
 
       val projectionType = baseTypeOrErrors.flatMap { possibleBaseType: Type? ->
@@ -462,7 +462,7 @@ internal class QueryCompiler(
                   this
                      .tokenProcessor
                      .parseAnonymousType(
-                        namespace = anonymousProjectionType.findNamespace(),
+                        namespace = tokenProcessor.namespaceOf(anonymousProjectionType),
                         resolutionContext = ResolutionContext(
                            listOf(typesToDiscover),
                            concreteProjectionTypeType,

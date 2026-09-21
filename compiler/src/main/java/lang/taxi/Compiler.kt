@@ -269,6 +269,11 @@ fun TaxiPackageProject.buildCompilerConfig(): CompilerConfig {
 
 object ImportSymbolFilters {
    fun excludeNamed(names: Set<ParameterizedName>): ImportSymbolFilter {
+      // Excluding nothing is the same as including everything, and lets the compiler re-use
+      // the symbols it has already prepared for the documents being imported.
+      if (names.isEmpty()) {
+         return IncludeEverything
+      }
       return { named, _ -> !names.contains(named) }
    }
 
@@ -911,25 +916,20 @@ fun RuleContext.searchUpExcluding(vararg ruleTypes: Class<out RuleContext>): Par
    }
 }
 
+/**
+ * Finds the nearest rule of one of the given types, by checking this rule,
+ * then the rules directly underneath it, then repeating from the parent.
+ */
 tailrec fun RuleContext.searchUpForRule(ruleTypes: List<Class<out RuleContext>>): RuleContext? {
-   fun matches(instance: RuleContext): Boolean {
-      return ruleTypes.any { ruleType -> instance::class.java == ruleType }
-   }
-
-   if (matches(this)) {
+   if (ruleTypes.containsTypeOf(this)) {
       return this
    }
 
-   val matchingChild = (0..this.childCount).mapNotNull { childIndex ->
+   for (childIndex in 0 until this.childCount) {
       val child = this.getChild(childIndex)
-      if (child is RuleContext && matches(child)) {
-         child
-      } else {
-         null
+      if (child is RuleContext && ruleTypes.containsTypeOf(child)) {
+         return child
       }
-   }.firstOrNull()
-   if (matchingChild != null) {
-      return matchingChild
    }
 
    if (this.parent == null) {
@@ -940,25 +940,69 @@ tailrec fun RuleContext.searchUpForRule(ruleTypes: List<Class<out RuleContext>>)
 
 }
 
-fun RuleContext.findNamespace(): String {
-   val namespaceRule = this.searchUpForRule(
-      listOf(
-         TaxiParser.NamespaceDeclarationContext::class.java,
-         TaxiParser.NamespaceBlockContext::class.java,
-         TaxiParser.SingleNamespaceDocumentContext::class.java
-      )
-   )
+/**
+ * True if the rule is exactly one of these types.
+ * Written as an indexed loop with no iterator, as we walk past a lot of rules
+ * while resolving type names.
+ */
+private fun List<Class<out RuleContext>>.containsTypeOf(rule: RuleContext): Boolean {
+   val ruleType = rule.javaClass
+   for (index in this.indices) {
+      if (this[index] === ruleType) {
+         return true
+      }
+   }
+   return false
+}
+
+private val namespaceRuleTypes: List<Class<out RuleContext>> = listOf(
+   TaxiParser.NamespaceDeclarationContext::class.java,
+   TaxiParser.NamespaceBlockContext::class.java,
+   TaxiParser.SingleNamespaceDocumentContext::class.java
+)
+
+/**
+ * The namespace declared by this rule, or by one of the rules directly underneath it.
+ * Returns null if neither declares one, which means the namespace comes from further up the tree.
+ */
+internal fun RuleContext.declaredNamespaceHereOrBelow(): String? {
+   val namespaceRule = when {
+      namespaceRuleTypes.containsTypeOf(this) -> this
+      else -> {
+         var match: RuleContext? = null
+         for (childIndex in 0 until this.childCount) {
+            val child = this.getChild(childIndex)
+            if (child is RuleContext && namespaceRuleTypes.containsTypeOf(child)) {
+               match = child
+               break
+            }
+         }
+         match
+      }
+   }
    return when (namespaceRule) {
-      is TaxiParser.NamespaceDeclarationContext -> return namespaceRule.qualifiedName().identifier().text()
-      is TaxiParser.NamespaceBlockContext -> return namespaceRule.children.filterIsInstance<TaxiParser.QualifiedNameContext>()
+      is TaxiParser.NamespaceDeclarationContext -> namespaceRule.qualifiedName().identifier().text()
+      is TaxiParser.NamespaceBlockContext -> namespaceRule.children.filterIsInstance<TaxiParser.QualifiedNameContext>()
          .first().identifier().text()
 
       is TaxiParser.SingleNamespaceDocumentContext -> namespaceRule.children.filterIsInstance<TaxiParser.NamespaceDeclarationContext>()
          .firstOrNull()?.qualifiedName()?.identifier()?.text()
          ?: Namespaces.DEFAULT_NAMESPACE
 
-      else -> Namespaces.DEFAULT_NAMESPACE
+      else -> null
    }
+}
+
+/**
+ * The namespace this rule sits in - the one declared by the closest rule at or above it.
+ */
+fun RuleContext.findNamespace(): String {
+   var rule: RuleContext? = this
+   while (rule != null) {
+      rule.declaredNamespaceHereOrBelow()?.let { return it }
+      rule = rule.parent
+   }
+   return Namespaces.DEFAULT_NAMESPACE
 }
 
 fun TaxiParser.NamespaceDeclarationContext.namespace(): String {

@@ -67,6 +67,17 @@ open class TaxiDocument(
    val annotationTypes = types.filterIsInstance<AnnotationType>()
 
    /**
+    * The symbols another source can import from this document, indexed for lookup.
+    *
+    * Prepared the first time something imports this document, then shared by every
+    * compilation that imports it, so the same set of types is only indexed once.
+    */
+   internal val importedSymbols: ImportedSymbols by lazy {
+      val importableTokens: Set<ImportableToken> = types.plus(functions).plus(services)
+      ImportedSymbols(importableTokens)
+   }
+
+   /**
     * Collects a list of annotations that were used throughout, but have not been declared.
     * We return annotation qualified names only, not full annotation instances, as the
     * contract for annotations is undefined, so the set of parameters being used is not likely

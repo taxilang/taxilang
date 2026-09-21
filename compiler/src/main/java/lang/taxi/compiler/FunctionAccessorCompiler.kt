@@ -253,7 +253,7 @@ class FunctionAccessorCompiler(
        */
       functionName: String = functionContext.qualifiedName().identifier().text()
    ): Either<List<CompilationError>, FunctionAccessor> {
-      val namespace = functionContext.findNamespace()
+      val namespace = tokenProcessor.namespaceOf(functionContext)
       return buildFunctionAccessor(
          namespace,
          functionName,

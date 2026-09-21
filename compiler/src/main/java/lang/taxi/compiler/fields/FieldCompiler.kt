@@ -146,7 +146,7 @@ class FieldCompiler(
       val fieldAnnotations = tokenProcessor.collateAnnotations(member.annotation())
 
       val typeDoc = tokenProcessor.parseTypeDoc(member.typeDoc())
-      val namespace = member.findNamespace()
+      val namespace = tokenProcessor.namespaceOf(member)
       val fieldTypeDeclaration: TaxiParser.FieldTypeDeclarationContext? =
          member.fieldDeclaration().fieldTypeDeclaration()
       val isChildOfProjection = typeBody.objectType?.qualifiedName != null
@@ -346,7 +346,7 @@ class FieldCompiler(
       anonymousTypeDefinition: TaxiParser.AnonymousTypeDefinitionContext,
       resolutionContext: ResolutionContext
    ): Either<List<CompilationError>, Type> = tokenProcessor.parseAnonymousType(
-      anonymousTypeDefinition.findNamespace(),
+      tokenProcessor.namespaceOf(anonymousTypeDefinition),
       anonymousTypeDefinition,
       anonymousTypeName,
       resolutionContext
@@ -650,13 +650,13 @@ class FieldCompiler(
          }[]
           */
          val sourceTypeOrError = this.tokenProcessor.typeOrError( // e.g. SomeType
-            byFieldSourceExpression.findNamespace(),
+            tokenProcessor.namespaceOf(byFieldSourceExpression),
             byFieldSourceExpression.typeReference()
          )
 
          sourceTypeOrError.flatMap { sourceType ->
             val baseProjectionTypeOrError = this.tokenProcessor.typeOrError(
-               byFieldSourceExpression.findNamespace(),
+               tokenProcessor.namespaceOf(byFieldSourceExpression),
                this.resolutionContext.concreteProjectionTypeContext
             )
 
@@ -679,7 +679,7 @@ class FieldCompiler(
          }
       } else {
          val sourceType = this.tokenProcessor.typeOrError( // e.g. SomeType
-            byFieldSourceExpression.findNamespace(),
+            tokenProcessor.namespaceOf(byFieldSourceExpression),
             byFieldSourceExpression.typeReference()
          )
 

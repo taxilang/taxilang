@@ -37,7 +37,7 @@ class SumTypeCompiler(
       return typeReferences
          .map { unionTypeMember ->
             tokenProcessor.parseType(
-               declaringContext.findNamespace(),
+               tokenProcessor.namespaceOf(declaringContext),
                unionTypeMember,
                typeArgumentsInScope
             )
@@ -137,7 +137,7 @@ class SumTypeCompiler(
       return when (declaringContext) {
          is UnionTypeContext -> {
             val typeName = UnionType.unionTypeName(types)
-            tokenProcessor.getType(declaringContext.findNamespace(), typeName, declaringContext)
+            tokenProcessor.getType(tokenProcessor.namespaceOf(declaringContext), typeName, declaringContext)
                .getOrElse {
                   val unionType = UnionType(
                      types,
@@ -151,7 +151,7 @@ class SumTypeCompiler(
 
          is IntersectionTypeContext -> {
             val typeName = IntersectionType.intersectionTypeName(types)
-            tokenProcessor.getType(declaringContext.findNamespace(), typeName, declaringContext)
+            tokenProcessor.getType(tokenProcessor.namespaceOf(declaringContext), typeName, declaringContext)
                .getOrElse {
                   val intersectionType = IntersectionType(
                      types,
