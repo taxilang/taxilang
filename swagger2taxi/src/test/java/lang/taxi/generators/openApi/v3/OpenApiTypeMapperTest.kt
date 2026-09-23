@@ -1,6 +1,7 @@
 package lang.taxi.generators.openApi.v3
 
 import lang.taxi.generators.openApi.TaxiGenerator
+import lang.taxi.generators.openApi.primitiveScalars
 import lang.taxi.testing.TestHelpers.expectToCompileTheSame
 import org.intellij.lang.annotations.Language
 import org.junit.jupiter.api.Test
@@ -793,7 +794,7 @@ namespace vyne.openApi {
 
    private infix fun String.shouldGenerate(@Language("taxi") expectedTaxi: String) {
       expectToCompileTheSame(
-         generated = TaxiGenerator().generateAsStrings(this, "vyne.openApi").taxi,
+         generated = TaxiGenerator().generateAsStrings(this, "vyne.openApi", primitiveScalars).taxi,
          expected = expectedTaxi
       )
    }

@@ -1,16 +1,16 @@
 namespace vyne.openApi {
    closed model Pet inherits NewPet {
-      id : Int
+      id : vyne.openapi.pet.PetId
    }
    
    closed parameter model NewPet {
-      name : String
-      tag : String?
+      name : vyne.openapi.newpet.Name
+      tag : vyne.openapi.newpet.Tag?
    }
    
    closed model Error {
-      code : Int
-      message : String
+      code : vyne.openapi.error.Code
+      message : vyne.openapi.error.Message
    }
    
    service PetsService {
@@ -22,7 +22,7 @@ namespace vyne.openApi {
       [[ tags to filter by ]]
       @taxi.http.QueryVariable(value = "tags") tags : String[]?,
       [[ maximum number of results to return ]]
-      @taxi.http.QueryVariable(value = "limit") limit : Int? ) : Pet[]
+      @taxi.http.QueryVariable(value = "limit") limit : vyne.openapi.petsservice.Limit? ) : Pet[]
       [[ Creates a new pet in the store.  Duplicates are allowed ]]
       @taxi.http.HttpOperation(method = "POST" , url = "http://petstore.swagger.io/api/pets")
       write operation addPet( @taxi.http.RequestBody newPet : NewPet ) : Pet
@@ -32,11 +32,40 @@ namespace vyne.openApi {
       @taxi.http.HttpOperation(method = "GET" , url = "http://petstore.swagger.io/api/pets/{id}")
       operation find_pet_by_id(
       [[ ID of pet to fetch ]]
-      @taxi.http.PathVariable(value = "id") id : Int ) : Pet
+      @taxi.http.PathVariable(value = "id") id : vyne.openapi.petsidservice.PetsidserviceId ) : Pet
       [[ deletes a single pet based on the ID supplied ]]
       @taxi.http.HttpOperation(method = "DELETE" , url = "http://petstore.swagger.io/api/pets/{id}")
       write operation deletePet(
       [[ ID of pet to delete ]]
-      @taxi.http.PathVariable(value = "id") id : Int )
+      @taxi.http.PathVariable(value = "id") id : vyne.openapi.petsidservice.PetsidserviceId )
    }
+}
+namespace vyne.openapi.newpet {
+   parameter type Name inherits String
+   
+   parameter type Tag inherits String
+   
+   
+}
+namespace vyne.openapi.pet {
+   type PetId inherits Int
+   
+   
+}
+namespace vyne.openapi.error {
+   type Code inherits Int
+   
+   type Message inherits String
+   
+   
+}
+namespace vyne.openapi.petsservice {
+   type Limit inherits Int
+   
+   
+}
+namespace vyne.openapi.petsidservice {
+   type PetsidserviceId inherits Int
+   
+   
 }

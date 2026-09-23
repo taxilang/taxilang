@@ -4,12 +4,36 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import com.google.common.annotations.VisibleForTesting
 import lang.taxi.generators.GeneratedTaxiCode
+import lang.taxi.generators.NoOpTypeRecommender
 import lang.taxi.generators.SchemaWriter
+import lang.taxi.generators.TypeRecommender
+import lang.taxi.generators.UntypedScalarTyping
 import lang.taxi.generators.openApi.v3.OpenApiTaxiGenerator
 
 data class GeneratorOptions(
-   val serviceBasePath:String? = null
-)
+   val serviceBasePath: String? = null,
+   /**
+    * The name of the file the spec came from, recorded against every generated member in
+    * [GeneratedTaxiCode.sourceMap]. The generator only receives the spec's text, so the
+    * caller says what it was called; the default is a placeholder for callers that don't have
+    * a file (a spec fetched from a url, a test).
+    */
+   val sourceFileName: String = DEFAULT_SOURCE_FILE_NAME,
+   /**
+    * Asked how to type each scalar property, parameter and response the spec doesn't type
+    * with `x-taxi-type`. The default recommends nothing, leaving them to [untypedScalars].
+    */
+   val typeRecommender: TypeRecommender = NoOpTypeRecommender,
+   /**
+    * How a scalar property, parameter or response is typed when the spec doesn't type it
+    * with `x-taxi-type` and [typeRecommender] doesn't select a type either.
+    */
+   val untypedScalars: UntypedScalarTyping = UntypedScalarTyping.SemanticType
+) {
+   companion object {
+      const val DEFAULT_SOURCE_FILE_NAME = "openapi"
+   }
+}
 
 class TaxiGenerator(
    private val schemaWriter: SchemaWriter = SchemaWriter()

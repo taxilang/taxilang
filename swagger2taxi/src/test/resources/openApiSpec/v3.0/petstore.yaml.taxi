@@ -1,20 +1,20 @@
 namespace vyne.openApi {
    closed model Pet {
-      id : Int
-      name : String
-      tag : String?
+      id : vyne.openapi.pet.PetId
+      name : vyne.openapi.pet.Name
+      tag : vyne.openapi.pet.Tag?
    }
    
    closed model Error {
-      code : Int
-      message : String
+      code : vyne.openapi.error.Code
+      message : vyne.openapi.error.Message
    }
    
    service PetsService {
       @taxi.http.HttpOperation(method = "GET" , url = "http://petstore.swagger.io/v1/pets")
       operation listPets(
       [[ How many items to return at one time (max 100) ]]
-      @taxi.http.QueryVariable(value = "limit") limit : Int? ) : Pet[]
+      @taxi.http.QueryVariable(value = "limit") limit : vyne.openapi.petsservice.Limit? ) : Pet[]
       @taxi.http.HttpOperation(method = "POST" , url = "http://petstore.swagger.io/v1/pets")
       write operation createPets(  )
    }
@@ -22,6 +22,32 @@ namespace vyne.openApi {
       @taxi.http.HttpOperation(method = "GET" , url = "http://petstore.swagger.io/v1/pets/{petId}")
       operation showPetById(
       [[ The id of the pet to retrieve ]]
-      @taxi.http.PathVariable(value = "petId") petId : String ) : Pet[]
+      @taxi.http.PathVariable(value = "petId") petId : vyne.openapi.petspetidservice.PetId ) : Pet[]
    }
+}
+namespace vyne.openapi.pet {
+   type PetId inherits Int
+   
+   type Name inherits String
+   
+   type Tag inherits String
+   
+   
+}
+namespace vyne.openapi.error {
+   type Code inherits Int
+   
+   type Message inherits String
+   
+   
+}
+namespace vyne.openapi.petsservice {
+   type Limit inherits Int
+   
+   
+}
+namespace vyne.openapi.petspetidservice {
+   type PetId inherits String
+   
+   
 }

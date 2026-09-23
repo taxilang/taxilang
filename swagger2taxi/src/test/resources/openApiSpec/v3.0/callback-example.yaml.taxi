@@ -1,8 +1,13 @@
+namespace vyne.openapi.streamsservice {
+   type CallbackUrl inherits String
+   
+   
+}
 namespace vyne.openApi {
    [[ subscription information ]]
    closed model AnonymousTypePostStreams {
       [[ this unique identifier allows management of the subscription ]]
-      subscriptionId : String
+      subscriptionId : vyne.openapi.anonymoustypepoststreams.SubscriptionId
    }
    
    service StreamsService {
@@ -11,6 +16,11 @@ namespace vyne.openApi {
       write operation PostStreams(
       [[ the location where data will be sent.  Must be network accessible
       by the source server ]]
-      @taxi.http.QueryVariable(value = "callbackUrl") callbackUrl : String ) : AnonymousTypePostStreams
+      @taxi.http.QueryVariable(value = "callbackUrl") callbackUrl : vyne.openapi.streamsservice.CallbackUrl ) : AnonymousTypePostStreams
    }
+}
+namespace vyne.openapi.anonymoustypepoststreams {
+   type SubscriptionId inherits String
+   
+   
 }

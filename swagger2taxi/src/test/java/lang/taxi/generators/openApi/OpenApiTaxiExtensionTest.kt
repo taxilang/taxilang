@@ -17,7 +17,8 @@ class OpenApiTaxiExtensionTest {
 
             val taxiDef = TaxiGenerator().generateAsStrings(
                openApiWithXTaxiType,
-               "vyne.openApi"
+               "vyne.openApi",
+               primitiveScalars
             )
 
             val imaginaryExistingTaxonomy = """

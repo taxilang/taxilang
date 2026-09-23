@@ -2,6 +2,7 @@ package lang.taxi.generators.openApi.v3
 
 import com.winterbe.expekt.should
 import lang.taxi.generators.openApi.TaxiGenerator
+import lang.taxi.generators.openApi.primitiveScalars
 import lang.taxi.testing.TestHelpers.compile
 import lang.taxi.testing.TestHelpers.expectToCompileTheSame
 import org.intellij.lang.annotations.Language
@@ -45,7 +46,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
 
@@ -96,7 +97,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -137,7 +138,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -178,7 +179,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -223,7 +224,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -276,7 +277,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -336,7 +337,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -398,7 +399,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -448,7 +449,7 @@ class OpenApiServiceExportTest {
       """.trimIndent()
 
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -497,7 +498,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -546,7 +547,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -586,7 +587,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -627,7 +628,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -671,7 +672,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -711,7 +712,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -752,7 +753,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -794,7 +795,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }
@@ -836,7 +837,7 @@ class OpenApiServiceExportTest {
          }
       """.trimIndent()
 
-      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef = TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }

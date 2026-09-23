@@ -2,6 +2,7 @@ package lang.taxi.generators.openApi.v3
 
 import com.winterbe.expekt.should
 import lang.taxi.generators.openApi.TaxiGenerator
+import lang.taxi.generators.openApi.primitiveScalars
 import lang.taxi.testing.TestHelpers.compile
 import lang.taxi.testing.TestHelpers.expectToCompileTheSame
 import org.intellij.lang.annotations.Language
@@ -32,7 +33,7 @@ class OpenApiModelAndTypeExportTest {
                    format: int64
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
       val compiledModel = compile(taxiDef.taxi).model("vyne.openApi.Pet")
 
       compiledModel.typeDoc.should.equal("A Dog or Cat")
@@ -68,7 +69,7 @@ class OpenApiModelAndTypeExportTest {
          }
       """.trimIndent()
 
-      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi")
+      val taxiDef =  TaxiGenerator().generateAsStrings(openApiSpec, "vyne.openApi", primitiveScalars)
 
       expectToCompileTheSame(taxiDef.taxi, expectedTaxi)
    }

@@ -107,8 +107,10 @@ class OpenApiCompatibilityTest {
    ) {
       val runningOnCi = System.getenv("CI")?.toBoolean() ?: false
       if (!runningOnCi) {
+         // One source per namespace: the semantic types named for a model's fields sit in
+         // the model's own namespace, so a spec generates several
          File("src/test/resources$expectedOutputFile")
-            .writeText(taxi.taxi.single(), UTF_8)
+            .writeText(taxi.concatenatedSource, UTF_8)
       }
    }
 }

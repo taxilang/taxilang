@@ -2,6 +2,7 @@ package lang.taxi.generators
 
 import lang.taxi.services.Service
 import lang.taxi.sources.SourceCode
+import lang.taxi.types.CompilationUnit
 import lang.taxi.types.ParameterizedName
 import lang.taxi.types.Type
 
@@ -9,7 +10,14 @@ data class GeneratedTaxiCode(
    val taxi: List<String>,
    val messages: List<Message>,
    val suggestedFileName: String? = null,
-   val sourceMap: SourceMap = SourceMap.EMPTY
+   val sourceMap: SourceMap = SourceMap.EMPTY,
+   /**
+    * How each generated member was typed: what the generator used ([TypeRecommendation.selected],
+    * always set here), why, and what else was considered. Recorded for members whose type the
+    * generator had to decide (via a [TypeRecommender]) and for members the source declared
+    * explicitly, so a UI can show where every field's type came from and offer the alternatives.
+    */
+   val typeRecommendations: Map<MemberRef, TypeRecommendation> = emptyMap()
 ) {
    val successful = taxi.isNotEmpty()
    val hasErrors = messages.hasErrors()
@@ -32,7 +40,8 @@ data class GeneratedTaxiCode(
          this.taxi + other.taxi,
          this.messages + other.messages,
          suggestedFileName,
-         this.sourceMap.combine(other.sourceMap)
+         this.sourceMap.combine(other.sourceMap),
+         this.typeRecommendations + other.typeRecommendations
       )
    }
 
@@ -51,15 +60,23 @@ typealias SourceFileName = String
 
 /**
  * When generating taxi code, this provides a map from the generated members
- * to the original source file they came from
+ * to the original source file they came from - and, for generators that record it,
+ * to the element within that file ([locations]).
+ *
+ * [types] and [services] answer "which file(s) do I re-parse to work with this member"
+ * (Protobuf / Avro serde). [locations] answers "where in the source is this member", as the
+ * same [CompilationUnit] the generated objects carry (the source's name and language, the
+ * element's own text, and its line and column), keyed so a consumer holding only the
+ * generated text can look it up. It's what a [SourceAnnotator] needs to write taxi metadata
+ * back into the source.
  */
 data class SourceMap(
-   // TODO : In future, it may make sense to expand this to include location as well?
-   // However, in practice I suspect that's overkill, as the goal here is to re-parse the
-   // source to do things like Protobuf of Avro serde, and in those cases, we need the whole file
    val types: Map<ParameterizedName, List<SourceFileName>>,
-   val services: Map<ParameterizedName, List<SourceFileName>>
+   val services: Map<ParameterizedName, List<SourceFileName>>,
+   val locations: Map<MemberRef, CompilationUnit> = emptyMap()
 ) {
+
+   fun locationOf(member: MemberRef): CompilationUnit? = locations[member]
 
    fun contains(name: ParameterizedName): Boolean {
       return containsType(name) || containsService(name)
@@ -104,7 +121,8 @@ data class SourceMap(
    fun combine(other: SourceMap): SourceMap {
       return SourceMap(
          types + other.types,
-         services + other.services
+         services + other.services,
+         locations + other.locations
       )
    }
 }
