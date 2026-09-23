@@ -1,27 +1,27 @@
 namespace vyne.openApi {
    closed model dataSetList {
-      total : Int
+      total : vyne.openapi.datasetlist.Total
       apis : AnonymousTypeDataSetListApisElement[]
    }
    
    closed model AnonymousTypeDataSetListApisElement {
       [[ To be used as a dataset parameter value ]]
-      apiKey : String
+      apiKey : vyne.openapi.anonymoustypedatasetlistapiselement.ApiKey
       [[ To be used as a version parameter value ]]
-      apiVersionNumber : String
+      apiVersionNumber : vyne.openapi.anonymoustypedatasetlistapiselement.ApiVersionNumber
       [[ The URL describing the dataset's fields ]]
-      apiUrl : String
+      apiUrl : vyne.openapi.anonymoustypedatasetlistapiselement.ApiUrl
       [[ A URL to the API console for each API ]]
-      apiDocumentationUrl : String
+      apiDocumentationUrl : vyne.openapi.anonymoustypedatasetlistapiselement.ApiDocumentationUrl
    }
    
    parameter model AnonymousTypePerform_searchBody {
       [[ Uses Lucene Query Syntax in the format of propertyName:value, propertyName:[num1 TO num2] and date range format: propertyName:[yyyyMMdd TO yyyyMMdd]. In the response please see the 'docs' element which has the list of record objects. Each record structure would consist of all the fields and their corresponding values. ]]
-      criteria : String
+      criteria : vyne.openapi.anonymoustypeperform_searchbody.Criteria
       [[ Starting record number. Default value is 0. ]]
-      start : Int?
+      start : vyne.openapi.anonymoustypeperform_searchbody.Start?
       [[ Specify number of rows to be returned. If you run the search with default values, in the response you will see 'numFound' attribute which will tell the number of records available in the dataset. ]]
-      rows : Int?
+      rows : vyne.openapi.anonymoustypeperform_searchbody.Rows?
    }
    
    service Service {
@@ -33,18 +33,59 @@ namespace vyne.openApi {
       @taxi.http.HttpOperation(method = "GET" , url = "{scheme}://developer.uspto.gov/ds-api/{dataset}/{version}/fields")
       operation list_searchable_fields(
       [[ Name of the dataset. ]]
-      @taxi.http.PathVariable(value = "dataset") dataset : String,
+      @taxi.http.PathVariable(value = "dataset") dataset : vyne.openapi.datasetversionfieldsservice.Dataset,
       [[ Version of the dataset. ]]
-      @taxi.http.PathVariable(value = "version") version : String ) : String
+      @taxi.http.PathVariable(value = "version") version : vyne.openapi.datasetversionfieldsservice.Version ) : vyne.openapi.datasetversionfieldsservice.ListSearchableFields
    }
    service DatasetVersionRecordsService {
       [[ This API is based on Solr/Lucense Search. The data is indexed using SOLR. This GET API returns the list of all the searchable field names that are in the Solr Index. Please see the 'fields' attribute which returns an array of field names. Each field or a combination of fields can be searched using the Solr/Lucene Syntax. Please refer https://lucene.apache.org/core/3_6_2/queryparsersyntax.html#Overview for the query syntax. List of field names that are searchable can be determined using above GET api. ]]
       @taxi.http.HttpOperation(method = "POST" , url = "{scheme}://developer.uspto.gov/ds-api/{dataset}/{version}/records")
       write operation perform_search(
       [[ Version of the dataset. ]]
-      @taxi.http.PathVariable(value = "version") version : String,
+      @taxi.http.PathVariable(value = "version") version : vyne.openapi.datasetversionrecordsservice.Version,
       [[ Name of the dataset. In this case, the default value is oa_citations ]]
-      @taxi.http.PathVariable(value = "dataset") dataset : String,
+      @taxi.http.PathVariable(value = "dataset") dataset : vyne.openapi.datasetversionrecordsservice.Dataset,
       @taxi.http.RequestBody anonymousTypePerform_searchBody : AnonymousTypePerform_searchBody? ) : Any[]
    }
+}
+namespace vyne.openapi.datasetlist {
+   type Total inherits Int
+   
+   
+}
+namespace vyne.openapi.anonymoustypedatasetlistapiselement {
+   type ApiKey inherits String
+   
+   type ApiVersionNumber inherits String
+   
+   type ApiUrl inherits String
+   
+   type ApiDocumentationUrl inherits String
+   
+   
+}
+namespace vyne.openapi.datasetversionfieldsservice {
+   type Dataset inherits String
+   
+   type Version inherits String
+   
+   type ListSearchableFields inherits String
+   
+   
+}
+namespace vyne.openapi.datasetversionrecordsservice {
+   type Version inherits String
+   
+   type Dataset inherits String
+   
+   
+}
+namespace vyne.openapi.anonymoustypeperform_searchbody {
+   type Criteria inherits String
+   
+   type Start inherits Int
+   
+   type Rows inherits Int
+   
+   
 }

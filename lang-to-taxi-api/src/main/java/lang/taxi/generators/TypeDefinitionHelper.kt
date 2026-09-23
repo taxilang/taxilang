@@ -20,6 +20,22 @@ data class TypeDefinitionHelper private constructor(private val hints: List<Type
       fun forHint(hint: TypeNameHint): TypeDefinitionHelper {
          return TypeDefinitionHelper(listOf(hint))
       }
+
+      /**
+       * The hints for naming a type for [member]: the type or service it belongs to, then the
+       * member's own name. This is the naming a generator falls back to for a member the
+       * source doesn't type, so that a type named for a member is called the same wherever
+       * the decision is made - by the generator, or by a [TypeRecommender] offering to
+       * declare one ([TypeRecommendationContext.defaultName]).
+       */
+      fun forMember(member: MemberRef): TypeDefinitionHelper = when (member) {
+         is MemberRef.TypeRef -> forHint(NamespacedType(QualifiedName.from(member.typeName)))
+         is MemberRef.FieldRef -> forHint(NamespacedType(QualifiedName.from(member.typeName))).append(FieldName(member.fieldName))
+         is MemberRef.ServiceRef -> forHint(NamespacedType(QualifiedName.from(member.serviceName)))
+         is MemberRef.OperationRef -> forHint(NamespacedType(QualifiedName.from(member.serviceName))).append(FieldName(member.operationName))
+         is MemberRef.OperationParameterRef -> forHint(NamespacedType(QualifiedName.from(member.serviceName))).append(FieldName(member.parameterName))
+         is MemberRef.OperationReturnRef -> forHint(NamespacedType(QualifiedName.from(member.serviceName))).append(FieldName(member.operationName))
+      }
    }
 
    val isDefiningField = hints.any { it is FieldName }
@@ -79,12 +95,23 @@ sealed interface TypeDefinitionHint
 
 /**
  * A hint as to whether or not this declaration declares a new type
- * (vs importing an existing type)
+ * (vs importing an existing type).
+ * [declareNewType] is null when the hint has no opinion, leaving the decision to a later
+ * hint or to the default for where the type is declared (see [TypeDefinitionHelper.declaresNewType]).
  */
 interface TypeDeclarationHint : TypeDefinitionHint {
    val declareNewType: Boolean?
 }
+
+/**
+ * A hint that contributes to the type's name. [TypeDefinitionHelper.suggestName] folds the
+ * hints in the order they were appended, each decorating the name built so far.
+ */
 interface TypeNameHint : TypeDefinitionHint{
+   /**
+    * [name] is what the hints before this one produced - null for the first hint, which has
+    * nothing to decorate. Returns null when this hint can't produce a name either.
+    */
    fun decorateName(name: QualifiedName?): QualifiedName?
 }
 

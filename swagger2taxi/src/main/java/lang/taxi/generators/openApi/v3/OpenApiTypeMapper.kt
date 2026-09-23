@@ -3,14 +3,47 @@ package lang.taxi.generators.openApi.v3
 
 import io.swagger.v3.oas.models.OpenAPI
 import io.swagger.v3.oas.models.media.*
+import lang.taxi.generators.MemberRef
 import lang.taxi.generators.NamingUtils
 import lang.taxi.generators.NamingUtils.escapeIfContainsIllegalCharacters
 import lang.taxi.generators.NamingUtils.replaceIllegalCharacters
+import lang.taxi.generators.TypeCandidate
+import lang.taxi.generators.TypeRecommendation
+import lang.taxi.generators.TypeDefinitionHelper
+import lang.taxi.generators.TypeRecommendationContext
+import lang.taxi.generators.TypeRecommender
+import lang.taxi.generators.UntypedScalarTyping
+import lang.taxi.generators.memberName
+import lang.taxi.generators.openApi.OpenApiSourceDocument
 import lang.taxi.types.*
 
-class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) {
+/**
+ * Generates taxi types from a spec's schemas.
+ *
+ * Alongside the types, it records where each member came from ([locations]) and how each
+ * scalar member was typed ([typeRecommendations]), for the generator to report, and asks
+ * [typeRecommender] about every scalar property, parameter and response the spec doesn't
+ * type with `x-taxi-type`. Schemas are addressed by JSON pointer ([OpenApiPointers]) while
+ * generating; [sourceDocument] turns those into the [CompilationUnit]s the generated objects
+ * carry.
+ */
+class OpenApiTypeMapper(
+   private val api: OpenAPI,
+   val defaultNamespace: String,
+   private val sourceDocument: OpenApiSourceDocument,
+   private val typeRecommender: TypeRecommender,
+   private val untypedScalars: UntypedScalarTyping
+) {
 
    private val _generatedTypes = mutableMapOf<QualifiedName, Type>()
+   private val _locations = mutableMapOf<MemberRef, CompilationUnit>()
+   private val _typeRecommendations = mutableMapOf<MemberRef, TypeRecommendation>()
+
+   /** Where each member - type, field, service, operation, parameter - came from in the spec */
+   val locations: Map<MemberRef, CompilationUnit> get() = _locations.toMap()
+
+   /** How each scalar member was typed; see [lang.taxi.generators.GeneratedTaxiCode.typeRecommendations] */
+   val typeRecommendations: Map<MemberRef, TypeRecommendation> get() = _typeRecommendations.toMap()
 
    val generatedTypes: Set<Type> get() = _generatedTypes.values.toSet()
 
@@ -18,7 +51,12 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
       api.components?.schemas
          ?.filter { it !is ArraySchema }
          ?.forEach { (name, schema) ->
-            generateNamedTypeRecursively(schema, qualify(name), listOf(Modifier.CLOSED))
+            generateNamedTypeRecursively(
+               schema,
+               qualify(name),
+               listOf(Modifier.CLOSED),
+               path = OpenApiPointers.componentSchema(name)
+            )
          }
    }
 
@@ -31,15 +69,16 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
        * types from a main taxonomy)
        * These are not validated
        */
-      declaredSupertypes: List<String> = emptyList()
+      declaredSupertypes: List<String> = emptyList(),
+      path: String
    ): Type {
       val taxiExtension = schema.taxiExtension
       return if (taxiExtension == null) {
-         generate(name, schema, modifiers, declaredSupertypes)
+         generate(name, schema, modifiers, declaredSupertypes, path)
       } else {
          val taxiExtName = qualify(taxiExtension.name)
          if (taxiExtension.shouldGenerateFor(schema)) {
-            generate(taxiExtName, schema, modifiers, declaredSupertypes)
+            generate(taxiExtName, schema, modifiers, declaredSupertypes, path)
          } else {
             _generatedTypes.getOrPut(taxiExtName) {
                UnresolvedImportedType(taxiExtName.fullyQualifiedName)
@@ -52,54 +91,87 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
       name: QualifiedName,
       schema: Schema<*>,
       modifiers: List<Modifier>,
-      declaredSupertypes: List<String>
+      declaredSupertypes: List<String>,
+      path: String
    ): Type =
       when {
-         schema.isModel() -> generateModel(name, schema, modifiers, declaredSupertypes)
-         schema.isEnum() -> enumTypeFor(schema, name)!!
-         schema is ArraySchema -> toType(schema, name.typeName, modifiers)!!
+         schema.isModel() -> generateModel(name, schema, modifiers, declaredSupertypes, path)
+         schema.isEnum() -> enumTypeFor(schema, name, path)!!
+         schema is ArraySchema -> toType(schema, name.typeName, modifiers, path, member = null)!!
          else -> {
-            val supertype = toType(schema, name.typeName, modifiers)
-            generateType(name, supertype, declaredSupertypes)
+            // The supertype of a named type is what the schema's own type maps to - never
+            // something a recommender chose, so no member is passed.
+            val supertype = toType(schema, name.typeName, modifiers, path, member = null)
+            generateType(name, supertype, declaredSupertypes, path)
          }
       }
 
+   /**
+    * Types the schema at [path] - a property's, a parameter's, a response's - which needn't
+    * be a named component. [member] is the member this schema belongs to when it's the
+    * member's own schema (so a scalar can be put to the recommender, and the decision recorded
+    * against the member); null for schemas that aren't a member's own - an array's items, the
+    * supertype of a type declared with `x-taxi-type` - which get the generator's default.
+    */
    fun generateUnnamedTypeRecursively(
       schema: Schema<*>,
       context: String,
-      modifiers: List<Modifier>
+      modifiers: List<Modifier>,
+      path: String,
+      member: MemberRef?
    ): Type =
-      getTypeFromExtensions(schema, modifiers)
-         ?: toType(schema, context, modifiers)
+      getTypeFromExtensions(schema, modifiers, path, member)
+         ?: toType(schema, context, modifiers, path, member)
          ?: schema.`$ref`?.getTypeFromRef(modifiers)
-         ?: generateModelIfAppropriate(schema, context, modifiers) ?: PrimitiveType.ANY
+         ?: generateModelIfAppropriate(schema, context, modifiers, path) ?: PrimitiveType.ANY
 
-   private fun getTypeFromExtensions(schema: Schema<*>, modifiers: List<Modifier>): Type? {
-      val explicitTaxiType = schema.taxiExtension
-      return if (explicitTaxiType != null) {
-         generateNamedTypeRecursively(
-            schema,
-            qualify(explicitTaxiType.name),
-            modifiers = modifiers,
-            declaredSupertypes = explicitTaxiType.inherits
-         )
-      } else {
-         null
+   private fun getTypeFromExtensions(
+      schema: Schema<*>,
+      modifiers: List<Modifier>,
+      path: String,
+      member: MemberRef?
+   ): Type? {
+      val explicitTaxiType = schema.taxiExtension ?: return null
+      val type = generateNamedTypeRecursively(
+         schema,
+         qualify(explicitTaxiType.name),
+         modifiers = modifiers,
+         declaredSupertypes = explicitTaxiType.inherits,
+         path = path
+      )
+      // A declared type isn't up for recommendation, but is recorded so that every scalar
+      // member has a provenance.
+      val primitive = primitiveTypeFor(schema)
+      if (member != null && primitive != null) {
+         _typeRecommendations[member] =
+            TypeRecommendation.declared(qualify(explicitTaxiType.name), create = explicitTaxiType.shouldGenerateFor(schema), baseType = primitive)
       }
+      return type
    }
 
-   private fun generateModelIfAppropriate(schema: Schema<*>, context: String, modifiers: List<Modifier>): Type? =
+   private fun generateModelIfAppropriate(
+      schema: Schema<*>,
+      context: String,
+      modifiers: List<Modifier>,
+      path: String
+   ): Type? =
       if (schema.isModel()) {
          val name = anonymousModelName(context)
-         generateModel(name, schema, modifiers)
+         generateModel(name, schema, modifiers, path = path)
       } else null
 
-   private fun toType(schema: Schema<*>, context: String, modifiers: List<Modifier>): Type? =
-      enumTypeFor(schema, qualify(context))
-         ?: primitiveTypeFor(schema)
-         ?: intermediateTypeFor(schema)
+   private fun toType(
+      schema: Schema<*>,
+      context: String,
+      modifiers: List<Modifier>,
+      path: String,
+      member: MemberRef?
+   ): Type? =
+      enumTypeFor(schema, qualify(context), path)
+         ?: primitiveTypeFor(schema)?.let { primitive -> typeForScalar(primitive, schema, path, member) }
+         ?: intermediateTypeFor(schema, path)
          ?: if (schema is ArraySchema) {
-            makeArrayType(schema, context + "Element", modifiers)
+            makeArrayType(schema, context + "Element", modifiers, path)
          } else null
 
    private fun primitiveTypeFor(schema: Schema<*>) = when (schema) {
@@ -116,11 +188,12 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
       else -> null
    }
 
-   private fun enumTypeFor(schema: Schema<*>, enumName: QualifiedName): Type? {
+   private fun enumTypeFor(schema: Schema<*>, enumName: QualifiedName, path: String): Type? {
       if (schema.enum.isNullOrEmpty()) {
          return null
       }
       return _generatedTypes.getOrPut(enumName) {
+         val compilationUnit = locate(MemberRef.TypeRef(enumName.fullyQualifiedName), path)
          val enumValues = schema.enum
             .filterNotNull()
             .map { value ->
@@ -134,7 +207,7 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
             enumName.fullyQualifiedName,
             EnumDefinition(
                enumValues,
-               compilationUnit = CompilationUnit.unspecified(),
+               compilationUnit = compilationUnit,
                valueType = PrimitiveType.STRING
             )
          )
@@ -160,7 +233,11 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
 
    }
 
-   private fun intermediateTypeFor(schema: Schema<*>): Type? = when (schema) {
+   /**
+    * String formats that get a type of their own, named after the format (`type password
+    * inherits String`), rather than mapping straight to a primitive.
+    */
+   private fun intermediateTypeFor(schema: Schema<*>, path: String): Type? = when (schema) {
       is BinarySchema,
       is FileSchema,
       is ByteArraySchema,
@@ -168,43 +245,129 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
       is UUIDSchema,
       is EmailSchema -> {
          val formatTypeQualifiedName = qualify(schema.format)
-         generateType(formatTypeQualifiedName, PrimitiveType.STRING)
+         generateType(formatTypeQualifiedName, PrimitiveType.STRING, path = path)
       }
 
       else -> null
    }
 
+   /**
+    * Types a primitive-valued schema. When it's a member's own schema, the recommender is
+    * asked first, and what was decided is recorded against the member. Nothing recommended
+    * means [UntypedScalarTyping]: a type named for the member, or the primitive itself.
+    * A scalar that isn't a member's own schema (an array's items, a request body) is the
+    * primitive.
+    */
+   private fun typeForScalar(primitive: PrimitiveType, schema: Schema<*>, path: String, member: MemberRef?): Type {
+      if (member == null) return primitive
+      val defaultName = TypeDefinitionHelper.forMember(member).suggestName()
+      val recommendation = typeRecommender.recommend(
+         TypeRecommendationContext(
+            member = member,
+            name = member.memberName,
+            baseType = primitive,
+            formatType = formatTypeOf(schema),
+            documentation = schema.description,
+            defaultName = defaultName,
+            defaultNamespace = defaultNamespace
+         )
+      )
+      val resolved = recommendation.resolve {
+         when (untypedScalars) {
+            UntypedScalarTyping.SemanticType -> TypeCandidate.generatorDefault(defaultName, declareNewType = true, baseType = primitive)
+            UntypedScalarTyping.Primitive -> TypeCandidate.generatorDefault(primitive.toQualifiedName(), declareNewType = false, baseType = primitive)
+         }
+      }
+      _typeRecommendations[member] = resolved
+      return typeFor(checkNotNull(resolved.selected) { "A resolved recommendation always has a selection" }, path)
+   }
+
+   /** The spec's own description of a scalar's type: `string`, `string/date-time`, `integer/int64` */
+   private fun formatTypeOf(schema: Schema<*>): String? {
+      val type = schema.type ?: (schema as? JsonSchema)?.types?.firstOrNull() ?: return null
+      return listOfNotNull(type, schema.format).joinToString("/")
+   }
+
+   /** The type a [candidate] stands for: a primitive, an import of an existing type, or a new type declared at [path] */
+   private fun typeFor(candidate: TypeCandidate, path: String): Type {
+      val name = candidate.type.fullyQualifiedName
+      val inheritsFrom = candidate.inheritsFrom
+      return when {
+         inheritsFrom != null -> generateType(candidate.type, typeNamed(inheritsFrom), path = path)
+         PrimitiveType.isPrimitiveType(name) -> PrimitiveType.fromDeclaration(name)
+         // Registered like a type declared with x-taxi-type and create: false, so the
+         // generated taxi imports it.
+         else -> _generatedTypes.getOrPut(candidate.type) { UnresolvedImportedType(name) }
+      }
+   }
+
+   /** A type a new type inherits from: a primitive, a type this spec generated, or else an import */
+   private fun typeNamed(name: QualifiedName): Type {
+      val qualifiedName = name.fullyQualifiedName
+      return if (PrimitiveType.isPrimitiveType(qualifiedName)) {
+         PrimitiveType.fromDeclaration(qualifiedName)
+      } else {
+         _generatedTypes[name] ?: UnresolvedImportedType(qualifiedName)
+      }
+   }
+
    private fun generateType(
       taxiExtName: QualifiedName,
       supertype: Type?,
-      declaredSupertypes: List<String> = emptyList()
+      declaredSupertypes: List<String> = emptyList(),
+      path: String
    ) = _generatedTypes.getOrPut(taxiExtName) {
       ObjectType(
          taxiExtName.toString(),
          ObjectTypeDefinition(
             inheritsFrom = listOfNotNull(supertype) + declaredSupertypes.map { UnresolvedImportedType(it) },
-            compilationUnit = CompilationUnit.unspecified()
+            compilationUnit = locate(MemberRef.TypeRef(taxiExtName.fullyQualifiedName), path)
          )
       )
    }
 
+   /**
+    * Records that [member] was generated from the element at [path], and returns the
+    * compilation unit for the generated object to carry. Unspecified when the pointer doesn't
+    * resolve in the document (a location the swagger parser resolved that isn't in the text).
+    * The first location wins: a member is generated once, and meeting it again (a model
+    * reused as a parameter type, a type declared on several properties) doesn't move it.
+    */
+   fun locate(member: MemberRef, path: String): CompilationUnit {
+      val compilationUnit = sourceDocument.compilationUnitAt(path) ?: return CompilationUnit.unspecified()
+      _locations.putIfAbsent(member, compilationUnit)
+      return compilationUnit
+   }
+
    private fun makeArrayType(
       schema: ArraySchema, context: String,
-      modifiers: List<Modifier>
+      modifiers: List<Modifier>,
+      path: String
    ): ArrayType {
-      val innerType = generateUnnamedTypeRecursively(schema.items, context, modifiers)
+      val innerType = generateUnnamedTypeRecursively(
+         schema.items,
+         context,
+         modifiers,
+         path = OpenApiPointers.items(path),
+         member = null
+      )
       return ArrayType.of(innerType)
    }
+
+   /** A property of a model, with the path of its schema in the spec */
+   private data class PropertyDeclaration(val name: String, val schema: Schema<Any>, val path: String)
 
    private fun generateModel(
       name: QualifiedName,
       schema: Schema<*>,
       modifiers: List<Modifier>,
-      declaredSupertypes: List<String> = emptyList()
+      declaredSupertypes: List<String> = emptyList(),
+      path: String
    ): Type {
-      val type =  _generatedTypes.getOrPut(name) {
+      val type = _generatedTypes.getOrPut(name) {
          // This allows us to support recursion - the undefined type will prevent us getting into an endless loop
          _generatedTypes[name] = ObjectType.undefined(name.fullyQualifiedName)
+         val compilationUnit = locate(MemberRef.TypeRef(name.fullyQualifiedName), path)
          if (schema is ComposedSchema) {
             val allOf = schema.allOf ?: emptyList()
             val inherits = (allOf.mapNotNull { it.`$ref`?.getTypeFromRef(modifiers) } + declaredSupertypes.map {
@@ -217,25 +380,32 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
             } else {
                null
             }
-            val properties =
-               allOf.flatMap { it.properties?.toList() ?: emptyList() }
-                  .toMap()
+            val properties = allOf.flatMapIndexed { index, part ->
+               part.properties?.map { (propName, propSchema) ->
+                  PropertyDeclaration(propName, propSchema, OpenApiPointers.allOfProperty(path, index, propName))
+               } ?: emptyList()
+            }
             makeModel(
                name = name,
                inherits = inherits,
                properties = properties,
                requiredFields = requiredFields,
                description = schema.description,
-               modifiers = modifiers
+               modifiers = modifiers,
+               compilationUnit = compilationUnit
             )
          } else {
+            val properties = schema.properties?.map { (propName, propSchema) ->
+               PropertyDeclaration(propName, propSchema, OpenApiPointers.property(path, propName))
+            } ?: emptyList()
             makeModel(
                name = name,
                inherits = PrimitiveType.INHERITS_FROM_ANY,
-               properties = schema.properties ?: emptyMap(),
+               properties = properties,
                requiredFields = schema.required,
                description = schema.description,
-               modifiers = modifiers
+               modifiers = modifiers,
+               compilationUnit = compilationUnit
             )
          }
       }
@@ -278,19 +448,21 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
    private fun makeModel(
       name: QualifiedName,
       inherits: List<Type>,
-      properties: Map<String, Schema<Any>>,
+      properties: List<PropertyDeclaration>,
       // Nullable, as the requiredFields concept is optional in OpenApi,
       // so we allow null to indicate "defer to the property schema".
       // See order of precedence discussed on generateField
       requiredFields: List<String>?,
       description: String?,
-      modifiers: List<Modifier>
+      modifiers: List<Modifier>,
+      compilationUnit: CompilationUnit
    ): ObjectType {
-      val fields = properties.map { (propName, schema) ->
+      // A property declared in several allOf parts is one field: the last declaration's
+      // schema, in the position of the first.
+      val fields = properties.associateBy { it.name }.values.map { property ->
          generateField(
-            name = propName,
-            schema = schema,
-            explicitlyRequired = requiredFields?.contains(propName),
+            property = property,
+            explicitlyRequired = requiredFields?.contains(property.name),
             parent = name,
             modifiers = modifiers,
          )
@@ -298,7 +470,7 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
       val typeDef = ObjectTypeDefinition(
          inheritsFrom = inherits,
          fields = fields.toSet(),
-         compilationUnit = CompilationUnit.unspecified(),
+         compilationUnit = compilationUnit,
          typeDoc = description,
          modifiers = modifiers
       )
@@ -315,8 +487,7 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
     *
     */
    private fun generateField(
-      name: String,
-      schema: Schema<*>,
+      property: PropertyDeclaration,
       explicitlyRequired: Boolean?,
       parent: QualifiedName,
       // The modifiers of the enclosing model. These are propagated to nested
@@ -324,25 +495,30 @@ class OpenApiTypeMapper(private val api: OpenAPI, val defaultNamespace: String) 
       // generated as a parameter type. Fields are always CLOSED.
       modifiers: List<Modifier>
    ): Field {
-      val legalName = name.replaceIllegalCharacters()
+      val schema = property.schema
+      val legalName = property.name.replaceIllegalCharacters()
       val nullable = schema.nullable ?: explicitlyRequired?.not() ?: false
+      val fieldRef = MemberRef.FieldRef(parent.fullyQualifiedName, legalName)
+      val compilationUnit = locate(fieldRef, property.path)
 
       return Field(
          name = legalName,
          type = generateUnnamedTypeRecursively(
             schema,
             context = parent.typeName + legalName.capitalize(),
-            (modifiers + Modifier.CLOSED).distinct()
+            (modifiers + Modifier.CLOSED).distinct(),
+            path = property.path,
+            member = fieldRef
          ),
          nullable = nullable,
-         compilationUnit = CompilationUnit.unspecified(),
+         compilationUnit = compilationUnit,
          typeDoc = schema.description,
       )
    }
 
    private fun String.getTypeFromRef(modifiers: List<Modifier>): Type {
       val (name, schema) = RefEvaluator.navigate(this@OpenApiTypeMapper.api, this)
-      return generateNamedTypeRecursively(schema, qualify(name), modifiers)
+      return generateNamedTypeRecursively(schema, qualify(name), modifiers, path = OpenApiPointers.componentSchema(name))
    }
 
    private fun anonymousModelName(context: String): QualifiedName {

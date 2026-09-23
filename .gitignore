@@ -92,3 +92,6 @@ taxi-cli/out/
 ### Nx ###
 .nx/
 **/.claude/settings.local.json
+
+# A plugin in the build writes to a literal ${project.build.directory} folder; never commit it
+${project.build.directory}/

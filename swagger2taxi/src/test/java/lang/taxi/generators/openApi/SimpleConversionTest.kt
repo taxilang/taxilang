@@ -17,7 +17,7 @@ class SimpleConversionTest {
     @Test
     fun canImportOpenApiV3Spec() {
         val source = testResource("/openApiSpec/v3.0/petstore.yaml")
-        val taxiDef = generator.generateAsStrings(source, "vyne.openApi")
+        val taxiDef = generator.generateAsStrings(source, "vyne.openApi", primitiveScalars)
         expect(taxiDef.taxi).to.be.not.empty
         val expected = """
 namespace vyne.openApi {
