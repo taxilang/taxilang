@@ -1411,7 +1411,8 @@ class ExpressionCompiler(
                returnType,
                argumentSelector,
                sourceExpression,
-               typeMemberReference.toCompilationUnit()
+               // Cover the whole expression (eg: `request::ProductSku`, not just `::ProductSku`), as asTaxi() writes out its source
+               (typeMemberReference.parent as ParserRuleContext).toCompilationUnit()
             )
          }
       }
