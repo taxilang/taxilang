@@ -2,20 +2,26 @@ package lang.taxi
 
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import lang.taxi.expressions.RelationshipTraversal
 import lang.taxi.expressions.TypeExpression
+import lang.taxi.expressions.traversalCardinality
+import lang.taxi.ontology.Cardinality
 import lang.taxi.query.TaxiQlQuery
 import lang.taxi.types.ArrayType
 import lang.taxi.types.Concept
+import lang.taxi.types.MemberTypeReferenceExpression
 import lang.taxi.types.ObjectType
 
 /**
- * Queries over concepts and intents: `find { Concept }` and `call Intent`.
+ * Queries over concepts, intents and relationships: `find { Concept }`, `call Intent` and relationship traversal.
  * Test names start with the test number from the ontology primitives spec (§9), where one applies.
  */
 class OntologyQuerySpec : DescribeSpec({
@@ -69,6 +75,43 @@ class OntologyQuerySpec : DescribeSpec({
       model Film { title: Title }
    """.trimIndent()
 
+   // The ontology and systems from example C in the spec
+   val securities = """
+      type Isin inherits String
+      type SecurityName inherits String
+      type CouponRate inherits Decimal
+      type MaturityDate inherits Date
+      type CreditRating inherits String
+      type LegalEntityId inherits String
+      type LegalEntityName inherits String
+      type Price inherits Decimal
+
+      concept Security { Isin, SecurityName }
+      concept Issuer   { LegalEntityId, LegalEntityName }
+      relationship hasIssuer: Security -> Issuer?
+
+      concept BondIssuer inherits Issuer { CreditRating }
+      concept Bond inherits Security {
+         CouponRate, MaturityDate,
+         hasIssuer -> BondIssuer
+      }
+
+      model RefDataIssuer satisfies BondIssuer { id: LegalEntityId, name: LegalEntityName, rating: CreditRating }
+      model RefDataBond   satisfies Bond, hasIssuer {
+         isin:     Isin
+         name:     SecurityName
+         coupon:   CouponRate
+         maturity: MaturityDate
+         issuer:   RefDataIssuer
+      }
+      model PricedBond satisfies Bond {
+         isin: Isin, name: SecurityName, coupon: CouponRate, maturity: MaturityDate, price: Price
+      }
+      model LegacyIssuance satisfies hasIssuer {
+         isin: Isin, name: SecurityName, issuerId: LegalEntityId, issuerName: LegalEntityName
+      }
+   """.trimIndent()
+
    val purchasing = """
       type ProductSku inherits String
       type OrderId inherits String
@@ -88,6 +131,14 @@ class OntologyQuerySpec : DescribeSpec({
       val (messages, queries) = Compiler(this, config = TestCompilerOptions.config).queriesWithErrorMessages()
       messages.errors().map { "${it.errorCode}: ${it.detailMessage}" }.shouldBeEmpty()
       return queries.single()
+   }
+
+   fun TaxiQlQuery.fieldValue(fieldName: String): MemberTypeReferenceExpression {
+      return projectedObjectType!!.field(fieldName).accessor.shouldBeInstanceOf<MemberTypeReferenceExpression>()
+   }
+
+   fun TaxiQlQuery.traversal(fieldName: String): RelationshipTraversal {
+      return fieldValue(fieldName).sourceExpression.shouldBeInstanceOf<RelationshipTraversal>()
    }
 
    describe("find { Concept }") {
@@ -261,6 +312,239 @@ class OntologyQuerySpec : DescribeSpec({
          val targetWithoutIntents = withoutIntents.discoveryType!!.expression.shouldBeInstanceOf<TypeExpression>()
          target.type.shouldBe(targetWithoutIntents.type)
          target.constraints.shouldBe(targetWithoutIntents.constraints)
+      }
+   }
+
+   describe("relationship traversal") {
+      it("33. from a model that realises the relationship in a field, the traversal records where the target is") {
+         val query = """
+            $people
+            find { HrEmployee } as {
+               employer: LegalEntityName? = worksFor::LegalEntityName
+            }
+         """.trimIndent().query()
+         val traversal = query.traversal("employer")
+         traversal.relationship.qualifiedName.shouldBe("worksFor")
+         traversal.scope.type.qualifiedName.shouldBe("HrEmployee")
+         val realisation = traversal.realisation.shouldNotBeNull()
+         realisation.targetPath!!.dottedPath.shouldBe("employer")
+         realisation.flatTarget.shouldBeEmpty()
+      }
+
+      it("33. from a model that realises the relationship flat, the traversal records which fields hold the target") {
+         val query = """
+            $people
+            find { PayrollRow } as {
+               employer: LegalEntityName? = worksFor::LegalEntityName
+            }
+         """.trimIndent().query()
+         val realisation = query.traversal("employer").realisation.shouldNotBeNull()
+         realisation.targetPath.shouldBeNull()
+         val legalEntity = realisation.flatTarget.single()
+         legalEntity.concept.qualifiedName.shouldBe("LegalEntity")
+         legalEntity.bindings.entries
+            .associate { (member, paths) -> member.type.qualifiedName to paths.map { it.dottedPath } }
+            .shouldBe(mapOf("LegalEntityId" to listOf("entityId"), "LegalEntityName" to listOf("entityName")))
+      }
+
+      it("33. from a model that doesn't realise the relationship, there's no realisation to read in place") {
+         val query = """
+            $people
+            find { CrmContact } as {
+               employer: LegalEntityName? = worksFor::LegalEntityName
+            }
+         """.trimIndent().query()
+         query.traversal("employer").realisation.shouldBeNull()
+      }
+
+      it("33d. the static type comes from the declared scope: a bare target from a Bond, optional from a Security") {
+         val fromBond = """
+            $securities
+            find { Bond } as {
+               issuer: LegalEntityName = hasIssuer::LegalEntityName
+            }
+         """.trimIndent().query()
+         fromBond.fieldValue("issuer").returnType.qualifiedName.shouldBe("LegalEntityName")
+         fromBond.fieldValue("issuer").traversalCardinality().shouldBe(Cardinality.One)
+         fromBond.traversal("issuer").signature.target!!.qualifiedName.shouldBe("BondIssuer")
+
+         val fromSecurity = """
+            $securities
+            find { Security } as {
+               issuer: LegalEntityName? = hasIssuer::LegalEntityName
+            }
+         """.trimIndent().query()
+         fromSecurity.fieldValue("issuer").returnType.qualifiedName.shouldBe("LegalEntityName")
+         fromSecurity.fieldValue("issuer").traversalCardinality().shouldBe(Cardinality.ZeroOrOne)
+         fromSecurity.traversal("issuer").signature.target!!.qualifiedName.shouldBe("Issuer")
+      }
+
+      it("33d. TRAVERSAL_CARDINALITY_MISMATCH when a field is bare, and the traversal may not give a value") {
+         """
+            $securities
+            find { Security } as {
+               issuer: LegalEntityName = hasIssuer::LegalEntityName
+            }
+         """.trimIndent().errorsOf().shouldHaveErrorCode(ErrorCodes.TRAVERSAL_CARDINALITY_MISMATCH)
+      }
+
+      it("33d. a realiser whose target doesn't satisfy the scope's target is filtered out") {
+         val schema = securities.compiled()
+         fun realisersFrom(scope: String): List<String> {
+            val (_, query) = securities.compiledWithQuery(
+               """
+               find { $scope } as {
+                  issuer: LegalEntityName? = hasIssuer::LegalEntityName
+               }
+               """.trimIndent()
+            )
+            return schema.satisfaction.realisers(query.traversal("issuer").signature).map { it.model.qualifiedName }
+         }
+         realisersFrom("Security").shouldContainExactlyInAnyOrder("RefDataBond", "LegacyIssuance")
+         realisersFrom("Bond").shouldContainExactly("RefDataBond")
+      }
+
+      it("33d. members of a narrowed target are only available where the restriction applies") {
+         """
+            $securities
+            find { PricedBond } as {
+               rating: CreditRating = hasIssuer::CreditRating
+            }
+         """.trimIndent().query().fieldValue("rating").returnType.qualifiedName.shouldBe("CreditRating")
+
+         """
+            $securities
+            find { Security } as {
+               rating: CreditRating? = hasIssuer::CreditRating
+            }
+         """.trimIndent().errorsOf().shouldHaveErrorCode(ErrorCodes.CONCEPT_MEMBER_NOT_FOUND)
+      }
+
+      it("34. after a [] relationship, every member must gather") {
+         """
+            $people
+            find { LegalEntity } as {
+               staff: FirstName = employs::FirstName
+            }
+         """.trimIndent().errorsOf().shouldHaveErrorCode(ErrorCodes.TRAVERSAL_SCALAR_AFTER_COLLECTION)
+
+         val query = """
+            $people
+            find { LegalEntity } as {
+               staff: FirstName[] = employs::FirstName[]
+            }
+         """.trimIndent().query()
+         query.fieldValue("staff").returnType.shouldBeInstanceOf<ArrayType>().memberType.qualifiedName.shouldBe("FirstName")
+         query.fieldValue("staff").traversalCardinality().shouldBe(Cardinality.Many)
+         query.traversal("staff").returnType.shouldBeInstanceOf<ArrayType>().memberType.qualifiedName.shouldBe("Person")
+      }
+
+      // The spec's example is worksFor(this), but `this` on its own isn't an argument the grammar accepts
+      it("35. a relationship can't be called") {
+         """
+            $people
+            find { HrEmployee } as {
+               employer: LegalEntityName? = worksFor(this.id)::LegalEntityName
+            }
+         """.trimIndent().errorsOf().shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_NOT_CALLABLE)
+         """
+            $people
+            find { HrEmployee } as {
+               employer: LegalEntityName? = worksFor()
+            }
+         """.trimIndent().errorsOf().shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_NOT_CALLABLE)
+      }
+
+      it("36. a relationship isn't in scope when the scope isn't its source") {
+         """
+            $people
+            find { Film } as {
+               employer: LegalEntityName? = worksFor::LegalEntityName
+            }
+         """.trimIndent().errorsOf()
+            .withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("worksFor is not in scope here")
+      }
+
+      it("a relationship can't be followed outside a projection") {
+         """
+            $people
+            find { worksFor::LegalEntityName }
+         """.trimIndent().errorsOf()
+            .withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("can only be followed in a field of a projection")
+      }
+
+      it("a relationship can't be followed in criteria") {
+         """
+            $people
+            find { HrEmployee } as {
+               colleagues: CrmContact[]( FirstName == worksFor::LegalEntityName )
+            }
+         """.trimIndent().errorsOf()
+            .withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("can't be followed in criteria")
+      }
+   }
+
+   describe("the queries in the spec's worked examples") {
+      it("example A, query 1: the scope already holds the edge") {
+         val query = """
+            $people
+            given { PersonId = 'p-1' }
+            find { HrEmployee } as {
+               name:     FirstName
+               employer: LegalEntityName? = worksFor::LegalEntityName
+            }
+         """.trimIndent().query()
+         query.fieldValue("employer").returnType.qualifiedName.shouldBe("LegalEntityName")
+         query.fieldValue("employer").traversalCardinality().shouldBe(Cardinality.ZeroOrOne)
+         query.traversal("employer").realisation!!.targetPath!!.dottedPath.shouldBe("employer")
+      }
+
+      it("example A, query 2: the scope doesn't hold the edge") {
+         val query = """
+            $people
+            given { PersonId = 'p-1' }
+            find { CrmContact } as {
+               name:     FirstName
+               employer: LegalEntityName? = worksFor::LegalEntityName
+            } using { HrApi }
+         """.trimIndent().query()
+         query.fieldValue("employer").traversalCardinality().shouldBe(Cardinality.ZeroOrOne)
+         query.traversal("employer").realisation.shouldBeNull()
+      }
+
+      it("example A, query 3: the same edge, asked of the concept") {
+         val query = """
+            $people
+            given { PersonId = 'p-1' }
+            find { Person } as {
+               name:     FirstName
+               employer: LegalEntityName? = worksFor::LegalEntityName
+            } using { HrApi }
+         """.trimIndent().query()
+         query.fieldValue("employer").traversalCardinality().shouldBe(Cardinality.ZeroOrOne)
+         val traversal = query.traversal("employer")
+         traversal.scope.type.qualifiedName.shouldBe("Person")
+         traversal.realisation.shouldBeNull()
+      }
+
+      it("example C: narrowing through the declared scope") {
+         val query = """
+            $securities
+            given { Isin = 'XS123' }
+            find { PricedBond } as {
+               price:  Price
+               issuer: LegalEntityName = hasIssuer::LegalEntityName
+               rating: CreditRating    = hasIssuer::CreditRating
+            }
+         """.trimIndent().query()
+         query.fieldValue("issuer").returnType.qualifiedName.shouldBe("LegalEntityName")
+         query.fieldValue("issuer").traversalCardinality().shouldBe(Cardinality.One)
+         query.fieldValue("rating").returnType.qualifiedName.shouldBe("CreditRating")
+         query.fieldValue("rating").traversalCardinality().shouldBe(Cardinality.One)
+         query.traversal("issuer").realisation.shouldBeNull()
       }
    }
 })

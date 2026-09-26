@@ -13,9 +13,11 @@ import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
+import lang.taxi.compiler.ontology.RelationshipTraversalCompiler
 import lang.taxi.compiler.ontology.checkCriteriaOnConcept
 import lang.taxi.expressions.*
 import lang.taxi.functions.Function
+import lang.taxi.ontology.Relationship
 import lang.taxi.query.ConstraintBuilder
 import lang.taxi.query.DiscoveryType
 import lang.taxi.services.ServiceMember
@@ -784,6 +786,14 @@ class ExpressionCompiler(
                   )
                }
 
+               namedElements.size == 1 && namedElements.single().value is Relationship -> listOf(
+                  Errors.withCode(
+                     ErrorCodes.RELATIONSHIP_NOT_CALLABLE,
+                     "$tokenName is a relationship, so it can't be called. Follow it from the current projection scope with $tokenName::SomeType",
+                     readFunction.toCompilationUnit()
+                  )
+               ).left()
+
                namedElements.size == 2 -> {
                   if (namedElements[0].value is Type && namedElements[1].value is Function) {
                      // This is an extension function call
@@ -1340,7 +1350,14 @@ class ExpressionCompiler(
       lhsExpressionGroup: ExpressionGroupContext,
       typeMemberReference: TaxiParser.MemberReferenceContext
    ): Either<List<CompilationError>, MemberTypeReferenceExpression> {
+      var lhsIsRelationship = false
       val compiledLhsExpression = compile(lhsExpressionGroup)
+         .handleErrorWith { errors ->
+            // A relationship name isn't a type, so compiling it fails.  If it is one, follow it instead.
+            RelationshipTraversalCompiler(tokenProcessor).compileTraversal(lhsExpressionGroup, scopes)
+               ?.also { lhsIsRelationship = true }
+               ?: errors.left()
+         }
       val sourceTypeReference =
          lhsExpressionGroup.expressionAtom()?.typeExpression()?.nullableTypeReference()?.typeReference()
       // The source is either a type, and sometimes with an argument selector
@@ -1365,7 +1382,11 @@ class ExpressionCompiler(
             }
 
             else -> {
-               if (sourceTypeReference == null) {
+               val lhsErrors = compiledLhsExpression.leftOrNull().orEmpty()
+               if ((sourceTypeReference == null || lhsIsRelationship) && lhsErrors.isNotEmpty()) {
+                  // The expression (or the relationship) couldn't be compiled, so report why
+                  lhsErrors.left()
+               } else if (sourceTypeReference == null) {
                   lhsExpressionGroup.createCompilationError("Expected either a type reference, an expression returning a type, or a variable name here")
                } else {
                   tokenProcessor.typeOrError(sourceTypeReference).map { type -> type to null }
@@ -1374,7 +1395,11 @@ class ExpressionCompiler(
             }
          }
       return source.flatMap { (sourceType, argumentSelector) ->
-         tokenProcessor.typeOrError(typeMemberReference.typeReference()).map { targetType ->
+         tokenProcessor.typeOrError(typeMemberReference.typeReference()).flatMap { targetType ->
+            RelationshipTraversalCompiler(tokenProcessor).checkMember(sourceExpression, targetType, typeMemberReference)
+               ?.let { return@flatMap listOf(it).left() }
+            targetType.right()
+         }.map { targetType ->
             val returnType = if (typeMemberReference.arrayMarker() != null) {
                ArrayType.of(targetType, typeMemberReference.typeReference().toCompilationUnit())
             } else {

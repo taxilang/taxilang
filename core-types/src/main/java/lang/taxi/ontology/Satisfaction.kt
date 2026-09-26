@@ -212,11 +212,14 @@ data class ConceptSatisfaction(
  * How a model realises a relationship.
  * [targetPath] is the field that holds the target end, or null when the model holds the target's members
  * directly, alongside the source's (a flat realisation - eg: a CSV row).
+ * For a flat realisation, [flatTarget] says which of the model's fields provide the members of each target concept.
+ * It's empty when the target end is held in a field.
  */
 data class RelationshipRealisation(
    val model: ObjectType,
    val relationship: Relationship,
-   val targetPath: FieldReference?
+   val targetPath: FieldReference?,
+   val flatTarget: List<ConceptSatisfaction> = emptyList()
 )
 
 /**
@@ -398,6 +401,7 @@ class Satisfaction(
    private val realisationByModelAndRelationship =
       ConcurrentHashMap<Pair<String, String>, Either<List<SatisfactionFailure>, RelationshipRealisation>>()
    private val realisersByRelationship = ConcurrentHashMap<String, List<RelationshipRealisation>>()
+   private val realisersBySignature = ConcurrentHashMap<Triple<String, Set<String>, Cardinality>, List<RelationshipRealisation>>()
    private val providersByIntent = ConcurrentHashMap<String, List<Pair<Service, Operation>>>()
 
    private val modelsDeclaringSatisfies: List<ObjectType> by lazy {
@@ -650,6 +654,28 @@ class Satisfaction(
    fun realisers(relationship: Relationship): List<RelationshipRealisation> {
       return realisersByRelationship.getOrPut(relationship.qualifiedName) {
          modelsDeclaringSatisfies.mapNotNull { model -> realisationOf(model, relationship).getOrNull() }
+      }
+   }
+
+   /**
+    * The models that realise the relationship, keeping only those whose target end satisfies [signature]:
+    * the relationship as seen from a query's scope (see [effectiveSignature]).
+    *
+    * eg: from a `Bond` scope, `hasIssuer` must lead to exactly one `BondIssuer`, so a model that realises `hasIssuer`
+    * with a plain `Issuer` is left out.  From a `Security` scope, the same model is kept.
+    *
+    * Each realisation describes where the model holds the target end, as [signature] describes it.
+    */
+   fun realisers(signature: EffectiveSignature): List<RelationshipRealisation> {
+      val key = Triple(
+         signature.relationship.qualifiedName,
+         signature.targets.map { it.target.type.qualifiedName }.toSet(),
+         signature.cardinality
+      )
+      return realisersBySignature.getOrPut(key) {
+         realisers(signature.relationship).mapNotNull { realisation ->
+            findTargetEnd(realisation.model, signature).getOrNull()
+         }
       }
    }
 
@@ -923,19 +949,19 @@ class Satisfaction(
          }
       }
       val signature = effectiveSignature(relationship, declaredConcepts(model))
-      val targetPath = findTargetEnd(model, signature).fold({ failures.add(it); null }, { it })
+      val realisation = findTargetEnd(model, signature).fold({ failures.add(it); null }, { it })
       return if (failures.isEmpty()) {
-         RelationshipRealisation(model, relationship, targetPath).right()
+         realisation!!.right()
       } else {
          failures.left()
       }
    }
 
    /**
-    * Finds where [model] holds the relationship's target end: the path to the field that holds it,
-    * or null if the model holds it flat.
+    * Finds where [model] holds the relationship's target end, as [signature] describes it: in a field,
+    * or flat, alongside the source's fields.
     */
-   private fun findTargetEnd(model: ObjectType, signature: EffectiveSignature): Either<SatisfactionFailure, FieldReference?> {
+   private fun findTargetEnd(model: ObjectType, signature: EffectiveSignature): Either<SatisfactionFailure, RelationshipRealisation> {
       val targets = signature.targets.map { it.target }
       if (targets.isEmpty()) {
          // Only when the relationship isn't defined, which has already been reported
@@ -950,22 +976,25 @@ class Satisfaction(
       val provides = { fieldType: Type -> targets.all { target -> providesMember(fieldType, target, evaluation) } }
       val nested = bindMember(model, targetEnd, bindsThis, provides, relationshipEnd = true)
 
+      fun heldIn(path: FieldReference) = RelationshipRealisation(model, signature.relationship, path)
       if (boundPaths(model, bindsThis).isNotEmpty()) {
-         return nested.fold({ SatisfactionFailure.TargetNotSatisfied(signature, it).left() }, { it.single().right() })
+         return nested.fold({ SatisfactionFailure.TargetNotSatisfied(signature, it).left() }, { heldIn(it.single()).right() })
       }
 
       // Fields that hold the target are the nested end, so they aren't part of a flat end
       val fieldsHoldingTarget = model.fieldPaths { _, fieldType -> provides(fieldType) }
-      val isFlat = signature.cardinality != Cardinality.Many && targets.all { target ->
-         target.type is Concept && projectOnto(model, target.type, evaluation, excluded = fieldsHoldingTarget).isRight()
-      }
+      val flatTarget = if (signature.cardinality == Cardinality.Many) null else targets.map { target ->
+         val concept = target.type as? Concept ?: return@map null
+         projectOnto(model, concept, evaluation, excluded = fieldsHoldingTarget).getOrNull()
+      }.takeIf { projections -> projections.all { it != null } }?.filterNotNull()
+      val isFlat = flatTarget != null
       return nested.fold(
          { failure ->
             when {
                failure is SatisfactionFailure.MemberAmbiguous ->
                   SatisfactionFailure.TargetAmbiguous(signature, failure.candidates, isFlat).left()
 
-               isFlat -> null.right()
+               flatTarget != null -> RelationshipRealisation(model, signature.relationship, null, flatTarget).right()
                else -> SatisfactionFailure.TargetNotSatisfied(signature, failure).left()
             }
          },
@@ -973,7 +1002,7 @@ class Satisfaction(
             if (paths.size > 1 || isFlat) {
                SatisfactionFailure.TargetAmbiguous(signature, paths, isFlat).left()
             } else {
-               paths.single().right()
+               heldIn(paths.single()).right()
             }
          }
       )

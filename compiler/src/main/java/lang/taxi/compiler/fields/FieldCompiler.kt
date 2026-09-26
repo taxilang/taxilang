@@ -6,7 +6,9 @@ import lang.taxi.TaxiParser.TypeProjectionContext
 import lang.taxi.TaxiParser.TypeReferenceContext
 import lang.taxi.accessors.*
 import lang.taxi.compiler.*
+import lang.taxi.compiler.ontology.RelationshipTraversalCompiler
 import lang.taxi.compiler.ontology.SatisfiesCompiler
+import lang.taxi.expressions.Expression
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
 import lang.taxi.types.Collections
@@ -462,6 +464,12 @@ class FieldCompiler(
                null
             }
             val simpleType = fieldDeclaration?.typeExpression()?.nullableTypeReference()
+            RelationshipTraversalCompiler(tokenProcessor).checkFieldCardinality(
+               accessor as? Expression,
+               fieldType.type,
+               simpleType?.Nullable() != null,
+               member.fieldDeclaration()
+            )?.let { return listOf(it).left() }
             if (fieldType.accessor != null && accessor != null) {
                error("It is invalid for both the field to define an inferred accessor and an explict accessor.  Shouldn't happen")
             }
