@@ -391,6 +391,34 @@ class TaxiQueryCodeGeneratorTest : StringSpec({
       sources.any { it.path.toString().endsWith("StreamFlightsQuery.java") } shouldBe true
    }
 
+   "a query for a concept returns a map, as a concept has no class of its own" {
+      val personSchema = schema(
+         """
+         namespace com.example
+         type FirstName inherits String
+         concept Person { FirstName }
+         model Human satisfies Person {
+            name : FirstName
+         }
+         """.trimIndent()
+      )
+      val sources = TaxiQueryCodeGenerator(personSchema).generate(
+         personSchema.compileQuery(
+            """
+         namespace com.example
+         query FindPeople {
+            find { Person[] }
+         }
+      """
+         )
+      )
+
+      val queryFile = sources.withFileName("FindPeopleQuery.java")
+      queryFile.content shouldContain "UnaryTaxiQlQuery<List<Map<String, Object>>>"
+      queryFile.content shouldContain "StreamableTaxiQlQuery<Map<String, Object>>"
+      sources.none { it.path.endsWith("Person.java") } shouldBe true
+   }
+
 })
 
 private fun TaxiDocument.compileQuery(string: String): List<TaxiQlQuery> {

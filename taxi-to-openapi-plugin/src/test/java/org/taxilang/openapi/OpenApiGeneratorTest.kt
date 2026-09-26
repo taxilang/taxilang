@@ -45,6 +45,26 @@ class OpenApiGeneratorTest : DescribeSpec({
 //         openApi.single().shouldGenerateSameAs("yaml/expected-person-query.yaml")
       }
 
+      it("should describe a query for a concept as returning any object") {
+         val taxi = """
+            type FirstName inherits String
+            [[ A natural person ]]
+            concept Person { FirstName }
+            model Human satisfies Person {
+               name : FirstName
+            }
+
+            @HttpOperation(url = "/api/q/people", method = "GET")
+            query findPeople {
+               find { Person[] }
+            }
+         """.compiled()
+         val openApi = OpenApiGenerator().generateOpenApiSpec(taxi).single().second
+         val schema = openApi.paths["/api/q/people"]!!.get.responses["200"]!!.content["application/json"]!!.schema
+         schema.items.type.shouldBe("object")
+         schema.items.description.shouldBe("A natural person")
+      }
+
 
       it("should generate for a model with any type") {
          val taxi = listOf(

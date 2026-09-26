@@ -662,6 +662,18 @@ object TypeNames {
       generatedContent.should.not.contain("class Product")
    }
 
+   @Test
+   fun `skips concepts, and generates the models that satisfy them`() {
+      val output = compileAndGenerate("""
+         type FirstName inherits String
+         concept Person { FirstName }
+         model Human satisfies Person {
+            name : FirstName
+         }
+      """.trimIndent())
+      output.should.contain("class Human")
+      output.should.not.contain("class Person")
+   }
 
 }
 
