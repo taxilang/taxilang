@@ -17,7 +17,9 @@ import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.compiler.fields.TypeBodyContext
 import lang.taxi.compiler.ontology.ConceptCompiler
 import lang.taxi.compiler.ontology.IntentCompiler
+import lang.taxi.compiler.ontology.OntologyValidator
 import lang.taxi.compiler.ontology.RelationshipCompiler
+import lang.taxi.compiler.ontology.SatisfiesCompiler
 import lang.taxi.compiler.ontology.requireNotConcept
 import lang.taxi.expressions.Expression
 import lang.taxi.expressions.LiteralArray
@@ -28,6 +30,7 @@ import lang.taxi.linter.Linter
 import lang.taxi.messages.Severity
 import lang.taxi.ontology.Intent
 import lang.taxi.ontology.Relationship
+import lang.taxi.ontology.Satisfaction
 import lang.taxi.policies.*
 import lang.taxi.query.FactValue
 import lang.taxi.query.Parameter
@@ -104,6 +107,9 @@ class TokenProcessor(
    private val annotations = mutableListOf<Annotation>()
    private val intents = mutableListOf<Intent>()
    private val relationships = mutableListOf<Relationship>()
+
+   // Created for each compilation, and shared with the compiled TaxiDocument
+   private lateinit var satisfaction: Satisfaction
    @Deprecated("views are deprecated")
    private val views = mutableListOf<View>()
 
@@ -160,6 +166,7 @@ class TokenProcessor(
          expressions = topLevelExpressions.toSet(),
          intents = (importSources.flatMap { it.intents }.applyImportFiltering() + intents).toSet(),
          relationships = (importSources.flatMap { it.relationships }.applyImportFiltering() + relationships).toSet(),
+         sharedSatisfaction = satisfaction,
       )
    }
 
@@ -334,6 +341,7 @@ class TokenProcessor(
       // Intents are compiled before services, as operations can refer to the intents they satisfy
       compileIntents()
       compileServices()
+      validateOntology()
       // Policies can target services, so must be compiled after them
       compilePolicies()
 
@@ -1068,7 +1076,8 @@ class TokenProcessor(
          typeDoc = typeDoc,
          typeKind = typeKind,
          expression = expression,
-         compilationUnit = ctx.toCompilationUnit(dependantTypeNames)
+         compilationUnit = ctx.toCompilationUnit(dependantTypeNames),
+         satisfies = SatisfiesCompiler(this).compileModelSatisfies(typeName, typeKind, ctx.satisfiesClause())
       )
       val type = ObjectType(
          typeName, definition
@@ -2776,6 +2785,18 @@ class TokenProcessor(
             relationships.add(relationship)
             relationship
          }
+   }
+
+   /**
+    * Once every type is compiled, checks that models satisfy the concepts they declare.
+    */
+   private fun validateOntology() {
+      satisfaction = Satisfaction { typeSystem.typeList(includeImportedTypes = true) }
+      val declarations = tokens.unparsedTypes
+         .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
+         .filter { (qualifiedName, _, _) -> typeSystem.isDefined(qualifiedName) }
+         .map { (qualifiedName, _, context) -> typeSystem.getType(qualifiedName) to context }
+      errors.addAll(OntologyValidator(satisfaction).validate(declarations))
    }
 
    private fun compileIntents() {

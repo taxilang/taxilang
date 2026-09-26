@@ -6,6 +6,7 @@ import lang.taxi.TaxiParser.TypeProjectionContext
 import lang.taxi.TaxiParser.TypeReferenceContext
 import lang.taxi.accessors.*
 import lang.taxi.compiler.*
+import lang.taxi.compiler.ontology.SatisfiesCompiler
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
 import lang.taxi.types.Collections
@@ -506,7 +507,8 @@ class FieldCompiler(
                      fieldFormat = format,
 //                  projectionScopeTypes = projectionScopeTypes,
                      compilationUnit = member.fieldDeclaration().toCompilationUnit(),
-                     collectionOptions = collectionOptions
+                     collectionOptions = collectionOptions,
+                     memberBindings = SatisfiesCompiler(tokenProcessor).compileMemberBindings(fieldDeclaration?.memberBinding())
                   )
                }
             }

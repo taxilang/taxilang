@@ -5,6 +5,7 @@ import lang.taxi.expressions.Expression
 import lang.taxi.functions.Function
 import lang.taxi.ontology.Intent
 import lang.taxi.ontology.Relationship
+import lang.taxi.ontology.Satisfaction
 import lang.taxi.policies.Policy
 import lang.taxi.query.TaxiQlQuery
 import lang.taxi.services.Service
@@ -62,8 +63,18 @@ open class TaxiDocument(
    val queries: Set<TaxiQlQuery> = emptySet(),
    val expressions: Set<Expression> = emptySet(),
    val intents: Set<Intent> = emptySet(),
-   val relationships: Set<Relationship> = emptySet()
+   val relationships: Set<Relationship> = emptySet(),
+   /**
+    * The compiler passes the resolver it used to check the schema, so the work isn't done twice.
+    * Leave it out and one is created for this document when it's first used.
+    */
+   sharedSatisfaction: Satisfaction? = null
 ) {
+   /**
+    * Decides which models satisfy which concepts, and how.  See [Satisfaction].
+    */
+   val satisfaction: Satisfaction by lazy { sharedSatisfaction ?: Satisfaction(types) }
+
    private val equality = ImmutableEquality(this, TaxiDocument::types, TaxiDocument::services)
    private val typeMap = types.associateBy { it.qualifiedName }
    private val servicesMap = services.associateBy { it.qualifiedName }

@@ -53,7 +53,15 @@ data class ObjectTypeDefinition(
    val partialOfType: Type? = null,
    override val typeDoc: String? = null,
    override val compilationUnit: CompilationUnit,
-   val definitionUnderConstruction: Boolean = false
+   val definitionUnderConstruction: Boolean = false,
+   /**
+    * The concepts and relationships this model declares it satisfies, in the order they were written.
+    * eg: `model Employee satisfies Person, worksFor` holds the Person concept and the worksFor relationship.
+    *
+    * This is only what was declared.  Whether the model actually satisfies a concept is decided by
+    * [lang.taxi.ontology.Satisfaction].
+    */
+   val satisfies: List<ImportableToken> = emptyList()
 ) : TypeDefinition, Documented {
 
 
@@ -69,9 +77,13 @@ data class ObjectTypeDefinition(
       // So, compare the source
       ObjectTypeDefinition::expressionSource,
       ObjectTypeDefinition::inheritedFromTypeNames,
+      ObjectTypeDefinition::satisfiesNames,
    )
 
    private val inheritedFromTypeNames = inheritsFrom.map { it.qualifiedName }
+
+   // Compare by name, as concepts and relationships can refer back to this type
+   private val satisfiesNames = satisfies.map { it.qualifiedName }
 
    private val expressionSource: String?
       get() {
@@ -251,6 +263,7 @@ data class ObjectType(
    private fun collectReferencedTypes(set: MutableSet<Type>): MutableSet<Type> {
       val inheritedTypes = this.definition?.inheritsFrom?.toList() ?: emptyList()
       set.addAll(inheritedTypes)
+      set.addAll(declaredSatisfies.filterIsInstance<Concept>())
       val fieldTypes = this.allFields
          .map { it.type }
          .filter { !set.contains(it) }
@@ -301,6 +314,16 @@ data class ObjectType(
    val inheritsFromNames: List<String>
       get() {
          return inheritsFrom.map { it.qualifiedName }
+      }
+
+   /**
+    * The concepts and relationships this model declares it satisfies.
+    * This is only what was declared - use [lang.taxi.ontology.Satisfaction] to find out whether
+    * the model actually satisfies a concept.
+    */
+   val declaredSatisfies: List<ImportableToken>
+      get() {
+         return definition?.satisfies ?: emptyList()
       }
 
    override fun getMember(name: String, permitImplicitResolution: Boolean): Either<String, Type> {
@@ -667,7 +690,13 @@ data class Field(
     * eg: `transactions : Transaction[](limit: 20, orderBy: TransactionDate desc)`
     * Empty for non-collection fields.
     */
-   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY
+   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY,
+
+   /**
+    * The concept members or relationships this field is bound to with `satisfies`.
+    * eg: `primary: EmailAddress satisfies Person::EmailAddress`
+    */
+   val memberBindings: List<MemberBinding> = emptyList()
 ) : Annotatable, Formattable, ConstraintTarget, Documented, NameTypePair, TokenDefinition {
 
    override val description: String = "field $name"
@@ -712,7 +741,15 @@ data class Field(
    // For equality - don't compare on the type (as this can cause stackOverflow when the type is an Object type)
    private val typeName = type.qualifiedName
    private val equality =
-      ImmutableEquality(this, Field::name, Field::typeName, Field::nullable, Field::annotations, Field::constraints)
+      ImmutableEquality(
+         this,
+         Field::name,
+         Field::typeName,
+         Field::nullable,
+         Field::annotations,
+         Field::constraints,
+         Field::memberBindings
+      )
 
    override fun equals(other: Any?) = equality.isEqualTo(other)
    override fun hashCode(): Int = equality.hash()

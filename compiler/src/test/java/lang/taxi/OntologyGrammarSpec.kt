@@ -14,9 +14,9 @@ import org.antlr.v4.runtime.tree.Trees
  * Grammar tests for concept, intent and relationship declarations, and the
  * `satisfies` clauses that refer to them.
  *
- * The `satisfies` clauses parse, but aren't compiled yet, so most tests here
- * check the parse tree rather than the compiled schema.
- * Compiling the declarations themselves is tested in ConceptSpec, IntentSpec and RelationshipSpec.
+ * Most tests here check the parse tree rather than the compiled schema.
+ * Compiling the declarations themselves is tested in ConceptSpec, IntentSpec and RelationshipSpec,
+ * and `satisfies` on models in ConceptSatisfactionSpec.  `satisfies` on operations isn't compiled yet.
  * Test names start with their number in the test matrix of the ontology primitives spec.
  */
 class OntologyGrammarSpec : DescribeSpec({
@@ -372,8 +372,8 @@ class OntologyGrammarSpec : DescribeSpec({
       }
    }
 
-   describe("satisfies clauses are not compiled yet") {
-      it("compiles a schema that uses them, ignoring the satisfies clauses") {
+   describe("satisfies clauses on operations are not compiled yet") {
+      it("compiles a schema that uses them, compiling satisfies on models and ignoring it on operations") {
          val doc = """
             type FirstName inherits String
             type EmailAddress inherits String
@@ -395,6 +395,8 @@ class OntologyGrammarSpec : DescribeSpec({
             }
          """.trimIndent().compiled()
          doc.model("Human").fields.map { it.name }.shouldBe(listOf("name", "email"))
+         doc.model("Human").declaredSatisfies.map { it.qualifiedName }.shouldBe(listOf("Person"))
+         doc.model("Human").field("email").memberBindings.shouldHaveSize(1)
          doc.service("HrApi").operation("hire").shouldNotBeNull()
          doc.expressions.shouldBeEmpty()
       }

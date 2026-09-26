@@ -2,6 +2,7 @@ package lang.taxi.types
 
 import arrow.core.Either
 import lang.taxi.ImmutableEquality
+import lang.taxi.ontology.Relationship
 
 /**
  * A member of a concept.  Members are types, not named fields.
@@ -29,6 +30,47 @@ data class ConceptRestriction(
    override val typeDoc: String? = null,
    override val annotations: List<Annotation> = emptyList()
 ) : Annotatable, Documented
+
+/**
+ * A field's declared `satisfies` binding.
+ * Bindings are compared by the names they refer to, not their source location.
+ */
+sealed class MemberBinding : TokenDefinition {
+   protected abstract val signature: List<String>
+
+   override fun equals(other: Any?): Boolean {
+      return other is MemberBinding && other::class == this::class && other.signature == this.signature
+   }
+
+   override fun hashCode(): Int = signature.hashCode()
+}
+
+/**
+ * Binds a field to a member of a concept, choosing it over any other field that could provide the member.
+ * eg: `primary: EmailAddress satisfies Person::EmailAddress`
+ *
+ * [memberType] is the member's type as written after `::`.
+ */
+class ConceptMemberBinding(
+   val concept: Concept,
+   val memberType: Type,
+   override val compilationUnit: CompilationUnit
+) : MemberBinding() {
+   override val signature = listOf(concept.qualifiedName, memberType.toQualifiedName().parameterizedName)
+   override fun toString(): String = "${concept.qualifiedName}::${memberType.toQualifiedName().parameterizedName}"
+}
+
+/**
+ * Binds a field to the target end of a relationship the model satisfies.
+ * eg: `employer: Employer? satisfies worksFor`
+ */
+class RelationshipBinding(
+   val relationship: Relationship,
+   override val compilationUnit: CompilationUnit
+) : MemberBinding() {
+   override val signature = listOf(relationship.qualifiedName)
+   override fun toString(): String = relationship.qualifiedName
+}
 
 data class ConceptDefinition(
    val members: List<ConceptMember> = emptyList(),
