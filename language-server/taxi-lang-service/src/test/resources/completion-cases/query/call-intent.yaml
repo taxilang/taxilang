@@ -1,0 +1,23 @@
+# `call <caret>` - intents can be called directly (`call Purchase`), so they're offered alongside
+# the services.
+source: |
+  type ProductSku inherits String
+  type OrderId inherits String
+  type FirstName inherits String
+  type LegalEntityName inherits String
+  concept Person { FirstName }
+  concept LegalEntity { LegalEntityName }
+  relationship worksFor: Person -> LegalEntity?
+  write intent Purchase(ProductSku): OrderId
+  model Confirmation { orderId: OrderId }
+  service PurchasingApi {
+     write operation buy(ProductSku): Confirmation satisfies Purchase
+  }
+  given { ProductSku = 'ABC-123' }
+  call <caret>
+expect:
+  contains:
+    - "Purchase"
+    - "PurchasingApi"
+  absent:
+    - "String"

@@ -1,5 +1,7 @@
 package lang.taxi.lsp.completion
 
+import lang.taxi.ontology.Intent
+import lang.taxi.ontology.Relationship
 import lang.taxi.services.Service
 import lang.taxi.types.AnnotationType
 import lang.taxi.types.Arrays
@@ -81,7 +83,10 @@ class TypeCompletionBuilder(
          type is AnnotationType -> CompletionItemKind.Interface // ? There isn't an annotation CompletionItemKind :(
          type is Type && type.typeKind!! == TypeKind.Model -> CompletionItemKind.Interface
          type is Type && type.typeKind!! == TypeKind.Type -> CompletionItemKind.Field
+         type is Type && type.typeKind!! == TypeKind.Concept -> CompletionItemKind.Interface
          type is Service -> CompletionItemKind.Class
+         type is Intent -> CompletionItemKind.Function
+         type is Relationship -> CompletionItemKind.Property
          else -> {
             log().debug("Unhandled switch case in buildCompletionItem")
             CompletionItemKind.Field

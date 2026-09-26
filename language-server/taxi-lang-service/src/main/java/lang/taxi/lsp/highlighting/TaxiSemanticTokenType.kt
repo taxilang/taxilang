@@ -9,6 +9,9 @@ enum class TaxiSemanticTokenType(val tokenType: String) {
    SERVICE(SemanticTokenTypes.INTERFACE),
    OPERATION(SemanticTokenTypes.FUNCTION),
    PARAMETER(SemanticTokenTypes.PARAMETER),
+   CONCEPT(SemanticTokenTypes.INTERFACE),
+   INTENT(SemanticTokenTypes.FUNCTION),
+   RELATIONSHIP(SemanticTokenTypes.PROPERTY),
 
    NAMESPACE(SemanticTokenTypes.NAMESPACE),
    ENUM(SemanticTokenTypes.ENUM),

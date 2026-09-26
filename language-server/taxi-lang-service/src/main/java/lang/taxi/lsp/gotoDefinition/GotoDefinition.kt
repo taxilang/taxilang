@@ -11,6 +11,7 @@ import lang.taxi.lsp.completion.normalizedUriPath
 import lang.taxi.lsp.utils.compiledPolicyTarget
 import lang.taxi.lsp.utils.enclosingPolicyTarget
 import lang.taxi.policies.PolicyTarget
+import lang.taxi.lsp.utils.lookupIntentOrRelationshipName
 import lang.taxi.types.CompilationUnit
 import org.antlr.v4.runtime.ParserRuleContext
 import org.eclipse.lsp4j.*
@@ -30,12 +31,12 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
          is TaxiParser.FieldTypeDeclarationContext -> compiler.getDeclarationSource(context.typeExpression().nullableTypeReference().typeReference())
          is QualifiedNameContext -> {
             if (context.parent is TypeReferenceContext) {
-               compiler.getDeclarationSource(context.parent as TypeReferenceContext)
+               declarationSource(compilationResult, context.parent as TypeReferenceContext)
             } else {
                null
             }
          }
-         is TaxiParser.TypeReferenceContext -> compiler.getDeclarationSource(context)
+         is TaxiParser.TypeReferenceContext -> declarationSource(compilationResult, context)
          is TaxiParser.ListOfInheritedTypesContext -> {
             // TODO  : For now, let's just use the first type. Not sure we support a list of types here.
             val inheritedType = context.typeReference().first()
@@ -84,6 +85,18 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
 
          is PolicyTarget.TypeTarget, null -> null
       }
+   }
+
+   /**
+    * Where the type, intent or relationship named by [reference] is declared.
+    */
+   private fun declarationSource(compilationResult: CompilationResult, reference: TypeReferenceContext): CompilationUnit? {
+      val compiler = compilationResult.compiler
+      return compiler.getDeclarationSource(reference)
+         ?: compilationResult.document?.let { document ->
+            compiler.lookupIntentOrRelationshipName(reference, document)
+               ?.let { name -> document.importableToken(name.fullyQualifiedName).compilationUnits.firstOrNull() }
+         }
    }
 
    private fun getRuleContext(
