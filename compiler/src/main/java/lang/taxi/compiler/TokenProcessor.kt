@@ -110,6 +110,20 @@ class TokenProcessor(
 
    // Created for each compilation, and shared with the compiled TaxiDocument
    private lateinit var satisfaction: Satisfaction
+
+   /**
+    * Answers which models satisfy concepts, realise relationships and provide intents.
+    * It's created once every type, intent and service has compiled (see [validateOntology]),
+    * which is before queries are compiled.
+    */
+   internal val ontology: Satisfaction
+      get() = checkNotNull(ontologyOrNull) { "The ontology is only available once types, intents and services have compiled" }
+
+   /**
+    * The [ontology], or null while types, intents and services are still compiling.
+    */
+   internal val ontologyOrNull: Satisfaction?
+      get() = if (::satisfaction.isInitialized) satisfaction else null
    @Deprecated("views are deprecated")
    private val views = mutableListOf<View>()
 

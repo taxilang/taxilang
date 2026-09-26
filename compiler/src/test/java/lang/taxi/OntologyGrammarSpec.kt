@@ -346,9 +346,8 @@ class OntologyGrammarSpec : DescribeSpec({
          }
       """.trimIndent()
 
-      // Calling an intent is compiled in a later phase. Until then,
-      // `call Purchase` reports the same error as any unknown name.
-      it("4. calling an intent by name gives a compilation error, not a crash") {
+      // Calling an intent is covered in OntologyQuerySpec
+      it("4. calling an intent by name compiles the call, rather than crashing") {
          """
             $schema
             write intent Purchase(Order): Order
@@ -357,7 +356,7 @@ class OntologyGrammarSpec : DescribeSpec({
                call Purchase
             }
          """.trimIndent().validated()
-            .shouldContainMessage("Purchase is not a defined type. Was expecting to see a recognized type name here")
+            .shouldHaveErrorCode(ErrorCodes.QUERY_INTENT_NO_PROVIDER)
       }
 
       it("4. calling a service without an operation gives a compilation error") {
