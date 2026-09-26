@@ -845,7 +845,7 @@ BooleanLiteral
 // MP: 25-Mar-25: Unfortunately, allowing 'K_Extension' in the identifier group breaks the grammar parsing of
 // type extensions, so people are just gonna have to use backticks for that one.
 identifier:
-   K_Table | K_Stream |  K_Find | K_Map |  K_Except |  K_Filter | K_Query |  K_Read | K_Write | K_Declare | K_Type | K_Model | K_Alias | K_Partial | IdentifierToken
+   K_Table | K_Stream |  K_Find | K_Map |  K_Except |  K_Filter | K_Query |  K_Read | K_Write | K_Declare | K_Type | K_Model | K_Alias | K_Partial | K_Concept | K_Intent | K_Relationship | K_Satisfies | IdentifierToken
    // | K_Call        // These are excluded as they break parsing elsewhere in the grammar
    // | K_Extension   // These are excluded as they break parsing elsewhere in the grammar
    // | K_As          // These are excluded as they break parsing elsewhere in the grammar
@@ -922,6 +922,11 @@ K_Closed: 'closed';
 K_Inherits: 'inherits';
 
 K_Partial: 'partial';
+
+K_Concept: 'concept';
+K_Intent: 'intent';
+K_Relationship: 'relationship';
+K_Satisfies: 'satisfies';
 
 IdentifierToken
     :   Letter LetterOrDigit*
