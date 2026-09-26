@@ -4,7 +4,15 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import lang.taxi.CompilationError
+import lang.taxi.ErrorCodes
 import lang.taxi.Errors
+import lang.taxi.accessors.Argument
+import lang.taxi.expressions.Expression
+import lang.taxi.expressions.OperatorExpression
+import lang.taxi.expressions.TypeExpression
+import lang.taxi.ontology.Satisfaction
+import lang.taxi.services.operations.constraints.Constraint
+import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.toCompilationUnit
 import lang.taxi.types.Arrays
 import lang.taxi.types.Concept
@@ -37,4 +45,38 @@ internal fun requireNotConcept(
 internal fun isScalarEnumOrConcept(type: Type): Boolean {
    val memberType = Arrays.unwrapPossibleArrayType(type).resolveAliases()
    return memberType is Concept || memberType is EnumType || memberType.isScalar
+}
+
+/**
+ * Criteria on a concept - eg: `find { Person(FirstName == 'Jane') }` - can refer to the concept's members,
+ * and to values in scope, such as facts from a given clause.
+ * Returns an error for each other type the criteria refer to.
+ */
+internal fun checkCriteriaOnConcept(
+   type: Type,
+   constraints: List<Constraint>,
+   scopes: List<Argument>,
+   ontology: Satisfaction,
+   context: ParserRuleContext
+): List<CompilationError> {
+   val concept = Arrays.unwrapPossibleArrayType(type) as? Concept ?: return emptyList()
+   val members = ontology.effectiveMembers(concept).members
+   fun referencedTypes(expression: Expression): List<Type> = when (expression) {
+      is OperatorExpression -> referencedTypes(expression.lhs) + referencedTypes(expression.rhs)
+      is TypeExpression -> listOf(expression.type)
+      else -> emptyList()
+   }
+   return constraints
+      .filterIsInstance<ExpressionConstraint>()
+      .flatMap { referencedTypes(it.expression) }
+      .filterNot { referenced -> members.any { member -> member.type.isAssignableTo(referenced) } }
+      .filterNot { referenced -> scopes.any { scope -> scope.type.isAssignableTo(referenced) } }
+      .distinctBy { it.qualifiedName }
+      .map { referenced ->
+         Errors.withCode(
+            ErrorCodes.CONCEPT_MEMBER_NOT_FOUND,
+            "${referenced.toQualifiedName().parameterizedName} is not a member of ${concept.qualifiedName}, so it can't be used in criteria on it. Available members are: ${members.joinToString()}",
+            context.toCompilationUnit()
+         )
+      }
 }

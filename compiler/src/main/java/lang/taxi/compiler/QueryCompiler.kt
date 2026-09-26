@@ -8,6 +8,7 @@ import lang.taxi.TaxiParser.TypeReferenceContext
 import lang.taxi.accessors.Argument
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.fields.FieldTypeSpec
+import lang.taxi.compiler.ontology.requireNotConcept
 import lang.taxi.expressions.Expression
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.mutations.Mutation
@@ -383,7 +384,9 @@ internal class QueryCompiler(
    ): Either<List<CompilationError>, Parameter> {
       require(factCtx.factDeclaration() != null) { "Expected the declared fact to have a value" }
       val factDeclaration = factCtx.factDeclaration()
-      return tokenProcessor.typeOrError(namespace, factDeclaration.typeReference()).flatMap { factType ->
+      return tokenProcessor.typeOrError(namespace, factDeclaration.typeReference()).flatMap { declaredType ->
+         requireNotConcept(declaredType, factDeclaration.typeReference(), "a fact in a given clause")
+      }.flatMap { factType ->
          try {
             tokenProcessor.expressionCompiler(scopedArguments = parameters)
                .compile(factDeclaration.expressionGroup(), factType)

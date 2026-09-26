@@ -13,11 +13,13 @@ import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
+import lang.taxi.compiler.ontology.checkCriteriaOnConcept
 import lang.taxi.expressions.*
 import lang.taxi.functions.Function
 import lang.taxi.query.ConstraintBuilder
 import lang.taxi.query.DiscoveryType
 import lang.taxi.services.ServiceMember
+import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.types.*
 import lang.taxi.utils.*
@@ -943,20 +945,34 @@ class ExpressionCompiler(
       if (argument.scalarAccessorExpression() == null) {
          return argument.createInternalError("Expected a scalar expression, but did not find one")
       }
-      return compileScalarAccessor(argument.scalarAccessorExpression()).map { accessor ->
+      return compileScalarAccessor(argument.scalarAccessorExpression()).flatMap { accessor ->
          require(accessor is Expression) { "Expected to receive an expression when parsing functionExpression" }
+         val constraints = listOf(ExpressionConstraint(accessor))
+         checkConceptCriteria(forceCompiledType, constraints, functionCall).map { constraints }
+      }.map { constraints ->
          // Note: We're intentionally not deferring to the typeExpressionBuilder here.
          // This is because we're not constructing a typeExpression that we want to wrap for stream { Foo } -> Stream<Foo>
          // It got really hard to detect reliably if we're inside a place that should / shouldn't wrap when
          // inside the builder. So, for now, I'm just not calling the builder when I don't need wrapping.
          // Can revisit this when needed, but need to ensure that we improve the logic inside StreamDecoratingTypedExpressionBuilder
          TypeExpression(
-            forceCompiledType, listOf(
-               ExpressionConstraint(accessor)
-            ),
+            forceCompiledType,
+            constraints,
             functionCall.toCompilationUnits()
          )
       }
+   }
+
+   private fun checkConceptCriteria(
+      type: Type,
+      constraints: List<Constraint>,
+      context: ParserRuleContext
+   ): Either<List<CompilationError>, Unit> {
+      if (Arrays.unwrapPossibleArrayType(type) !is Concept) return Unit.right()
+      // Until the ontology exists, declarations are compiling, and they can't use a concept here anyway
+      val ontology = tokenProcessor.ontologyOrNull ?: return Unit.right()
+      val errors = checkCriteriaOnConcept(type, constraints, scopes, ontology, context)
+      return if (errors.isEmpty()) Unit.right() else errors.left()
    }
 
    /**
@@ -1087,7 +1103,9 @@ class ExpressionCompiler(
             ConstraintBuilder(this).build(
                typeExpression.parameterConstraint(),
                type
-            ).map { constraints -> type to constraints }
+            ).flatMap { constraints ->
+               checkConceptCriteria(type, constraints, typeExpression).map { type to constraints }
+            }
          }
          .map { (type, constraints) -> typedExpressionBuilder.typedExpression(type, constraints, typeExpression) }
          .handleErrorWith { errors ->
