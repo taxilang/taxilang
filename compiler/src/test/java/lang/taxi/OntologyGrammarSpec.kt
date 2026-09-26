@@ -372,8 +372,8 @@ class OntologyGrammarSpec : DescribeSpec({
       }
    }
 
-   describe("satisfies clauses on operations are not compiled yet") {
-      it("compiles a schema that uses them, compiling satisfies on models and ignoring it on operations") {
+   describe("satisfies clauses on models and operations") {
+      it("compiles a schema that uses them, on both models and operations") {
          val doc = """
             type FirstName inherits String
             type EmailAddress inherits String
@@ -397,7 +397,7 @@ class OntologyGrammarSpec : DescribeSpec({
          doc.model("Human").fields.map { it.name }.shouldBe(listOf("name", "email"))
          doc.model("Human").declaredSatisfies.map { it.qualifiedName }.shouldBe(listOf("Person"))
          doc.model("Human").field("email").memberBindings.shouldHaveSize(1)
-         doc.service("HrApi").operation("hire").shouldNotBeNull()
+         doc.service("HrApi").operation("hire").satisfiedIntents.map { it.qualifiedName }.shouldBe(listOf("Hire"))
          doc.expressions.shouldBeEmpty()
       }
    }

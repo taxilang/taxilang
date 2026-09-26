@@ -40,6 +40,7 @@ object BuiltInTypes {
 
    val builtIns = listOf<BuiltIn>(
       FormatAnnotation,
+      UncheckedContractAnnotation,
    )
    fun isBuiltIn(name: QualifiedName): Boolean = names.contains(name)
 
@@ -56,6 +57,29 @@ object BuiltInTypes {
             annotation Format {
                 value : String?
                 offset : Int = 0
+            }
+         }
+      """.trimIndent()
+   }
+
+   /**
+    * Placed on an operation to skip checking that it satisfies the intents in its `satisfies` list.
+    * The scope (read or write) is still checked.
+    * eg: `@UncheckedContract(reason = "ShippingAddress is defaulted server-side")`
+    *
+    * The compiler requires a reason, and reports an error when it's missing or empty.  It's declared
+    * optional here so that a missing reason gets that error, rather than a general annotation error.
+    */
+   object UncheckedContractAnnotation : BuiltIn {
+      override val name = stdLibName("UncheckedContract")
+      override fun asTaxi(): String = """
+         namespace taxi.stdlib {
+            [[ Skips checking that this operation satisfies the intents it declares.
+            Only the scope (read or write) is checked.
+            Explain why the check is skipped in the reason.
+            ]]
+            annotation UncheckedContract {
+                reason : String?
             }
          }
       """.trimIndent()

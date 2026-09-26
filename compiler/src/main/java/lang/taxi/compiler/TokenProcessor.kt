@@ -2788,15 +2788,19 @@ class TokenProcessor(
    }
 
    /**
-    * Once every type is compiled, checks that models satisfy the concepts they declare.
+    * Once every type and service is compiled, checks that models satisfy the concepts they declare,
+    * and operations satisfy the intents they declare.
     */
    private fun validateOntology() {
-      satisfaction = Satisfaction { typeSystem.typeList(includeImportedTypes = true) }
+      satisfaction = Satisfaction(
+         typeProvider = { typeSystem.typeList(includeImportedTypes = true) },
+         serviceProvider = { importSources.flatMap { it.services } + services }
+      )
       val declarations = tokens.unparsedTypes
          .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
          .filter { (qualifiedName, _, _) -> typeSystem.isDefined(qualifiedName) }
          .map { (qualifiedName, _, context) -> typeSystem.getType(qualifiedName) to context }
-      errors.addAll(OntologyValidator(satisfaction).validate(declarations))
+      errors.addAll(OntologyValidator(satisfaction).validate(declarations, services))
    }
 
    private fun compileIntents() {
@@ -3039,7 +3043,9 @@ class TokenProcessor(
                   compilationUnits = listOf(operationDeclaration.toCompilationUnit()),
                   returnType = returnType,
                   contract = contract,
-                  typeDoc = parseTypeDoc(operationDeclaration.typeDoc())
+                  typeDoc = parseTypeDoc(operationDeclaration.typeDoc()),
+                  satisfiedIntents = SatisfiesCompiler(this)
+                     .compileOperationSatisfies(signature.identifier().text, operationDeclaration.satisfiesClause())
                )
             }
          }.map { operation ->

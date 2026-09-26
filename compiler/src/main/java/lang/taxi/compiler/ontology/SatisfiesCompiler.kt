@@ -14,6 +14,7 @@ import lang.taxi.TaxiParser.ServiceOrMemberReferenceContext
 import lang.taxi.TaxiParser.TypeReferenceContext
 import lang.taxi.compiler.SymbolKind
 import lang.taxi.compiler.TokenProcessor
+import lang.taxi.ontology.Intent
 import lang.taxi.ontology.Relationship
 import lang.taxi.toCompilationUnit
 import lang.taxi.types.Concept
@@ -27,6 +28,7 @@ import org.antlr.v4.runtime.ParserRuleContext
 /**
  * Resolves the names in a model's `satisfies` list, and in `satisfies` bindings on fields,
  * to the concepts, concept members and relationships they refer to.
+ * Also resolves the names in an operation's `satisfies` list to the intents they refer to.
  *
  * Only the names are checked here.  Whether the model actually satisfies its concepts is checked
  * once the whole schema has compiled - see [OntologyValidator].
@@ -61,6 +63,38 @@ internal class SatisfiesCompiler(private val tokenProcessor: TokenProcessor) {
             tokenProcessor.errors.addAll(errors)
             null
          }
+      }
+   }
+
+   /**
+    * Resolves `satisfies Purchase` on an operation.  Each entry must be an intent.
+    */
+   fun compileOperationSatisfies(operationName: String, clause: SatisfiesClauseContext?): List<Intent> {
+      if (clause == null) return emptyList()
+      return clause.listOfInheritedTypes().typeReference().mapNotNull { reference ->
+         resolveIntent(operationName, reference).getOrElse { errors ->
+            tokenProcessor.errors.addAll(errors)
+            null
+         }
+      }
+   }
+
+   private fun resolveIntent(operationName: String, reference: TypeReferenceContext): Either<List<CompilationError>, Intent> {
+      val resolved = tokenProcessor.resolveImportableToken(reference.qualifiedName(), reference, SymbolKind.INTENT)
+      val intent = resolved.getOrNull() as? Intent
+      if (intent != null && reference.arrayMarker() == null) {
+         return intent.right()
+      }
+      // Say it isn't an intent if it names something else, otherwise report that the name isn't defined
+      val namesSomethingElse = resolveRelationship(reference) != null || tokenProcessor.typeOrError(reference).isRight()
+      return if (namesSomethingElse || intent != null) {
+         error(
+            ErrorCodes.SATISFIES_NON_INTENT,
+            "$operationName can't satisfy ${reference.text}, as it is not an intent. Operations can only satisfy intents",
+            reference
+         )
+      } else {
+         resolved.map { it as Intent }
       }
    }
 

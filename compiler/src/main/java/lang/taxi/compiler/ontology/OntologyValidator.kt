@@ -5,6 +5,8 @@ import lang.taxi.ErrorCodes
 import lang.taxi.Errors
 import lang.taxi.TaxiParser.ConceptDeclarationContext
 import lang.taxi.TaxiParser.TypeDeclarationContext
+import lang.taxi.messages.Severity
+import lang.taxi.ontology.Intent
 import lang.taxi.ontology.Cardinality
 import lang.taxi.ontology.EffectiveMember
 import lang.taxi.ontology.EffectiveSignature
@@ -14,9 +16,13 @@ import lang.taxi.ontology.Relationship
 import lang.taxi.ontology.RelationshipTarget
 import lang.taxi.ontology.Satisfaction
 import lang.taxi.ontology.SatisfactionFailure
+import lang.taxi.services.Operation
+import lang.taxi.services.OperationScope
+import lang.taxi.services.Service
 import lang.taxi.toCompilationUnit
 import lang.taxi.types.ArrayType
 import lang.taxi.types.Arrays
+import lang.taxi.types.BuiltInTypes
 import lang.taxi.types.CompilationUnit
 import lang.taxi.types.Concept
 import lang.taxi.types.ConceptMemberBinding
@@ -25,6 +31,7 @@ import lang.taxi.types.MemberBinding
 import lang.taxi.types.ObjectType
 import lang.taxi.types.RelationshipBinding
 import lang.taxi.types.Type
+import lang.taxi.types.annotation
 import org.antlr.v4.runtime.ParserRuleContext
 
 /**
@@ -34,17 +41,21 @@ import org.antlr.v4.runtime.ParserRuleContext
  * - field bindings (`satisfies Person::EmailAddress`, `satisfies worksFor`) refer to a member of a concept,
  *   or a relationship, the model declares
  * - each model satisfies every concept, and realises every relationship, it declares in `satisfies`
+ * - each operation satisfies every intent it declares in `satisfies`, and `@UncheckedContract` is used correctly
  *
  * Every decision is made by [Satisfaction].  This class only turns its answers into compilation errors.
  */
 internal class OntologyValidator(private val satisfaction: Satisfaction) {
 
    /**
-    * Checks the concepts and models declared in the sources being compiled.
+    * Checks the concepts, models and services declared in the sources being compiled.
     * [declarations] pairs each declared type with the declaration it was compiled from, which is where errors are reported.
     */
-   fun validate(declarations: List<Pair<Type, ParserRuleContext>>): List<CompilationError> {
-      return declarations.flatMap { (type, context) ->
+   fun validate(
+      declarations: List<Pair<Type, ParserRuleContext>>,
+      services: List<Service> = emptyList()
+   ): List<CompilationError> {
+      val typeErrors = declarations.flatMap { (type, context) ->
          when {
             type is Concept && context is ConceptDeclarationContext -> checkInheritedMembers(type, context)
             type is ObjectType && context is TypeDeclarationContext ->
@@ -54,7 +65,185 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
       }
          // A binding can be checked once for each concept the model satisfies, so the same error can come up twice
          .distinct()
+      val operationErrors = services.flatMap { service ->
+         service.operations.flatMap { operation ->
+            checkUncheckedContract(service, operation) + checkIntents(service, operation)
+         }
+      }
+      return typeErrors + operationErrors
    }
+
+   /**
+    * U2 and U4: `@UncheckedContract` needs a reason, and is only allowed on an operation that declares `satisfies`.
+    */
+   private fun checkUncheckedContract(service: Service, operation: Operation): List<CompilationError> {
+      val annotation = uncheckedContract(operation) ?: return emptyList()
+      val location = operation.compilationUnits.first()
+      val reason = annotation.parameter("reason") as? String
+      val withoutSatisfies = if (operation.satisfiedIntents.isEmpty()) {
+         Errors.withCode(
+            ErrorCodes.UNCHECKED_CONTRACT_WITHOUT_SATISFIES,
+            "Operation ${describe(service, operation)} is annotated @UncheckedContract, but doesn't declare satisfies. @UncheckedContract only skips checking an operation against the intents it satisfies",
+            location
+         )
+      } else {
+         null
+      }
+      val reasonMissing = if (reason.isNullOrBlank()) {
+         Errors.withCode(
+            ErrorCodes.UNCHECKED_CONTRACT_REASON_REQUIRED,
+            "@UncheckedContract on operation ${describe(service, operation)} needs a reason explaining why the check is skipped. eg: @UncheckedContract(reason = \"ShippingAddress is defaulted server-side\")",
+            location
+         )
+      } else {
+         null
+      }
+      return listOfNotNull(withoutSatisfies, reasonMissing)
+   }
+
+   /**
+    * Checks the operation satisfies each intent it declares.  When the operation is annotated `@UncheckedContract`,
+    * only the scope is checked, and a warning says what was skipped (U3).
+    */
+   private fun checkIntents(service: Service, operation: Operation): List<CompilationError> {
+      val location = operation.compilationUnits.first()
+      val unchecked = uncheckedContract(operation)
+      return operation.satisfiedIntents.flatMap { intent ->
+         val failures = satisfaction.intentSatisfactionOf(operation, intent).fold({ it }, { emptyList() })
+         val skipped = unchecked?.let {
+            val reason = (it.parameter("reason") as? String)?.takeIf { reason -> reason.isNotBlank() }
+               ?.let { reason -> " (reason: $reason)" } ?: ""
+            Errors.withCode(
+               ErrorCodes.UNCHECKED_CONTRACT_WARNING,
+               "Operation ${describe(service, operation)} is not checked against the inputs and output of intent ${name(intent)}, as it is annotated @UncheckedContract$reason",
+               location,
+               Severity.WARNING
+            )
+         }
+         failures.map { failure -> toIntentError(service, operation, intent, failure, location) } + listOfNotNull(skipped)
+      }
+   }
+
+   private fun uncheckedContract(operation: Operation) =
+      operation.annotation(BuiltInTypes.UncheckedContractAnnotation.name.fullyQualifiedName)
+
+   private fun toIntentError(
+      service: Service,
+      operation: Operation,
+      intent: Intent,
+      failure: SatisfactionFailure,
+      location: CompilationUnit
+   ): CompilationError {
+      val notSatisfied = "Operation ${describe(service, operation)} does not satisfy intent ${name(intent)}"
+      val inputs = "${name(intent)}'s inputs (${describeInputs(intent)})"
+      val message = when (failure) {
+         is SatisfactionFailure.ScopeMismatch -> {
+            val required = if (failure.required == OperationScope.MUTATION) {
+               "declared ${failure.required.token}"
+            } else {
+               "declared ${failure.required.token}, or declare no scope"
+            }
+            return Errors.withCode(
+               ErrorCodes.INTENT_SCOPE_MISMATCH,
+               "$notSatisfied: ${name(intent)} is a ${failure.required.token} intent, so the operation must be $required, but it is ${failure.declared.token}",
+               location
+            )
+         }
+
+         is SatisfactionFailure.InputNotSatisfied -> {
+            val required = failure.field?.let { field ->
+               "parameter ${describeDeclared(failure.parameter.type, failure.parameter.nullable)} requires ${failure.required} (field ${field.dottedPath})"
+            } ?: "parameter ${failure.required}"
+            when {
+               failure.candidates.size > 1 -> "$required, which is ambiguous, as it could come from any of ${
+                  failure.candidates.joinToString(", ")
+               } in $inputs"
+
+               failure.rejected.isNotEmpty() -> "$required, but $inputs only provide ${
+                  failure.rejected.joinToString(", ") { (input, reason) -> "$input, ${describeInputReason(reason)}" }
+               }"
+
+               else -> "$required, not present in $inputs"
+            }
+         }
+
+         is SatisfactionFailure.InputNotConstructible -> {
+            val parameter = describeDeclared(failure.parameter.type, failure.parameter.nullable)
+            val problem = failure.field?.let { field ->
+               "parameter $parameter requires ${name(failure.model)} (field ${field.dottedPath}), which is a closed model, so it can't be built from $inputs"
+            } ?: "parameter $parameter is a model that isn't a parameter model, so it can't be built from $inputs"
+            "$problem. Use a parameter model, or annotate the operation with @UncheckedContract(reason = \"...\")"
+         }
+
+         is SatisfactionFailure.OutputNotSatisfied -> {
+            val returned = describeDeclared(failure.returnType, nullable = false)
+            val details = failure.failures.mapNotNull { describeOutputFailure(failure, it) }.joinToString("")
+            "it returns $returned, which doesn't provide ${name(intent)}'s output ${failure.output} (${failure.output.cardinality.description}).$details"
+         }
+
+         // Only the operation's declared intents are checked, and no other failures are returned for intents
+         else -> failure.toString()
+      }
+      return Errors.withCode(ErrorCodes.INTENT_NOT_SATISFIED, "$notSatisfied: $message", location)
+   }
+
+   private fun describeOutputFailure(
+      output: SatisfactionFailure.OutputNotSatisfied,
+      failure: SatisfactionFailure
+   ): String? {
+      val returnedModel = Arrays.unwrapPossibleArrayType(output.returnType).resolveAliases() as? ObjectType
+      val outputType = output.output.type
+      return when {
+         failure is SatisfactionFailure.MemberAmbiguous ->
+            " It could come from any of ${failure.candidates.joinToString(", ") { describeField(it) }}"
+
+         failure is SatisfactionFailure.MemberNotSatisfied -> {
+            val available = failure.available.joinToString(", ") { describeField(it) }.ifEmpty { "none" }
+            " No field provides it. Available fields: $available"
+         }
+
+         failure is SatisfactionFailure.NotDeclared && returnedModel != null ->
+            " ${name(returnedModel)} doesn't declare that it satisfies ${name(outputType)}"
+
+         returnedModel != null && outputType is Concept ->
+            toError(returnedModel, outputType, failure, returnedModel.compilationUnits.first())?.detailMessage?.let { " $it" }
+
+         else -> null
+      }
+   }
+
+   private fun describeInputReason(reason: RejectionReason): String = when (reason) {
+      RejectionReason.Optional -> "which is optional"
+      RejectionReason.ThroughCollection -> "which is a collection"
+      RejectionReason.NotACollection -> "which isn't a collection"
+      RejectionReason.WrongType -> "which has the wrong type"
+   }
+
+   /**
+    * eg: `ProductRequest: ProductSku, CustomerId, Quantity; Currency`
+    */
+   private fun describeInputs(intent: Intent): String {
+      return satisfaction.intentInputs(intent).joinToString("; ") { (parameter, inputs) ->
+         if (Arrays.unwrapPossibleArrayType(parameter.type) is Concept) {
+            "${describeDeclared(parameter.type, parameter.nullable)}: ${inputs.joinToString(", ")}"
+         } else {
+            describeDeclared(parameter.type, parameter.nullable)
+         }
+      }.ifEmpty { "none" }
+   }
+
+   /**
+    * eg: `Quantity`, `CustomerId?` or `OrderLine[]`
+    */
+   private fun describeDeclared(type: Type, nullable: Boolean): String {
+      return Cardinality.of(type, nullable).describe(Arrays.unwrapPossibleArrayType(type))
+   }
+
+   /**
+    * eg: `PurchasingApi::doPurchase`
+    */
+   private fun describe(service: Service, operation: Operation): String =
+      "${service.toQualifiedName().shortDisplayName}::${operation.name}"
 
    private fun checkInheritedMembers(concept: Concept, context: ConceptDeclarationContext): List<CompilationError> {
       val location = context.identifier().toCompilationUnit()
@@ -327,10 +516,14 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
       return when (failure) {
          // Only concepts the model declares are checked, so this can't happen
          SatisfactionFailure.NotDeclared -> null
-         // Only returned when checking relationships
+         // Only returned when checking relationships or intents
          is SatisfactionFailure.SourceNotSatisfied,
          is SatisfactionFailure.TargetNotSatisfied,
-         is SatisfactionFailure.TargetAmbiguous -> null
+         is SatisfactionFailure.TargetAmbiguous,
+         is SatisfactionFailure.InputNotSatisfied,
+         is SatisfactionFailure.InputNotConstructible,
+         is SatisfactionFailure.OutputNotSatisfied,
+         is SatisfactionFailure.ScopeMismatch -> null
 
          is SatisfactionFailure.MemberNotSatisfied -> {
             val rejected = failure.rejected.joinToString("") { candidate ->
@@ -412,4 +605,5 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
 
    private fun name(type: Type): String = type.toQualifiedName().shortDisplayName
    private fun name(relationship: Relationship): String = relationship.toQualifiedName().shortDisplayName
+   private fun name(intent: Intent): String = intent.toQualifiedName().shortDisplayName
 }

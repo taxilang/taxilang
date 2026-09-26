@@ -1,5 +1,6 @@
 package lang.taxi
 
+import lang.taxi.messages.Severity
 import lang.taxi.types.CompilationUnit
 import lang.taxi.types.Type
 import lang.taxi.utils.log
@@ -47,6 +48,14 @@ enum class ErrorCodes(val errorCode: String) {
    INTENT_DUPLICATE_INPUT_TYPE("INTENT_DUPLICATE_INPUT_TYPE"),
    INTENT_UNSUPPORTED_PARAMETER_FORM("INTENT_UNSUPPORTED_PARAMETER_FORM"),
 
+   // Operations satisfying intents
+   SATISFIES_NON_INTENT("SATISFIES_NON_INTENT"),
+   INTENT_NOT_SATISFIED("INTENT_NOT_SATISFIED"),
+   INTENT_SCOPE_MISMATCH("INTENT_SCOPE_MISMATCH"),
+   UNCHECKED_CONTRACT_REASON_REQUIRED("UNCHECKED_CONTRACT_REASON_REQUIRED"),
+   UNCHECKED_CONTRACT_WARNING("UNCHECKED_CONTRACT_WARNING"),
+   UNCHECKED_CONTRACT_WITHOUT_SATISFIES("UNCHECKED_CONTRACT_WITHOUT_SATISFIES"),
+
    // Relationships
    RELATIONSHIP_INVALID_SOURCE("RELATIONSHIP_INVALID_SOURCE"),
    RELATIONSHIP_INVALID_TARGET("RELATIONSHIP_INVALID_TARGET"),
@@ -85,8 +94,13 @@ object Errors {
     * An error carrying one of the [ErrorCodes], so tooling and tests can identify it
     * without relying on the message text.
     */
-   fun withCode(errorCode: ErrorCodes, message: String, compilationUnit: CompilationUnit): CompilationError {
-      return CompilationError(compilationUnit, message, errorCode = errorCode.errorCode)
+   fun withCode(
+      errorCode: ErrorCodes,
+      message: String,
+      compilationUnit: CompilationUnit,
+      severity: Severity = Severity.ERROR
+   ): CompilationError {
+      return CompilationError(compilationUnit, message, severity = severity, errorCode = errorCode.errorCode)
    }
 
    /**

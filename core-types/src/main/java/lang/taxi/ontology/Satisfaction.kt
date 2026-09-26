@@ -3,15 +3,22 @@ package lang.taxi.ontology
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
+import lang.taxi.services.Operation
+import lang.taxi.services.OperationScope
+import lang.taxi.services.Parameter
+import lang.taxi.services.Service
 import lang.taxi.types.ArrayType
 import lang.taxi.types.Arrays
+import lang.taxi.types.BuiltInTypes
 import lang.taxi.types.Concept
 import lang.taxi.types.ConceptMemberBinding
 import lang.taxi.types.FieldReference
 import lang.taxi.types.MemberBinding
+import lang.taxi.types.Modifier
 import lang.taxi.types.ObjectType
 import lang.taxi.types.RelationshipBinding
 import lang.taxi.types.Type
+import lang.taxi.types.annotation
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -30,7 +37,37 @@ enum class Cardinality(private val suffix: String, val description: String) {
     */
    fun describe(type: Type): String = type.toQualifiedName().shortDisplayName + suffix
 
+   /**
+    * Why a value with the [provided] cardinality can't be used where this cardinality is needed, or null if it can.
+    *
+    * - `T` needs a single value that is always present.
+    * - `T?` needs a single value, which may be absent.
+    * - `T[]` gathers values of any cardinality.  When [collectionOnly] is true, it needs a collection.
+    */
+   fun rejects(provided: Cardinality, collectionOnly: Boolean): RejectionReason? {
+      return when (this) {
+         One -> when (provided) {
+            Many -> RejectionReason.ThroughCollection
+            ZeroOrOne -> RejectionReason.Optional
+            One -> null
+         }
+
+         ZeroOrOne -> if (provided == Many) RejectionReason.ThroughCollection else null
+         Many -> if (collectionOnly && provided != Many) RejectionReason.NotACollection else null
+      }
+   }
+
    companion object {
+      /**
+       * The cardinality of the value at the end of a field path: many if the path goes through a collection,
+       * otherwise zero or one if the last field is optional.
+       */
+      fun of(path: FieldReference): Cardinality = when {
+         path.crossesCollection -> Many
+         path.terminalOptional -> ZeroOrOne
+         else -> One
+      }
+
       /**
        * The cardinality of a declared type, where `T[]` is held as an [ArrayType]
        * and `T?` is held as a nullable flag.
@@ -183,16 +220,16 @@ data class RelationshipRealisation(
 )
 
 /**
- * Why a field path couldn't be used for a concept member.
+ * Why a field path couldn't be used for a concept member, or an intent's input couldn't be used for an operation's parameter.
  */
 enum class RejectionReason {
-   /** The field is optional, and the member is required (`T`) */
+   /** The field (or input) is optional, and the member (or parameter) is required (`T`) */
    Optional,
 
-   /** The path goes through a collection, and the member is a single value (`T` or `T?`) */
+   /** The path goes through a collection (or the input is a collection), and the member (or parameter) is a single value (`T` or `T?`) */
    ThroughCollection,
 
-   /** The path doesn't go through a collection, and the target of a relationship is a collection (`T[]`) */
+   /** The path doesn't go through a collection (or the input isn't a collection), and the target of a relationship (or the parameter) is a collection (`T[]`) */
    NotACollection,
 
    /** The field's type isn't assignable to the member type, or (for a concept member) isn't a model that satisfies it */
@@ -202,7 +239,7 @@ enum class RejectionReason {
 data class RejectedCandidate(val path: FieldReference, val reason: RejectionReason)
 
 /**
- * A reason a model doesn't satisfy a concept, or doesn't realise a relationship.
+ * A reason a model doesn't satisfy a concept or realise a relationship, or an operation doesn't satisfy an intent.
  */
 sealed class SatisfactionFailure {
    /**
@@ -277,6 +314,50 @@ sealed class SatisfactionFailure {
       val paths: List<FieldReference>,
       val flat: Boolean
    ) : SatisfactionFailure()
+
+   /**
+    * The intent's inputs don't provide exactly one value for an operation's parameter, or for a required
+    * field of a `parameter` model.  [field] is the path to the field, or null for the parameter itself.
+    * [candidates] are the inputs that could provide it (more than one means it's ambiguous), and
+    * [rejected] are inputs of the right type with the wrong cardinality.
+    */
+   data class InputNotSatisfied(
+      val parameter: Parameter,
+      val field: FieldReference?,
+      val required: EffectiveMember,
+      val candidates: List<EffectiveMember>,
+      val rejected: List<Pair<EffectiveMember, RejectionReason>>
+   ) : SatisfactionFailure()
+
+   /**
+    * A parameter (or a required field of a `parameter` model) is a model that can't be built from the intent's inputs:
+    * a parameter that isn't a `parameter` model, or a field whose type is `closed` and isn't a `parameter` model.
+    * [field] is the path to the field, or null for the parameter itself.
+    */
+   data class InputNotConstructible(
+      val parameter: Parameter,
+      val field: FieldReference?,
+      val model: ObjectType
+   ) : SatisfactionFailure()
+
+   /**
+    * The operation's [returnType] doesn't provide the intent's [output].
+    * [failures] explain why, when there's more to say than the types: which fields could provide the output,
+    * or why the returned model doesn't satisfy the output concept.
+    */
+   data class OutputNotSatisfied(
+      val output: EffectiveMember,
+      val returnType: Type,
+      val failures: List<SatisfactionFailure>
+   ) : SatisfactionFailure()
+
+   /**
+    * The intent declares a scope, and the operation's scope doesn't match it.
+    */
+   data class ScopeMismatch(
+      val required: OperationScope,
+      val declared: OperationScope
+   ) : SatisfactionFailure()
 }
 
 /**
@@ -296,11 +377,18 @@ sealed class SatisfactionFailure {
  * Satisfaction is not inheritance: a model that satisfies a concept doesn't inherit from it,
  * and isn't assignable to it.
  *
+ * An operation satisfies an intent when it declares `satisfies` for the intent, and the intent's inputs can
+ * provide the operation's parameters, and the operation's return provides the intent's output - see [intentSatisfactionOf].
+ *
  * [typeProvider] supplies the schema's types.  It's only used to find the models that satisfy a concept
- * or realise a relationship.
+ * or realise a relationship.  [serviceProvider] supplies the schema's services, and is only used to find
+ * the operations that satisfy an intent.
  */
-class Satisfaction(private val typeProvider: () -> Iterable<Type>) {
-   constructor(types: Iterable<Type>) : this({ types })
+class Satisfaction(
+   private val typeProvider: () -> Iterable<Type>,
+   private val serviceProvider: () -> Iterable<Service> = { emptyList() }
+) {
+   constructor(types: Iterable<Type>, services: Iterable<Service> = emptyList()) : this({ types }, { services })
 
    private val effectiveMembersByConcept = ConcurrentHashMap<String, EffectiveMembers>()
    private val satisfactionByModelAndConcept =
@@ -310,9 +398,16 @@ class Satisfaction(private val typeProvider: () -> Iterable<Type>) {
    private val realisationByModelAndRelationship =
       ConcurrentHashMap<Pair<String, String>, Either<List<SatisfactionFailure>, RelationshipRealisation>>()
    private val realisersByRelationship = ConcurrentHashMap<String, List<RelationshipRealisation>>()
+   private val providersByIntent = ConcurrentHashMap<String, List<Pair<Service, Operation>>>()
 
    private val modelsDeclaringSatisfies: List<ObjectType> by lazy {
       typeProvider().filterIsInstance<ObjectType>().filter { it.declaredSatisfies.isNotEmpty() }
+   }
+
+   private val operationsDeclaringSatisfies: List<Pair<Service, Operation>> by lazy {
+      serviceProvider().flatMap { service ->
+         service.operations.filter { it.satisfiedIntents.isNotEmpty() }.map { service to it }
+      }
    }
 
    /**
@@ -556,6 +651,182 @@ class Satisfaction(private val typeProvider: () -> Iterable<Type>) {
       return realisersByRelationship.getOrPut(relationship.qualifiedName) {
          modelsDeclaringSatisfies.mapNotNull { model -> realisationOf(model, relationship).getOrNull() }
       }
+   }
+
+   /**
+    * The values an intent's parameters make available to an operation, for each of the intent's parameters.
+    *
+    * A scalar or enum parameter provides itself.  A concept parameter provides the concept's [effectiveMembers],
+    * and the members of any concept members, and so on.  A member of a `T?` or `T[]` concept parameter
+    * is widened to that cardinality (eg: FirstName in a `Person[]` parameter is `FirstName[]`).
+    * Parameter names play no part.
+    */
+   fun intentInputs(intent: Intent): List<Pair<Parameter, List<EffectiveMember>>> {
+      return intent.parameters.map { parameter ->
+         parameter to inputsProvidedBy(declaredAs(parameter.type, parameter.nullable), emptySet())
+      }
+   }
+
+   private fun inputsProvidedBy(input: EffectiveMember, conceptsExpanded: Set<String>): List<EffectiveMember> {
+      val concept = input.type as? Concept ?: return listOf(input)
+      if (concept.qualifiedName in conceptsExpanded) return emptyList()
+      return effectiveMembers(concept).members.flatMap { member ->
+         inputsProvidedBy(
+            EffectiveMember(member.type, maxOf(input.cardinality, member.cardinality)),
+            conceptsExpanded + concept.qualifiedName
+         )
+      }
+   }
+
+   /**
+    * True if [operation] satisfies [intent].  See [intentSatisfactionOf].
+    */
+   fun satisfiesIntent(operation: Operation, intent: Intent): Boolean = intentSatisfactionOf(operation, intent).isRight()
+
+   /**
+    * Checks that [operation] satisfies [intent], returning the reasons it doesn't.
+    *
+    * The operation must list the intent in `satisfies`, and:
+    *  - Scope: if the intent is `write`, the operation must be `write`.  If it's `read`, the operation must be `read`
+    *    (or declare no scope).
+    *  - Inputs: every parameter of the operation must be provided by exactly one of the [intentInputs], with a
+    *    compatible cardinality (`T` fills `T` or `T?`; `T?` fills only `T?`; `T[]` fills only `T[]`).
+    *    A `parameter` model is built from its fields, so instead each of its required fields must be provided.
+    *    Optional fields are skipped, and nested models are built from their fields too, unless they're `closed`
+    *    (and not a `parameter` model), which can't be built.  Any other model parameter can't be built either.
+    *  - Output: if the intent returns a scalar or enum `O`, the operation must return something assignable to `O`,
+    *    or a model with exactly one field path that provides `O` (as for a concept member `O`).  An `O[]` output needs
+    *    a collection of `O`, or a model whose fields provide `O`, gathered.  A concept output needs a model that
+    *    satisfies it (or a collection of them, for `O[]`).  An intent that returns nothing leaves the return unconstrained.
+    *
+    * An operation annotated `@UncheckedContract` skips the input and output checks.  The scope is still checked.
+    */
+   fun intentSatisfactionOf(operation: Operation, intent: Intent): Either<List<SatisfactionFailure>, Unit> {
+      if (operation.satisfiedIntents.none { it.qualifiedName == intent.qualifiedName }) {
+         return listOf(SatisfactionFailure.NotDeclared).left()
+      }
+      val failures = mutableListOf<SatisfactionFailure>()
+      val requiredScope = intent.scope
+      if (requiredScope != null && requiredScope != operation.scope) {
+         failures.add(SatisfactionFailure.ScopeMismatch(requiredScope, operation.scope))
+      }
+      if (!isUncheckedContract(operation)) {
+         val inputs = intentInputs(intent).flatMap { (_, inputs) -> inputs }
+         failures.addAll(operation.parameters.flatMap { parameter -> checkParameter(parameter, inputs) })
+         intent.returnType?.let { output -> checkOutput(operation.returnType, output)?.let { failures.add(it) } }
+      }
+      return if (failures.isEmpty()) Unit.right() else failures.left()
+   }
+
+   private fun isUncheckedContract(operation: Operation): Boolean {
+      return operation.annotation(BuiltInTypes.UncheckedContractAnnotation.name.fullyQualifiedName) != null
+   }
+
+   /**
+    * The operations in the schema that satisfy [intent], with the service each belongs to.
+    * Only operations that list the intent in `satisfies` are considered.
+    */
+   fun providers(intent: Intent): List<Pair<Service, Operation>> {
+      return providersByIntent.getOrPut(intent.qualifiedName) {
+         operationsDeclaringSatisfies.filter { (_, operation) -> satisfiesIntent(operation, intent) }
+      }
+   }
+
+   private fun checkParameter(parameter: Parameter, inputs: List<EffectiveMember>): List<SatisfactionFailure> {
+      val required = declaredAs(parameter.type, parameter.nullable)
+      val model = modelOrNull(required.type)
+      if (model == null || required.cardinality == Cardinality.Many) {
+         return listOfNotNull(provideInput(parameter, null, required, inputs))
+      }
+      if (Modifier.PARAMETER_TYPE !in model.modifiers) {
+         return listOf(SatisfactionFailure.InputNotConstructible(parameter, null, model))
+      }
+      // The required fields the parameter model is built from.  Nested models are built from their fields,
+      // unless they're closed.  A collection is a single value, which must come from a collection input.
+      return model.fieldPaths { field, fieldType -> field.nullable || !isBuiltFromFields(fieldType) }
+         .filterNot { it.terminalOptional }
+         .mapNotNull { path ->
+            val fieldType = path.terminalField.type
+            val closedModel = modelOrNull(fieldType)
+            if (closedModel != null) {
+               SatisfactionFailure.InputNotConstructible(parameter, path, closedModel)
+            } else {
+               provideInput(parameter, path, declaredAs(fieldType, nullable = false), inputs)
+            }
+         }
+   }
+
+   /**
+    * Finds the one input that provides [required], or returns why there isn't exactly one.
+    */
+   private fun provideInput(
+      parameter: Parameter,
+      field: FieldReference?,
+      required: EffectiveMember,
+      inputs: List<EffectiveMember>
+   ): SatisfactionFailure? {
+      val (candidates, rejected) = inputs
+         .filter { input -> input.type.isAssignableTo(required.type) }
+         .map { input -> input to required.cardinality.rejects(input.cardinality, collectionOnly = true) }
+         .partition { (_, reason) -> reason == null }
+      if (candidates.size == 1) return null
+      return SatisfactionFailure.InputNotSatisfied(
+         parameter,
+         field,
+         required,
+         candidates.map { (input, _) -> input },
+         rejected.map { (input, reason) -> input to reason!! }
+      )
+   }
+
+   private fun checkOutput(returnType: Type, declaredOutput: Type): SatisfactionFailure? {
+      val output = declaredAs(declaredOutput, nullable = false)
+      val outputType = output.type
+      val returnsCollection = returnType.resolveAliases() is ArrayType
+      val returned = Arrays.unwrapPossibleArrayType(returnType).resolveAliases()
+      val returnedModel = modelOrNull(returned)
+      val failures: List<SatisfactionFailure>? = when {
+         outputType is Concept -> if (returnsCollection != (output.cardinality == Cardinality.Many)) {
+            emptyList()
+         } else {
+            satisfactionOf(returned, outputType).fold({ it }, { null })
+         }
+
+         returnsCollection -> if (output.cardinality == Cardinality.Many && returned.isAssignableTo(outputType)) null else emptyList()
+         output.cardinality != Cardinality.Many && returned.isAssignableTo(outputType) -> null
+         returnedModel != null -> bindMember(
+            returnedModel,
+            output,
+            bindsThis = { false },
+            provides = { fieldType -> providesMember(fieldType, output, Evaluation()) }
+         ).fold({ listOf(it) }, { null })
+
+         else -> emptyList()
+      }
+      return failures?.let { SatisfactionFailure.OutputNotSatisfied(output, returnType, it) }
+   }
+
+   /**
+    * A declared type as a type and a cardinality, where `T[]` is held as an [ArrayType] and `T?` as a nullable flag.
+    */
+   private fun declaredAs(type: Type, nullable: Boolean): EffectiveMember {
+      return EffectiveMember(Arrays.unwrapPossibleArrayType(type), Cardinality.of(type, nullable))
+   }
+
+   /**
+    * The type as a model with fields, or null if it's a scalar, an enum, a concept or a collection.
+    */
+   private fun modelOrNull(type: Type): ObjectType? {
+      return (type.resolveAliases() as? ObjectType)?.takeUnless { it.isScalar }
+   }
+
+   /**
+    * True if a value of [type] is built from its fields when it's part of a `parameter` model:
+    * a model, unless it's `closed` and isn't itself a `parameter` model.
+    */
+   private fun isBuiltFromFields(type: Type): Boolean {
+      val model = modelOrNull(type) ?: return false
+      return Modifier.CLOSED !in model.modifiers || Modifier.PARAMETER_TYPE in model.modifiers
    }
 
    /**
@@ -833,15 +1104,6 @@ class Satisfaction(private val typeProvider: () -> Iterable<Type>) {
    }
 
    private fun cardinalityRejection(path: FieldReference, member: EffectiveMember, relationshipEnd: Boolean): RejectionReason? {
-      return when (member.cardinality) {
-         Cardinality.One -> when {
-            path.crossesCollection -> RejectionReason.ThroughCollection
-            path.terminalOptional -> RejectionReason.Optional
-            else -> null
-         }
-
-         Cardinality.ZeroOrOne -> if (path.crossesCollection) RejectionReason.ThroughCollection else null
-         Cardinality.Many -> if (relationshipEnd && !path.crossesCollection) RejectionReason.NotACollection else null
-      }
+      return member.cardinality.rejects(Cardinality.of(path), collectionOnly = relationshipEnd)
    }
 }
