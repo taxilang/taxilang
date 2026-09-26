@@ -12,7 +12,27 @@ object ErrorMessages {
 }
 
 enum class ErrorCodes(val errorCode: String) {
-   UNRESOLVED_TYPE("UnresolvedType")
+   UNRESOLVED_TYPE("UnresolvedType"),
+
+   // Concepts
+   CONCEPT_MEMBER_INVALID_TYPE("CONCEPT_MEMBER_INVALID_TYPE"),
+   CONCEPT_DUPLICATE_MEMBER("CONCEPT_DUPLICATE_MEMBER"),
+   CONCEPT_INHERITS_NON_CONCEPT("CONCEPT_INHERITS_NON_CONCEPT"),
+   CONCEPT_NOT_CONSTRUCTIBLE("CONCEPT_NOT_CONSTRUCTIBLE"),
+   CONCEPT_NOT_EXTENSIBLE("CONCEPT_NOT_EXTENSIBLE"),
+   CONCEPT_GENERICS_UNSUPPORTED("CONCEPT_GENERICS_UNSUPPORTED"),
+   CONCEPT_RESTRICTION_NOT_APPLICABLE("CONCEPT_RESTRICTION_NOT_APPLICABLE"),
+
+   // Intents
+   INTENT_INPUT_INVALID_TYPE("INTENT_INPUT_INVALID_TYPE"),
+   INTENT_OUTPUT_INVALID_TYPE("INTENT_OUTPUT_INVALID_TYPE"),
+   INTENT_DUPLICATE_INPUT_TYPE("INTENT_DUPLICATE_INPUT_TYPE"),
+   INTENT_UNSUPPORTED_PARAMETER_FORM("INTENT_UNSUPPORTED_PARAMETER_FORM"),
+
+   // Relationships
+   RELATIONSHIP_INVALID_SOURCE("RELATIONSHIP_INVALID_SOURCE"),
+   RELATIONSHIP_INVALID_TARGET("RELATIONSHIP_INVALID_TARGET"),
+   RELATIONSHIP_BODY_UNSUPPORTED("RELATIONSHIP_BODY_UNSUPPORTED"),
 }
 
 object Errors {
@@ -31,6 +51,26 @@ object Errors {
          compilationUnit,
          unresolvedTypeMessage(type),
          errorCode = ErrorCodes.UNRESOLVED_TYPE.errorCode
+      )
+   }
+
+   /**
+    * An error carrying one of the [ErrorCodes], so tooling and tests can identify it
+    * without relying on the message text.
+    */
+   fun withCode(errorCode: ErrorCodes, message: String, compilationUnit: CompilationUnit): CompilationError {
+      return CompilationError(compilationUnit, message, errorCode = errorCode.errorCode)
+   }
+
+   /**
+    * Reported when a concept is used somewhere a value would have to be created, such as a field or a parameter.
+    * [usage] describes where it was used - eg: "a model field type"
+    */
+   fun conceptNotConstructible(conceptName: String, usage: String, compilationUnit: CompilationUnit): CompilationError {
+      return withCode(
+         ErrorCodes.CONCEPT_NOT_CONSTRUCTIBLE,
+         "$conceptName is a concept, so it can't be used as $usage, as values of a concept can't be created. Use a model that satisfies $conceptName instead",
+         compilationUnit
       )
    }
 }

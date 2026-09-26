@@ -778,8 +778,9 @@ relationshipDeclaration
     ;
 
 // Reserved for relationship attributes. Must be empty for now.
+// Any content is accepted here, so the compiler can report it clearly (RELATIONSHIP_BODY_UNSUPPORTED)
 relationshipBody
-    : '{' '}'
+    : '{' (~'}')* '}'
     ;
 
 lenientKeyword: 'lenient';

@@ -250,6 +250,8 @@ class TypeSystem internal constructor(private val importedTokens: ImportedTokens
             SymbolKind.SERVICE -> getImportedService(qualifiedName)
             SymbolKind.ANNOTATION -> getImportedType(qualifiedName)
             SymbolKind.TYPE_OR_FUNCTION -> getImportedToken(qualifiedName)
+            SymbolKind.INTENT -> getImportedToken(qualifiedName)
+            SymbolKind.RELATIONSHIP -> getImportedToken(qualifiedName)
             else -> error("Handling of imported symbols for kind $symbolKind is not implemented")
          }
       }

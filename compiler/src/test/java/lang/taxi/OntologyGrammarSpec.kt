@@ -14,8 +14,9 @@ import org.antlr.v4.runtime.tree.Trees
  * Grammar tests for concept, intent and relationship declarations, and the
  * `satisfies` clauses that refer to them.
  *
- * These declarations parse, but aren't compiled yet, so most tests here
+ * The `satisfies` clauses parse, but aren't compiled yet, so most tests here
  * check the parse tree rather than the compiled schema.
+ * Compiling the declarations themselves is tested in ConceptSpec, IntentSpec and RelationshipSpec.
  * Test names start with their number in the test matrix of the ontology primitives spec.
  */
 class OntologyGrammarSpec : DescribeSpec({
@@ -345,8 +346,8 @@ class OntologyGrammarSpec : DescribeSpec({
          }
       """.trimIndent()
 
-      // Calling an intent is compiled in a later phase. Until then, the intent isn't
-      // compiled, so `call Purchase` reports the same error as any unknown name.
+      // Calling an intent is compiled in a later phase. Until then,
+      // `call Purchase` reports the same error as any unknown name.
       it("4. calling an intent by name gives a compilation error, not a crash") {
          """
             $schema
@@ -371,8 +372,8 @@ class OntologyGrammarSpec : DescribeSpec({
       }
    }
 
-   describe("new declarations are not compiled yet") {
-      it("compiles a schema that uses them, ignoring the new declarations and clauses") {
+   describe("satisfies clauses are not compiled yet") {
+      it("compiles a schema that uses them, ignoring the satisfies clauses") {
          val doc = """
             type FirstName inherits String
             type EmailAddress inherits String

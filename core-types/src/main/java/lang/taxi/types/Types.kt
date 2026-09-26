@@ -146,7 +146,13 @@ typealias Model = Type
 // This should become deprecated when Types and Models are differnt things
 enum class TypeKind {
    Type,
-   Model;
+   Model,
+
+   /**
+    * A concept.  Concepts are only ever declared with the `concept` keyword,
+    * so they're never returned from [fromSymbol].
+    */
+   Concept;
 
    companion object {
       fun fromSymbol(symbol: String): TypeKind {

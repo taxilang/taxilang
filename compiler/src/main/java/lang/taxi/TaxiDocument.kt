@@ -3,6 +3,8 @@ package lang.taxi
 import com.google.common.collect.Multimaps
 import lang.taxi.expressions.Expression
 import lang.taxi.functions.Function
+import lang.taxi.ontology.Intent
+import lang.taxi.ontology.Relationship
 import lang.taxi.policies.Policy
 import lang.taxi.query.TaxiQlQuery
 import lang.taxi.services.Service
@@ -13,6 +15,8 @@ import lang.taxi.types.ArrayType
 import lang.taxi.types.Arrays
 import lang.taxi.types.AttributePath
 import lang.taxi.types.CompilationUnit
+import lang.taxi.types.Compiled
+import lang.taxi.types.Concept
 import lang.taxi.types.EnumType
 import lang.taxi.types.ImportableToken
 import lang.taxi.types.IntersectionType
@@ -40,8 +44,10 @@ class NamespacedTaxiDocument(
    types: Set<Type>,
    services: Set<Service>,
    policies: Set<Policy>,
-   functions: Set<Function>
-) : TaxiDocument(types, services, policies, functions)
+   functions: Set<Function>,
+   intents: Set<Intent> = emptySet(),
+   relationships: Set<Relationship> = emptySet()
+) : TaxiDocument(types, services, policies, functions, intents = intents, relationships = relationships)
 
 // Note:  Changed types & services from List<> to Set<>
 // as ordering shouldn't matter, only content.
@@ -54,7 +60,9 @@ open class TaxiDocument(
    val annotations: Set<Annotation> = emptySet(),
    val views: Set<View> = emptySet(),
    val queries: Set<TaxiQlQuery> = emptySet(),
-   val expressions: Set<Expression> = emptySet()
+   val expressions: Set<Expression> = emptySet(),
+   val intents: Set<Intent> = emptySet(),
+   val relationships: Set<Relationship> = emptySet()
 ) {
    private val equality = ImmutableEquality(this, TaxiDocument::types, TaxiDocument::services)
    private val typeMap = types.associateBy { it.qualifiedName }
@@ -63,6 +71,8 @@ open class TaxiDocument(
    private val functionsMap = functions.associateBy { it.qualifiedName }
    private val viewMap = views.associateBy { it.qualifiedName }
    private val queriesMap = queries.associateBy { it.qualifiedName }
+   private val intentsMap = intents.associateBy { it.qualifiedName }
+   private val relationshipsMap = relationships.associateBy { it.qualifiedName }
 
    val annotationTypes = types.filterIsInstance<AnnotationType>()
 
@@ -73,7 +83,7 @@ open class TaxiDocument(
     * compilation that imports it, so the same set of types is only indexed once.
     */
    internal val importedSymbols: ImportedSymbols by lazy {
-      val importableTokens: Set<ImportableToken> = types.plus(functions).plus(services)
+      val importableTokens: Set<ImportableToken> = types.plus(functions).plus(services).plus(intents).plus(relationships)
       ImportedSymbols(importableTokens)
    }
 
@@ -115,6 +125,8 @@ open class TaxiDocument(
          containsService(qualifiedName) -> service(qualifiedName)
          containsPolicy(qualifiedName) -> policy(qualifiedName)
          containsQuery(qualifiedName) -> query(qualifiedName)
+         containsIntent(qualifiedName) -> intent(qualifiedName)
+         containsRelationship(qualifiedName) -> relationship(qualifiedName)
          else -> null
       }
    }
@@ -124,6 +136,8 @@ open class TaxiDocument(
          containsType(qualifiedName) -> type(qualifiedName)
          containsFunction(qualifiedName) -> function(qualifiedName)
          containsService(qualifiedName) -> service(qualifiedName)
+         containsIntent(qualifiedName) -> intent(qualifiedName)
+         containsRelationship(qualifiedName) -> relationship(qualifiedName)
          else -> error("Importable token $qualifiedName is not defined")
       }
    }
@@ -235,11 +249,14 @@ open class TaxiDocument(
 
    fun containsImportable(tokenName: String): Boolean {
       return typeMap.containsKey(tokenName) || functionsMap.containsKey(tokenName) || servicesMap.containsKey(tokenName)
+         || intentsMap.containsKey(tokenName) || relationshipsMap.containsKey(tokenName)
    }
 
    fun containsType(typeName: String) = typeMap.containsKey(typeName)
    fun containsService(serviceName: String) = servicesMap.containsKey(serviceName)
    fun containsFunction(functionName: String) = functionsMap.containsKey(functionName)
+   fun containsIntent(intentName: String) = intentsMap.containsKey(intentName)
+   fun containsRelationship(relationshipName: String) = relationshipsMap.containsKey(relationshipName)
 
    override fun hashCode() = equality.hash()
    override fun equals(other: Any?) = equality.isEqualTo(other)
@@ -249,7 +266,10 @@ open class TaxiDocument(
       val servicesByNamespace = Multimaps.index(services) { it!!.toQualifiedName().namespace }
       val policiesByNamespace = Multimaps.index(policies) { it!!.toQualifiedName().namespace }
       val functionsByNamespace = Multimaps.index(functions) { it!!.toQualifiedName().namespace }
-      val namespaces = typesByNamespace.keySet() + servicesByNamespace.keySet()
+      val intentsByNamespace = Multimaps.index(intents) { it!!.toQualifiedName().namespace }
+      val relationshipsByNamespace = Multimaps.index(relationships) { it!!.toQualifiedName().namespace }
+      val namespaces = typesByNamespace.keySet() + servicesByNamespace.keySet() +
+         intentsByNamespace.keySet() + relationshipsByNamespace.keySet()
 
       return namespaces.map { namespace ->
          NamespacedTaxiDocument(
@@ -257,7 +277,9 @@ open class TaxiDocument(
             types = typesByNamespace.get(namespace)?.toSet() ?: emptySet(),
             services = servicesByNamespace.get(namespace)?.toSet() ?: emptySet(),
             policies = policiesByNamespace.get(namespace)?.toSet() ?: emptySet(),
-            functions = functionsByNamespace.get(namespace)?.toSet() ?: emptySet()
+            functions = functionsByNamespace.get(namespace)?.toSet() ?: emptySet(),
+            intents = intentsByNamespace.get(namespace)?.toSet() ?: emptySet(),
+            relationships = relationshipsByNamespace.get(namespace)?.toSet() ?: emptySet()
          )
       }
    }
@@ -274,12 +296,24 @@ open class TaxiDocument(
       return type(qualifiedName) as EnumType
    }
 
+   fun concept(qualifiedName: String): Concept {
+      return type(qualifiedName) as Concept
+   }
+
    fun service(qualifiedName: String): Service {
       return servicesMap[qualifiedName] ?: error("Service $qualifiedName is not defined")
    }
 
    fun function(qualifiedName: String): Function {
       return functionsMap[qualifiedName] ?: error("Function $qualifiedName is not defined")
+   }
+
+   fun intent(qualifiedName: String): Intent {
+      return intentsMap[qualifiedName] ?: error("Intent $qualifiedName is not defined")
+   }
+
+   fun relationship(qualifiedName: String): Relationship {
+      return relationshipsMap[qualifiedName] ?: error("Relationship $qualifiedName is not defined")
    }
 
    fun annotation(qualifiedName: String): AnnotationType {
@@ -313,10 +347,12 @@ open class TaxiDocument(
    }
 
    fun merge(other: TaxiDocument): TaxiDocument {
-      val conflicts: List<Named> = collectConflictingTypes(other) + collectDuplicateServices(other)
+      val conflicts: List<Named> = collectConflictingTypes(other) + collectDuplicateServices(other) +
+         collectConflicting(this.intents, other.intentsMap) +
+         collectConflicting(this.relationships, other.relationshipsMap)
       val errors = conflicts.map {
-         val site1 = this.type(it.qualifiedName).compilationUnits.declarationSites()
-         val site2 = other.type(it.qualifiedName).compilationUnits.declarationSites()
+         val site1 = (it as Compiled).compilationUnits.declarationSites()
+         val site2 = (other.namedSymbolOrNull(it.qualifiedName) as Compiled).compilationUnits.declarationSites()
          DocumentStrucutreError("Attempted to redefine types with conflicting definition - ${it.qualifiedName} is defined in the following locations: $site1 which conflicts with the definition at $site2")
       }
       if (errors.isNotEmpty()) {
@@ -334,8 +370,20 @@ open class TaxiDocument(
          this.functions + other.functions,
          this.annotations + other.annotations,
          this.views + other.views,
-         this.queries + other.queries
+         this.queries + other.queries,
+         intents = this.intents + other.intents,
+         relationships = this.relationships + other.relationships
       )
+   }
+
+   /**
+    * Returns the members of [mine] which are declared in [theirs] with a different definition
+    */
+   private fun <T : Named> collectConflicting(mine: Set<T>, theirs: Map<String, T>): List<T> {
+      return mine.filter { member ->
+         val otherMember = theirs[member.qualifiedName]
+         otherMember != null && otherMember != member
+      }
    }
 
    private fun collectDuplicateServices(other: TaxiDocument): List<Service> {

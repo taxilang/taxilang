@@ -28,7 +28,9 @@ data class Tokens(
    val namedQueries: List<Triple<String, Namespace, TaxiParser.NamedQueryContext>>,
    val anonymousQueries: List<Pair<Namespace, TaxiParser.AnonymousQueryContext>>,
    val topLevelExpressions: List<TaxiParser.ExpressionGroupContext>,
-   val tokenStore: TokenStore
+   val tokenStore: TokenStore,
+   val unparsedIntents: List<Triple<String, Namespace, TaxiParser.IntentDeclarationContext>> = emptyList(),
+   val unparsedRelationships: List<Triple<String, Namespace, TaxiParser.RelationshipDeclarationContext>> = emptyList()
 ) {
    companion object {
       /**
@@ -47,6 +49,8 @@ data class Tokens(
          val namedQueries: MutableList<Triple<String, Namespace, TaxiParser.NamedQueryContext>> = mutableListOf()
          val anonymousQueries: MutableList<Pair<Namespace, TaxiParser.AnonymousQueryContext>> = mutableListOf()
          val topLevelExpressions: MutableList<TaxiParser.ExpressionGroupContext> = mutableListOf()
+         val unparsedIntents: MutableList<Triple<String, Namespace, TaxiParser.IntentDeclarationContext>> = mutableListOf()
+         val unparsedRelationships: MutableList<Triple<String, Namespace, TaxiParser.RelationshipDeclarationContext>> = mutableListOf()
          members.forEach { tokens ->
             imports.addAll(tokens.imports)
             unparsedTypes.addAll(tokens.unparsedTypes)
@@ -58,6 +62,8 @@ data class Tokens(
             namedQueries.addAll(tokens.namedQueries)
             anonymousQueries.addAll(tokens.anonymousQueries)
             topLevelExpressions.addAll(tokens.topLevelExpressions)
+            unparsedIntents.addAll(tokens.unparsedIntents)
+            unparsedRelationships.addAll(tokens.unparsedRelationships)
          }
          val tokenStores = members.map { it.tokenStore }
          val tokenStore = TokenStore.combine(tokenStores)
@@ -73,7 +79,9 @@ data class Tokens(
             namedQueries,
             anonymousQueries,
             topLevelExpressions,
-            tokenStore
+            tokenStore,
+            unparsedIntents,
+            unparsedRelationships
          )
       }
    }
@@ -187,7 +195,9 @@ data class Tokens(
    fun hasUnparsedImportableToken(qualifiedName: String): Boolean {
       return this.unparsedTypesByName.containsKey(qualifiedName) ||
              this.unparsedFunctions.any { (name, _, _) -> name == qualifiedName } ||
-             containsUnparsedService(qualifiedName)
+             containsUnparsedService(qualifiedName) ||
+             this.unparsedIntents.any { (name, _, _) -> name == qualifiedName } ||
+             this.unparsedRelationships.any { (name, _, _) -> name == qualifiedName }
    }
 
    fun containsUnparsedType(qualifiedTypeName: String, symbolKind: SymbolKind): Boolean {
@@ -227,6 +237,8 @@ class TokenCollator : TaxiBaseListener() {
    private val namedQueries = mutableListOf<Triple<String, Namespace, TaxiParser.NamedQueryContext>>()
    private val anonymousQueries = mutableListOf<Pair<Namespace, TaxiParser.AnonymousQueryContext>>()
    private val topLevelExpressions = mutableListOf<TaxiParser.ExpressionGroupContext>()
+   private val unparsedIntents = mutableListOf<Triple<String, Namespace, TaxiParser.IntentDeclarationContext>>()
+   private val unparsedRelationships = mutableListOf<Triple<String, Namespace, TaxiParser.RelationshipDeclarationContext>>()
 
 
    //    private val unparsedTypes = mutableMapOf<String, ParserRuleContext>()
@@ -245,7 +257,9 @@ class TokenCollator : TaxiBaseListener() {
          namedQueries,
          anonymousQueries,
          topLevelExpressions,
-         tokenStore
+         tokenStore,
+         unparsedIntents,
+         unparsedRelationships
       )
    }
 
@@ -395,6 +409,30 @@ class TokenCollator : TaxiBaseListener() {
          unparsedTypes.add(Triple(typeName,namespace,ctx))
       }
       super.exitAnnotationTypeDeclaration(ctx)
+   }
+
+   override fun exitConceptDeclaration(ctx: TaxiParser.ConceptDeclarationContext) {
+      if (collateExceptions(ctx)) {
+         val typeName = qualify(ctx.identifier().text)
+         unparsedTypes.add(Triple(typeName, namespace, ctx))
+      }
+      super.exitConceptDeclaration(ctx)
+   }
+
+   override fun exitIntentDeclaration(ctx: TaxiParser.IntentDeclarationContext) {
+      if (collateExceptions(ctx)) {
+         val qualifiedName = qualify(ctx.operationSignature().identifier().text)
+         unparsedIntents.add(Triple(qualifiedName, namespace, ctx))
+      }
+      super.exitIntentDeclaration(ctx)
+   }
+
+   override fun exitRelationshipDeclaration(ctx: TaxiParser.RelationshipDeclarationContext) {
+      if (collateExceptions(ctx)) {
+         val qualifiedName = qualify(ctx.identifier().text)
+         unparsedRelationships.add(Triple(qualifiedName, namespace, ctx))
+      }
+      super.exitRelationshipDeclaration(ctx)
    }
 
    override fun exitNamedQuery(ctx: TaxiParser.NamedQueryContext) {
