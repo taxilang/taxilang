@@ -98,6 +98,27 @@ class TypeFieldLookupSpec : DescribeSpec({
          path.shouldContainExactlyInAnyOrder("films.imdbScore")
       }
 
+      it("should not follow models that refer to each other round in a loop") {
+         val schema = """
+            type Name inherits String
+            type CompanyName inherits String
+            model Staff {
+               name : Name
+               employer : Firm
+            }
+            model Firm {
+               name : CompanyName
+               director : Staff
+            }
+         """.compiled()
+         schema.objectType("Staff").getDescendantPathsOfType(schema.type("CompanyName"))
+            .shouldContainExactly("employer.name")
+         schema.objectType("Staff").getDescendantPathsOfType(schema.type("Name"))
+            .shouldContainExactly("name")
+         schema.objectType("Staff").getDescendantPathsOfType(schema.type("Staff"))
+            .shouldContainExactly("employer.director")
+      }
+
       it("should find multiple collections") {
          val schema = """
             model Person {
