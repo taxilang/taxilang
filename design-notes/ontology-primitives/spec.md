@@ -156,7 +156,7 @@ Example:
 ```taxi
 model Human satisfies Person {
     names: {
-        given: FirstName
+        first: FirstName
         surname: LastName
     }
     dob: DateOfBirth
