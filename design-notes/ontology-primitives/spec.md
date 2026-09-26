@@ -174,6 +174,7 @@ model Contact satisfies Person {
     dob: DateOfBirth
     primary: EmailAddress satisfies Person::EmailAddress
     secondary: EmailAddress
+    phones: PhoneNumber[]
 }
 ```
 
