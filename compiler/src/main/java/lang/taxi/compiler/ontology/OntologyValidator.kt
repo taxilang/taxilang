@@ -74,7 +74,8 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
    }
 
    /**
-    * U2 and U4: `@UncheckedContract` needs a reason, and is only allowed on an operation that declares `satisfies`.
+    * `@UncheckedContract` needs a reason, and is only allowed on an operation that declares `satisfies`.
+    * eg: `@UncheckedContract(reason = "Legacy API") operation doPurchase(...): Receipt satisfies Purchase`
     */
    private fun checkUncheckedContract(service: Service, operation: Operation): List<CompilationError> {
       val annotation = uncheckedContract(operation) ?: return emptyList()
@@ -103,7 +104,7 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
 
    /**
     * Checks the operation satisfies each intent it declares.  When the operation is annotated `@UncheckedContract`,
-    * only the scope is checked, and a warning says what was skipped (U3).
+    * only the scope is checked, and there's one warning for each intent that wasn't checked.
     */
    private fun checkIntents(service: Service, operation: Operation): List<CompilationError> {
       val location = operation.compilationUnits.first()

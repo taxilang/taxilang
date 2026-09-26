@@ -35,7 +35,7 @@ import org.antlr.v4.runtime.RuleContext
  * Compiles a relationship name on the left of `::` in a projection field,
  * eg: `employer: LegalEntityName? = worksFor::LegalEntityName`, and checks the `::` members that follow it.
  *
- * Which models satisfy the relationship's source, and which realise it, come from the ontology resolver.
+ * Which models satisfy the relationship's source, and which realise it, come from [lang.taxi.ontology.Satisfaction].
  */
 internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenProcessor) {
 
@@ -63,7 +63,7 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
       val source = relationship.source ?: return null
       val name = relationship.toQualifiedName().typeName
 
-      // Until the ontology exists, declarations are compiling, rather than queries
+      // The ontology is only null while types and services are still compiling, which is never inside a query
       val ontology = tokenProcessor.ontologyOrNull
       val projectionScopes = scopes.filterIsInstance<ProjectionFunctionScope>()
       if (projectionScopes.isEmpty() || ontology == null) {
