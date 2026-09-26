@@ -105,20 +105,22 @@ internal class QueryCompiler(
 
    private fun parseMutation(mutationCtx: TaxiParser.MutationContext?): Either<List<CompilationError>, Mutation?> {
       if (mutationCtx == null) return Either.Right(null)
-      // The call target is written either as Service::operation, or as Service::operation(args)
+      // The call target is written as Service::operation, Service::operation(args),
+      // or as a bare name (call Purchase), which is reserved for calling intents.
+      // Intents aren't compiled yet, so a bare name is rejected when it's resolved below.
       val operationInvocation = mutationCtx.operationInvocation()
       val serviceReference = operationInvocation?.typeReference() ?: mutationCtx.typeReference()
       val memberReference = operationInvocation?.memberReference() ?: mutationCtx.memberReference()
 
       return resolveServiceAndOperation(
          serviceReference,
-         memberReference.typeReference(),
+         memberReference?.typeReference(),
          operationTokenRequired = true,
-         memberReference
+         memberReference ?: mutationCtx
       )
          .flatMap { (service, operation) ->
             fun compilationError(message: String): Either<List<CompilationError>, Nothing> {
-               return listOf(CompilationError(memberReference.start, message)).left()
+               return listOf(CompilationError((memberReference ?: mutationCtx).start, message)).left()
             }
             if (operation !is Operation) return@flatMap compilationError("Mutations are only supported on operations")
 
