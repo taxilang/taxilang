@@ -12,11 +12,11 @@
       { "include": "#statements" },
       {
          "name": "storage.type.taxi",
-         "match": "\\b(type|model|type alias|enum|namespace|policy|service|operation|query)\\b"
+         "match": "\\b(type|model|type alias|enum|namespace|policy|service|operation|query|concept|intent|relationship)\\b"
       },
       {
          "name": "storage.modifier.taxi",
-         "match": "\\b(inherits)\\b"
+         "match": "\\b(inherits|satisfies)\\b"
       }
    ],
    "repository": {
@@ -184,7 +184,7 @@
          ]
       },
       "type-inheritance": {
-         "begin": "(?<!\\.|\\$)(?:\\b(inherits)\\b)(?!\\$)",
+         "begin": "(?<!\\.|\\$)(?:\\b(inherits|satisfies)\\b)(?!\\$)",
          "beginCaptures": {
             "1": { "name": "storage.modifier.taxi" }
          },
@@ -284,8 +284,13 @@
             { "include": "#type-builtin-literals" },
             { "include": "#type-parameters" },
             { "include": "#type-object" },
+            { "include": "#type-satisfies" },
             { "include": "#type-name" }
          ]
+      },
+      "type-satisfies": {
+         "name": "storage.modifier.taxi",
+         "match": "\\bsatisfies\\b"
       },
       "type-name": {
          "patterns": [

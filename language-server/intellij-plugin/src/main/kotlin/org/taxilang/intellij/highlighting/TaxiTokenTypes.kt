@@ -43,6 +43,12 @@ object TaxiTokenTypes {
    val K_AS: TokenIElementType = tokenElementTypes[TaxiLexer.K_As]
    val K_EXTENSION: TokenIElementType = tokenElementTypes[TaxiLexer.K_Extension]
 
+   // Keywords - ontology
+   val K_CONCEPT: TokenIElementType = tokenElementTypes[TaxiLexer.K_Concept]
+   val K_INTENT: TokenIElementType = tokenElementTypes[TaxiLexer.K_Intent]
+   val K_RELATIONSHIP: TokenIElementType = tokenElementTypes[TaxiLexer.K_Relationship]
+   val K_SATISFIES: TokenIElementType = tokenElementTypes[TaxiLexer.K_Satisfies]
+
    // Keywords - namespace/import
    val K_IMPORT: TokenIElementType = tokenElementTypes[TaxiLexer.K_Import]
    val K_NAMESPACE: TokenIElementType = tokenElementTypes[TaxiLexer.K_Namespace]
@@ -121,7 +127,8 @@ object TaxiTokenTypes {
       K_TYPE, K_MODEL, K_ALIAS, K_PARTIAL, K_CLOSED, K_PARAMETER, K_INHERITS,
       K_AS, K_EXTENSION, K_IMPORT, K_NAMESPACE, K_QUERY, K_FIND, K_MAP, K_GIVEN,
       K_STREAM, K_TABLE, K_FILTER, K_CALL, K_READ, K_WRITE, K_DECLARE,
-      K_WHEN, K_ELSE, K_EXCEPT, K_USING, K_EXCLUDING
+      K_WHEN, K_ELSE, K_EXCEPT, K_USING, K_EXCLUDING,
+      K_CONCEPT, K_INTENT, K_RELATIONSHIP, K_SATISFIES
    )
 
    val COMMENTS = TokenSet.create(LINE_COMMENT, COMMENT, DOCUMENTATION)
