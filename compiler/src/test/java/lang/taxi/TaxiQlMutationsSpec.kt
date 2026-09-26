@@ -87,6 +87,18 @@ class TaxiQlMutationsSpec : DescribeSpec ({
             .shouldContainMessage("Call statements are only valid with write operations.  Operation PersonService::findAllPeople is not a write operation")
       }
 
+      it("is invalid to pass arguments to the operation in a call statement") {
+         """$src
+            |
+            |query UpdatePeople {
+            |  given { person : PersonId = "123" }
+            |  call PersonService::updatePerson(person)
+            |}
+         """.trimMargin()
+            .validated()
+            .shouldContainMessage("Call statements do not accept arguments. Use call PersonService::updatePerson, and provide inputs in a given clause")
+      }
+
       it("can parse a query from a precompiled schema using an explicit service name reference") {
          val taxi = """
             namespace com.foo.test

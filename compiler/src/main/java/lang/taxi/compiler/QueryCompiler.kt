@@ -105,10 +105,13 @@ internal class QueryCompiler(
 
    private fun parseMutation(mutationCtx: TaxiParser.MutationContext?): Either<List<CompilationError>, Mutation?> {
       if (mutationCtx == null) return Either.Right(null)
-      val memberReference = mutationCtx.memberReference()
+      // The call target is written either as Service::operation, or as Service::operation(args)
+      val operationInvocation = mutationCtx.operationInvocation()
+      val serviceReference = operationInvocation?.typeReference() ?: mutationCtx.typeReference()
+      val memberReference = operationInvocation?.memberReference() ?: mutationCtx.memberReference()
 
       return resolveServiceAndOperation(
-         mutationCtx.typeReference(),
+         serviceReference,
          memberReference.typeReference(),
          operationTokenRequired = true,
          memberReference
@@ -120,6 +123,7 @@ internal class QueryCompiler(
             if (operation !is Operation) return@flatMap compilationError("Mutations are only supported on operations")
 
             if (operation.scope != OperationScope.MUTATION) return@flatMap compilationError("Call statements are only valid with write operations.  Operation ${service.qualifiedName}::${operation.name} is not a write operation")
+            if (operationInvocation != null) return@flatMap compilationError("Call statements do not accept arguments. Use call ${service.qualifiedName}::${operation.name}, and provide inputs in a given clause")
             (service to operation).right()
          }.flatMap { (service, operation) ->
             when (val mutationProjection = mutationCtx.typeProjection()) {
