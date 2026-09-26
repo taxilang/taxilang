@@ -230,7 +230,7 @@ Semantics:
 1. The target resolves to the set of models that satisfy `Person` (declaring `satisfies Person` or a sub-concept of it).
 2. The planner treats each satisfying model as an ordinary type target and discovers as it does today. Concepts are not supertypes, so there is no supertype discovery. Existing `using { }` / `excluding { }` restrictions apply.
 3. If planning yields **more than one** distinct satisfying model reachable from the query's facts, the query fails with `QUERY_CONCEPT_AMBIGUOUS`, listing the candidates. Zero → `QUERY_CONCEPT_NO_SATISFIER`. (D7: ambiguity is judged at planning time over *reachable* models, not over every satisfier in the schema — otherwise any shared concept with two implementations is unqueryable.)
-4. The result is the satisfying model, unprojected. Projections and criteria operate on it as normal. Criteria MAY reference any type in the concept's effective member set.
+4. The result is the satisfying model, unprojected. Projections and criteria operate on it as normal. Criteria MAY reference any type in the concept's effective member set, or the type of a value in scope; any other type is `CONCEPT_MEMBER_NOT_FOUND`. The same code applies to the first `::` member after a relationship traversal that is not a member of the effective target (e.g. `hasIssuer::CreditRating` from a `Security` scope).
 
 `given { Person = ... }` is `CONCEPT_NOT_CONSTRUCTIBLE`.
 
@@ -362,7 +362,7 @@ Declared in the standard library using the existing `annotationTypeDeclaration`:
 
 ```taxi
 annotation UncheckedContract {
-    reason: String
+    reason: String?   // nullable so a missing reason reaches U2 with its own code, rather than a generic annotation error
 }
 ```
 
@@ -377,7 +377,7 @@ service PurchasingApi {
 |---|---|
 | U1. Disables input and output satisfaction checks (not scope checks) for every intent in the operation's `satisfies` list. | — |
 | U2. `reason` is mandatory and non-empty. | `UNCHECKED_CONTRACT_REASON_REQUIRED` |
-| U3. Compiler emits one warning per skipped check. | `UNCHECKED_CONTRACT_WARNING` |
+| U3. Compiler emits one warning per skipped intent (covering its input and output checks), reported on the operation declaration. | `UNCHECKED_CONTRACT_WARNING` |
 | U4. Only valid on an operation with a `satisfies` clause. | `UNCHECKED_CONTRACT_WITHOUT_SATISFIES` |
 
 At query time an unchecked operation is invoked like any other; the planner still constructs parameters from facts and fails normally if it cannot.
@@ -925,5 +925,5 @@ Ambiguity on `::` against a statically known model type SHOULD become a compile 
 33c. Effective signature: `model X satisfies Bond, hasIssuer { issuer: PlainIssuer? }` — `RELATIONSHIP_TARGET_NOT_SATISFIED` naming `Bond`; with `issuer: RatedIssuer` (satisfies `BondIssuer`) — passes.
 33d. From a `Bond` scope, `hasIssuer::LegalEntityName` has static type `LegalEntityName`; from a `Security` scope, `LegalEntityName?`. A `Security`-level realiser with a plain `Issuer` target is eligible from the `Security` scope and filtered out from the `Bond` scope.
 34. `employs::FirstName` after a `[]` relationship — `TRAVERSAL_SCALAR_AFTER_COLLECTION`; `employs::FirstName[]` — flattened.
-35. `worksFor(this)::LegalEntityName` and `worksFor()` — `RELATIONSHIP_NOT_CALLABLE`.
+35. `worksFor(this.id)::LegalEntityName` and `worksFor()` — `RELATIONSHIP_NOT_CALLABLE`. (`worksFor(this)` does not parse: a bare `this` is not a valid argument.)
 36. Scope type neither is nor satisfies the relationship's source — symbol not in scope.
