@@ -24,12 +24,15 @@ data class ConceptMember(
  * The target type and its cardinality are described the same way as a [ConceptMember].
  */
 data class ConceptRestriction(
-   val relationshipName: QualifiedName,
+   val relationship: Relationship,
    val targetType: Type,
    val nullable: Boolean = false,
    override val typeDoc: String? = null,
    override val annotations: List<Annotation> = emptyList()
-) : Annotatable, Documented
+) : Annotatable, Documented {
+   val relationshipName: QualifiedName
+      get() = relationship.toQualifiedName()
+}
 
 /**
  * A field's declared `satisfies` binding.

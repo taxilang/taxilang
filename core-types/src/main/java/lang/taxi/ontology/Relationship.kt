@@ -3,6 +3,7 @@ package lang.taxi.ontology
 import lang.taxi.ImmutableEquality
 import lang.taxi.types.Annotatable
 import lang.taxi.types.Annotation
+import lang.taxi.types.Arrays
 import lang.taxi.types.CompilationUnit
 import lang.taxi.types.Compiled
 import lang.taxi.types.Concept
@@ -70,6 +71,13 @@ data class Relationship(
 
    val targetNullable: Boolean
       get() = definition?.targetNullable ?: false
+
+   /**
+    * The target concept and its cardinality, as declared - before any concept restricts it.
+    * eg: `Issuer?` for `relationship hasIssuer: Security -> Issuer?`
+    */
+   val declaredTarget: EffectiveMember?
+      get() = definition?.let { EffectiveMember(Arrays.unwrapPossibleArrayType(it.target), Cardinality.of(it.target, it.targetNullable)) }
 
    override val annotations: List<Annotation>
       get() = definition?.annotations ?: emptyList()

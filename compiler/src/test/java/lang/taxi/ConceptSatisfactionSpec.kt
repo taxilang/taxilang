@@ -662,7 +662,7 @@ class ConceptSatisfactionSpec : DescribeSpec({
          """.validated().shouldHaveErrorCode(ErrorCodes.MEMBER_BINDING_ON_GATHER)
       }
 
-      it("S13. a bare name in a binding must be a relationship, and is recorded without being checked yet") {
+      it("S13. a bare name in a binding must be a relationship, and is recorded") {
          val doc = """
             $person
             concept LegalEntity { LegalEntityName }

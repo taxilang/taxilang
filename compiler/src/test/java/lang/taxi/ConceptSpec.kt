@@ -358,20 +358,6 @@ class ConceptSpec : DescribeSpec({
       }
    }
 
-   // C16: a restriction always needs a target, as the grammar requires `->`.
-   // A bare relationship name is read as a member type, and reported as a type that doesn't exist.
-   describe("C16. a relationship can't be used as a bare member") {
-      it("C16. reports a bare relationship name as an unresolved member type") {
-         """
-            $scalars
-            concept Security { Isin }
-            concept Issuer { LegalEntityName }
-            relationship hasIssuer: Security -> Issuer?
-            concept Bond inherits Security { hasIssuer }
-         """.validated().shouldHaveErrorCode(ErrorCodes.UNRESOLVED_TYPE)
-      }
-   }
-
    describe("concepts are kept apart from models (plan 2.1.1)") {
       val doc = """
          $scalars

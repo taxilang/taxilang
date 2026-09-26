@@ -116,7 +116,9 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
       if (typeReference.typeReference() == null) {
          return invalidMemberType(conceptName, typeReference.text, memberContext)
       }
-      return tokenProcessor.parseTypeOrUnionType(typeReference).flatMap { memberType ->
+      return tokenProcessor.parseTypeOrUnionType(typeReference).mapLeft { errors ->
+         relationshipWithoutTarget(conceptName, memberContext) ?: errors
+      }.flatMap { memberType ->
          if (memberType is SumType || !isScalarEnumOrConcept(memberType)) {
             invalidMemberType(conceptName, memberType.toQualifiedName().shortDisplayName, memberContext)
          } else {
@@ -128,6 +130,23 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
             ).right()
          }
       }
+   }
+
+   /**
+    * Returns an error if the member is a bare relationship name (eg: `hasIssuer`) rather than a type.
+    * A relationship can only appear in a concept as a restriction, with a target: `hasIssuer -> BondIssuer`.
+    */
+   private fun relationshipWithoutTarget(conceptName: String, memberContext: ConceptMemberContext): List<CompilationError>? {
+      val typeReference = memberContext.nullableTypeReference().typeReference() ?: return null
+      val relationship = tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.RELATIONSHIP)
+         .getOrNull() as? Relationship ?: return null
+      return listOf(
+         Errors.withCode(
+            ErrorCodes.CONCEPT_RELATIONSHIP_MEMBER_NEEDS_TARGET,
+            "Concept $conceptName lists ${relationship.toQualifiedName().shortDisplayName} as a member, but it is a relationship. A concept can restrict a relationship's target (eg: ${typeReference.text} -> SomeConcept), but can't require a model to hold it",
+            memberContext.toCompilationUnit()
+         )
+      )
    }
 
    private fun invalidMemberType(
@@ -178,7 +197,7 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
       val targetReference = restrictionContext.nullableTypeReference()
       return tokenProcessor.parseTypeOrUnionType(targetReference).map { targetType ->
          ConceptRestriction(
-            relationshipName = relationship.toQualifiedName(),
+            relationship = relationship,
             targetType = targetType,
             nullable = targetReference.Nullable() != null,
             typeDoc = tokenProcessor.parseTypeDoc(restrictionContext.typeDoc()),
