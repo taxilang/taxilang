@@ -383,15 +383,14 @@ sealed class SatisfactionFailure {
  * An operation satisfies an intent when it declares `satisfies` for the intent, and the intent's inputs can
  * provide the operation's parameters, and the operation's return provides the intent's output - see [intentSatisfactionOf].
  *
- * [typeProvider] supplies the schema's types.  It's only used to find the models that satisfy a concept
- * or realise a relationship.  [serviceProvider] supplies the schema's services, and is only used to find
+ * [types] are the schema's types.  They're only used to find the models that satisfy a concept
+ * or realise a relationship.  [services] are the schema's services, and are only used to find
  * the operations that satisfy an intent.
  */
 class Satisfaction(
-   private val typeProvider: () -> Iterable<Type>,
-   private val serviceProvider: () -> Iterable<Service> = { emptyList() }
+   private val types: Iterable<Type>,
+   private val services: Iterable<Service> = emptyList()
 ) {
-   constructor(types: Iterable<Type>, services: Iterable<Service> = emptyList()) : this({ types }, { services })
 
    private val effectiveMembersByConcept = ConcurrentHashMap<String, EffectiveMembers>()
    private val satisfactionByModelAndConcept =
@@ -405,11 +404,11 @@ class Satisfaction(
    private val providersByIntent = ConcurrentHashMap<String, List<Pair<Service, Operation>>>()
 
    private val modelsDeclaringSatisfies: List<ObjectType> by lazy {
-      typeProvider().filterIsInstance<ObjectType>().filter { it.declaredSatisfies.isNotEmpty() }
+      types.filterIsInstance<ObjectType>().filter { it.declaredSatisfies.isNotEmpty() }
    }
 
    private val operationsDeclaringSatisfies: List<Pair<Service, Operation>> by lazy {
-      serviceProvider().flatMap { service ->
+      services.flatMap { service ->
          service.operations.filter { it.satisfiedIntents.isNotEmpty() }.map { service to it }
       }
    }

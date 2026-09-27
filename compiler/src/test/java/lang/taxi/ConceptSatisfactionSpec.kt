@@ -12,11 +12,13 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.types.shouldNotBeInstanceOf
+import lang.taxi.compiler.TokenProcessor
 import lang.taxi.expressions.TypeResolver
 import lang.taxi.ontology.Cardinality
 import lang.taxi.ontology.ConceptSatisfaction
 import lang.taxi.ontology.EffectiveMember
 import lang.taxi.ontology.Relationship
+import lang.taxi.ontology.Satisfaction
 import lang.taxi.ontology.SatisfactionFailure
 import lang.taxi.types.Concept
 import lang.taxi.types.ConceptMemberBinding
@@ -829,6 +831,25 @@ class ConceptSatisfactionSpec : DescribeSpec({
          first.shouldNotBeNull()
          doc.satisfaction.satisfactionOf(doc.model("Human"), doc.concept("Person")).getOrNull()
             .shouldBeSameInstanceAs(first)
+      }
+
+      it("doesn't keep the compiler in memory") {
+         val doc = """
+            $scalars
+            concept Contactable { EmailAddress }
+            model Staff satisfies Contactable { email: EmailAddress }
+         """.compiled()
+         doc.satisfaction.satisfiers(doc.concept("Contactable")).map { it.qualifiedName }.shouldContainExactly("Staff")
+
+         // The document keeps its Satisfaction for as long as the document lives (eg: in the language server).
+         // A function stored on it could hold on to the compiler, with its parse trees and tokens,
+         // so it should only hold plain values.
+         val heldValues = Satisfaction::class.java.declaredFields.map { field ->
+            field.isAccessible = true
+            field.get(doc.satisfaction)
+         }
+         heldValues.filterIsInstance<Function<*>>().shouldBeEmpty()
+         heldValues.filterIsInstance<TokenProcessor>().shouldBeEmpty()
       }
 
       it("a model's referenced types include the concepts it satisfies") {

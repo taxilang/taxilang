@@ -213,6 +213,23 @@ class OntologyQuerySpec : DescribeSpec({
          query.mutation!!.intent!!.qualifiedName.shouldBe("Purchase")
       }
 
+      it("25. ignores operations in imported services that the import filter leaves out") {
+         // The source replaces the imported PurchasingApi, so only its operation should satisfy Purchase
+         val (messages, queries) = Compiler(
+            source = """
+               service PurchasingApi {
+                  write operation buyNow(ProductSku): Confirmation satisfies Purchase
+               }
+               given { ProductSku = 'ABC-123' }
+               call Purchase
+            """.trimIndent(),
+            importSources = listOf(onePurchaser.compiled()),
+            importSymbolFilter = ImportSymbolFilters.excludeNamed(setOf("PurchasingApi"))
+         ).queriesWithErrorMessages()
+         messages.errors().map { "${it.errorCode}: ${it.detailMessage}" }.shouldBeEmpty()
+         queries.single().mutation!!.operation.name.shouldBe("buyNow")
+      }
+
       it("25. projects the result of the operation") {
          val query = """
             $onePurchaser

@@ -159,19 +159,12 @@ class TokenProcessor(
       compile()
       val types = typeSystem.typeList(includeImportedTypes = true).toSet()
 
-      fun <T: Named> List<T>.applyImportFiltering():List<T> {
-         return this.filter { item ->
-            require(item is Compiled) { "Expected a Compiled instance, but got ${item::class.simpleName}"}
-            importFilter(item.qualifiedName, item.compilationUnits)
-         }
-      }
-
       // MP: 27-Jan-26: Previously we did not include imported services / functions / policies etc
       // here. This was likely wrong, and broke things when we started fixing duplicate imports.
       // However, this may have knock-on effects (targeted for Taxi 1.71)
       return errors to TaxiDocument(
          types = types,
-         services = (importSources.flatMap { it.services }.applyImportFiltering() + services).toSet(),
+         services = (importedServices() + services).toSet(),
          policies = (importSources.flatMap { it.policies }.applyImportFiltering() + policies).toSet(),
          functions = (importSources.flatMap { it.functions }.applyImportFiltering() + functions).toSet(),
          annotations = (importSources.flatMap { it.annotations }.applyImportFiltering() + annotations).toSet(),
@@ -183,6 +176,21 @@ class TokenProcessor(
          sharedSatisfaction = satisfaction,
       )
    }
+
+   /**
+    * Keeps only the imported items the import filter lets through.
+    */
+   private fun <T: Named> List<T>.applyImportFiltering():List<T> {
+      return this.filter { item ->
+         require(item is Compiled) { "Expected a Compiled instance, but got ${item::class.simpleName}"}
+         importFilter(item.qualifiedName, item.compilationUnits)
+      }
+   }
+
+   /**
+    * The services from imported documents that the import filter lets through.
+    */
+   private fun importedServices(): List<Service> = importSources.flatMap { it.services }.applyImportFiltering()
 
    fun buildQueries(): Pair<List<CompilationError>, List<TaxiQlQuery>> {
       compile()
@@ -2806,9 +2814,14 @@ class TokenProcessor(
     * and operations satisfy the intents they declare.
     */
    private fun validateOntology() {
+      // Pass copies of the types and services, not functions that read them later.
+      // The compiled document keeps this Satisfaction, and a function would keep this
+      // whole TokenProcessor (parse trees, tokens and all) in memory along with it.
+      // The copies see the same types and services as the compiled document, except
+      // the unnamed types that queries create later - and those never declare `satisfies`.
       satisfaction = Satisfaction(
-         typeProvider = { typeSystem.typeList(includeImportedTypes = true) },
-         serviceProvider = { importSources.flatMap { it.services } + services }
+         types = typeSystem.typeList(includeImportedTypes = true),
+         services = (importedServices() + services).toSet()
       )
       val declarations = tokens.unparsedTypes
          .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
