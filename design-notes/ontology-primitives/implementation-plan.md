@@ -141,7 +141,8 @@ Notes:
 - `Concept` implements `UserType<ConceptDefinition, Nothing>` (2.1.1).
   - The definition holds `members: List<ConceptMember(type, cardinality, typeDoc, annotations)>`, `restrictions` and `inheritsFrom` (parent concepts).
   - Cardinality reuses whatever `Field`/`Parameter` already use for `?` and `[]` (nullable flag plus `ArrayType`). There is no new cardinality enum unless nothing existing fits.
-  - `inheritsFrom` is empty, `isScalar = false`, and it gets a new `TypeKind.Concept`.
+  - `inheritsFrom` holds only parent concepts, never models. A concept with no parents has an empty list, not `Any`.
+  - `isScalar = false`, and it gets a new `TypeKind.Concept`.
   - The `requireNotConcept` helper (2.1.1) goes in now.
 - `Intent`: top-level. It holds `scope: OperationScope?`, `parameters: List<Parameter>`, `returnType: Type?`, `contract: OperationContract?`, docs and annotations.
 - `Relationship` (2.2): `source: Concept`, `target: Type`, `targetCardinality`, docs, annotations.
