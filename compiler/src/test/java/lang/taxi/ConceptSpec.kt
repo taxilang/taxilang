@@ -277,6 +277,55 @@ class ConceptSpec : DescribeSpec({
             model Team { members : Array<Person> }
          """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_NOT_CONSTRUCTIBLE)
       }
+
+      describe("through a type alias") {
+         val aliased = """
+            $schema
+            type alias P as Person
+         """.trimIndent()
+
+         it("permits declaring an alias to a concept") {
+            aliased.validated().errors().shouldBeEmpty()
+         }
+
+         it("rejects an alias to a concept as a model field type") {
+            """
+               $aliased
+               model Team { lead : P }
+            """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_NOT_CONSTRUCTIBLE)
+         }
+
+         it("rejects an array of an alias to a concept as a model field type") {
+            """
+               $aliased
+               model Team { members : P[] }
+            """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_NOT_CONSTRUCTIBLE)
+         }
+
+         it("rejects an alias to an array of a concept as a model field type") {
+            """
+               $schema
+               type alias People as Person[]
+               model Team { members : People }
+            """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_NOT_CONSTRUCTIBLE)
+         }
+
+         it("rejects an alias to a concept as an operation parameter") {
+            """
+               $aliased
+               service People {
+                  operation findName(P): FirstName
+               }
+            """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_NOT_CONSTRUCTIBLE)
+         }
+
+         it("rejects an alias to a concept as the inherits target of a model") {
+            """
+               $aliased
+               model Employee inherits P { name : FirstName }
+            """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_NOT_CONSTRUCTIBLE)
+         }
+      }
    }
 
    describe("C10. concepts can't be extended") {

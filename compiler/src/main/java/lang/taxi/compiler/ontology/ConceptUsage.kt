@@ -25,6 +25,8 @@ import org.antlr.v4.runtime.ParserRuleContext
  * eg., as a field type, a parameter type or a return type of an operation.
  *
  * Returns the type unchanged if it isn't a concept (or an array of a concept), otherwise an error.
+ * Aliases are followed, so with `type alias P as Person`, using `P` or `P[]` is an error too.
+ * Declaring the alias itself is fine.
  *
  * [usage] describes where the type was used, and is included in the error - eg: "a model field type"
  */
@@ -33,7 +35,7 @@ internal fun requireNotConcept(
    context: ParserRuleContext,
    usage: String
 ): Either<List<CompilationError>, Type> {
-   val concept = Arrays.unwrapPossibleArrayType(type) as? Concept ?: return type.right()
+   val concept = elementType(type) as? Concept ?: return type.right()
    return listOf(Errors.conceptNotConstructible(concept.qualifiedName, usage, context.toCompilationUnit())).left()
 }
 
@@ -43,8 +45,17 @@ internal fun requireNotConcept(
  * Arrays of these are also permitted.
  */
 internal fun isScalarEnumOrConcept(type: Type): Boolean {
-   val memberType = Arrays.unwrapPossibleArrayType(type).resolveAliases()
+   val memberType = elementType(type)
    return memberType is Concept || memberType is EnumType || memberType.isScalar
+}
+
+/**
+ * The type with aliases followed and any array removed.
+ * eg: `Person`, `Person[]`, `P` and `P[]` (where `type alias P as Person`) all give `Person`.
+ * So does an alias to an array, like `type alias People as Person[]`.
+ */
+private fun elementType(type: Type): Type {
+   return Arrays.unwrapPossibleArrayType(type.resolveAliases()).resolveAliases()
 }
 
 /**
