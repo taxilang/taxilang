@@ -527,4 +527,28 @@ class TypeDefinitionHashTest {
             .should.be.equal(docV2.type("broker2.Order").definitionHash)
       }
    }
+
+   @Test
+   fun `hash can be computed for models that refer to themselves or each other`() {
+      val doc = Compiler(
+         """
+         type Name inherits String
+         model Person { name: Name, friends: Person[] }
+         model Staff { name: Name, employer: Firm? }
+         model Firm { name: Name, director: Staff? }
+         """.trimIndent(), "cyclic-schema"
+      ).compile()
+      doc.type("Person").definitionHash.should.not.be.`null`
+      doc.type("Staff").definitionHash.should.not.be.`null`
+      // Firm's source is part of Staff's hash, so changing Firm changes Staff's hash
+      val changedDoc = Compiler(
+         """
+         type Name inherits String
+         model Person { name: Name, friends: Person[] }
+         model Staff { name: Name, employer: Firm? }
+         model Firm { name: Name, director: Staff?, founded: Date }
+         """.trimIndent(), "cyclic-schema"
+      ).compile()
+      changedDoc.type("Staff").definitionHash.should.not.be.equal(doc.type("Staff").definitionHash)
+   }
 }

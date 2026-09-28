@@ -69,7 +69,16 @@ class LazyLoadingWrapper(private val type: Type) {
       hasher.hash().toString().substring(0, 6)
    }
 
-   private fun computeTypeHash(hasher: Hasher, type: Type) {
+   /**
+    * [typesBeingHashed] holds the types further up the current chain of references.
+    * Types can refer back to themselves (eg: a model with a field of its own type, or two concepts that are
+    * members of each other), so a type already being hashed is skipped, rather than recursing forever.
+    * Only types on the current chain are skipped, so a type referenced twice without a cycle is hashed twice, as before.
+    */
+   private fun computeTypeHash(hasher: Hasher, type: Type, typesBeingHashed: MutableSet<String> = mutableSetOf()) {
+      if (!typesBeingHashed.add(type.qualifiedName)) {
+         return
+      }
       detectHashCollision(type.compilationUnits)
 
       // include sources
@@ -87,7 +96,7 @@ class LazyLoadingWrapper(private val type: Type) {
                .sortedBy { it.qualifiedName }
                .forEach {
                   //println("Reference: ${type.qualifiedName} ---> ${it.qualifiedName}")
-                  computeTypeHash(hasher, it)
+                  computeTypeHash(hasher, it, typesBeingHashed)
                }
 
             detectHashCollision(type.extensions.map { it.compilationUnit })
@@ -101,6 +110,7 @@ class LazyLoadingWrapper(private val type: Type) {
                }
          }
       }
+      typesBeingHashed.remove(type.qualifiedName)
    }
 
    private fun detectHashCollision(compilationUnits: List<CompilationUnit>) {
