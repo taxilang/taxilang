@@ -3,6 +3,7 @@ export const SidebarLinks = [
     title: 'Introduction',
     links: [
       {title: 'Welcome to Taxi', href: '/docs'},
+      {title: 'Using Taxi with AI agents', href: '/docs/ai-agents'},
     ],
   },
   {
