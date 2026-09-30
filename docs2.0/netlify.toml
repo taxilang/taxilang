@@ -11,3 +11,33 @@ to = "https://us.i.posthog.com/:splat"
 host = "us.i.posthog.com"
 status = 200
 force = true
+
+# Must go through npm, not `next build` directly: the prebuild script writes
+# the markdown copy of each page and public/llms-full.txt, which are not
+# committed.
+[build]
+command = "npm run build"
+
+# The markdown copies written by scripts/build-markdown.mjs.
+# netlify/edge-functions/markdown.ts also serves them at the page's own URL
+# when a client asks for `text/markdown`, so those pages vary on Accept.
+[[headers]]
+for = "/*.md"
+[headers.values]
+Content-Type = "text/markdown; charset=utf-8"
+Vary = "Accept"
+
+[[headers]]
+for = "/docs/*"
+[headers.values]
+Vary = "Accept"
+
+[[headers]]
+for = "/changelog/releases/*"
+[headers.values]
+Vary = "Accept"
+
+[[headers]]
+for = "/llms*.txt"
+[headers.values]
+Content-Type = "text/plain; charset=utf-8"

@@ -2,13 +2,16 @@
   "private": true,
   "scripts": {
     "dev": "cross-env NODE_OPTIONS='--openssl-legacy-provider' next dev",
+    "prebuild": "npm run build:llms && npm run check:llms",
     "build": "next build",
     "start": "next start",
     "export": "next build && next export",
     "format": "prettier '{src,remark,scripts}/**/*.{css,js,mdx}' --write",
     "knip": "knip",
     "changelog": "node src/utils/changelog-generator.mjs && node src/utils/changelog-aggregator.mjs",
-    "validate-snippets": "node scripts/validate-playground-snippets.mjs"
+    "validate-snippets": "node scripts/validate-playground-snippets.mjs",
+    "build:llms": "node scripts/build-markdown.mjs && node scripts/build-llms-full.mjs",
+    "check:llms": "node scripts/check-markdown.mjs"
   },
   "browserslist": [
     "> 1%"
