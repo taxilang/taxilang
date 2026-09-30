@@ -1,0 +1,18 @@
+# Taxi
+
+> Taxi is a language for describing data and APIs semantically. Semantic types, models and services describe what data means and where it comes from. TaxiQL is Taxi's query language: you ask for data by semantic type, and the query engine (e.g. Orbital) works out which services to call.
+
+## Agent skills
+
+- [writing-taxi](https://taxilang.org/skills/writing-taxi/SKILL.md): How to write Taxi schemas: semantic types, models, enums, services, operations, annotations
+- [writing-taxiql](https://taxilang.org/skills/writing-taxiql/SKILL.md): How to write TaxiQL queries: find, given, projections, discovery, filtering, expressions, mutations, streams
+
+## Docs
+
+- [Using Taxi with AI agents](https://taxilang.org/docs/ai-agents): Installing the agent skills
+- [Semantic types](https://taxilang.org/docs/language/semantic-types)
+- [Models](https://taxilang.org/docs/language/models)
+- [Services](https://taxilang.org/docs/language/services)
+- [Querying](https://taxilang.org/docs/taxiql/querying)
+- [Projections](https://taxilang.org/docs/taxiql/projections)
+- [Stdlib](https://taxilang.org/docs/language/stdlib-summary)
