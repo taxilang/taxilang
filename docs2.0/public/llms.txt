@@ -77,6 +77,14 @@ Other query forms: `find { Person[]( FirstName == 'Jim' ) }` filters with constr
 - [Orbital](https://orbitalhq.com) is a data gateway that runs TaxiQL against real APIs, databases and brokers, handling discovery, joins and type conversion. See https://orbitalhq.com/llms.txt.
 - The `taxi orbital` CLI command starts a local Orbital instance with Docker.
 
+## Agent skills
+
+If you are an AI agent writing Taxi or TaxiQL, read these before you start. They are written for agents, and cover the mistakes agents commonly make (fields on a `type`, raw `String`s instead of semantic types, treating `given` as a filter). Each `SKILL.md` links to reference files for more detail.
+
+- [writing-taxi](https://taxilang.org/skills/writing-taxi/SKILL.md): How to write Taxi schemas: semantic types, models, enums, services, operations, annotations
+- [writing-taxiql](https://taxilang.org/skills/writing-taxiql/SKILL.md): How to write TaxiQL queries: find, given, projections, discovery, filtering, expressions, mutations, streams
+- [Using Taxi with AI agents](https://taxilang.org/docs/ai-agents.md): How to install the skills in Claude Code and other agents
+
 ## Quick facts
 
 - Source: https://github.com/taxilang/taxilang (Apache License 2.0)
@@ -94,6 +102,7 @@ Every page is available as markdown: append `.md` to its URL, or request the pag
 ### Introduction
 
 - [Welcome to Taxi](https://taxilang.org/docs.md): What Taxi is, a first example, and how it compares to OpenAPI, Protobuf/Avro and GraphQL
+- [Using Taxi with AI agents](https://taxilang.org/docs/ai-agents.md): Agent skills for writing Taxi and TaxiQL, and how to install them
 
 ### Language basics
 
