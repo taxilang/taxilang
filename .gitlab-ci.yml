@@ -185,9 +185,19 @@ build-ts-codegen-tools-macos:
    ## Go back from whence we came
    - cd ..
 
+# npm trusted publishing (OIDC): no token needed, but the job must run on a GitLab-hosted
+# runner (npm doesn't accept self-hosted runners yet) and use npm 11.5.1 or later.
+.npm-trusted-publish:
+   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:24
+   tags:
+      - saas-linux-small-amd64
+   id_tokens:
+      NPM_ID_TOKEN:
+         aud: "npm:registry.npmjs.org"
+
 .npm-set-version-and-publish: &npm-set-version-and-publish
    - sync-pom-version -b $CI_PIPELINE_IID
-   - echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
+   - npm install -g npm@^11.5.1
    - npm publish
 
 # Commenting out Windows publish job since Windows build is disabled
@@ -208,8 +218,8 @@ build-ts-codegen-tools-macos:
 #      - *npm-set-version-and-publish
 
 publish-codegen-node-linux:
+   extends: .npm-trusted-publish
    stage: deploy
-   image: node
    only:
       #      Publishing to npm requires a tag, which we don't produce on develop
       #      - develop
@@ -224,8 +234,8 @@ publish-codegen-node-linux:
       - *npm-set-version-and-publish
 
 publish-codegen-node-mac:
+   extends: .npm-trusted-publish
    stage: deploy
-   image: node
    only:
       - tags
 #      Publishing to npm requires a tag, which we don't produce on develop
@@ -435,8 +445,8 @@ publish-intellij-plugin:
    - 'export NVM_DIR="$HOME/.nvm"'
    - 'unset NPM_CONFIG_PREFIX'
    - '[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm'
-   - 'nvm install 20'
-   - 'nvm use 20'
+   - 'nvm install 22'
+   - 'nvm use 22'
    - 'npm install -g nx'
    - cd typescript/taxiql-client
    - npm link
@@ -464,13 +474,14 @@ build-typescript:
 
 # Release jobs triggered by tags
 release-taxiql-client:
+   extends: .npm-trusted-publish
    stage: typescript-release
    image: node:22
    script:
       - *setup-nx
       - cd typescript/taxiql-client
-      - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
       - npx nx build taxiql-client
+      - npm install -g npm@^11.5.1
       - npm publish
    cache:
       key: ${CI_COMMIT_REF_SLUG}-typescript
@@ -482,13 +493,14 @@ release-taxiql-client:
         when: always
 
 release-taxiql-codegen:
+   extends: .npm-trusted-publish
    stage: typescript-release
    image: node:22
    script:
       - *setup-nx
       - cd typescript/taxiql-codegen
-      - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
       - npx nx build taxiql-codegen
+      - npm install -g npm@^11.5.1
       - npm publish
    cache:
       key: ${CI_COMMIT_REF_SLUG}-typescript
@@ -525,14 +537,22 @@ release-taxiql-codegen:
    - echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign /dev/null
 
 
-# NEW JOB: Publish to Maven Central when tags are pushed
+# Publish to Maven Central when tags are pushed.
+# This job also builds the language server jar that publish-plugin bundles, so it must keep running
+# on tags even when Maven Central publishing is switched off.
 publish-maven-central:
    stage: build
    before_script:
       - *setup-gpg
    script:
       # Don't run tests on tags, as already passed on develop
-      - 'mvn $MAVEN_CLI_OPTS clean deploy -P maven-central,loopback-gpg -DskipTests'
+      - |
+         if [ "$PUBLISH_TO_MAVEN_CENTRAL" = "true" ]; then
+            mvn $MAVEN_CLI_OPTS clean deploy -P maven-central,loopback-gpg -DskipTests
+         else
+            echo "Maven Central publishing is switched off (PUBLISH_TO_MAVEN_CENTRAL=$PUBLISH_TO_MAVEN_CENTRAL). Building artifacts only."
+            mvn $MAVEN_CLI_OPTS clean package -DskipTests
+         fi
    services:
       - name: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:20.10.23-dind
         alias: docker
@@ -542,6 +562,9 @@ publish-maven-central:
       DOCKER_TLS_CERTDIR: ""
       DOCKER_DRIVER: overlay2
       MAVEN_GPG_PASSPHRASE: $GPG_PASSPHRASE
+      # Temporarily off while we get npm and plugin publishing working, so re-tagging a release
+      # doesn't try to republish it to Maven Central. Set back to "true" before releasing 1.74.0.
+      PUBLISH_TO_MAVEN_CENTRAL: "false"
    only:
       - tags
    artifacts:
