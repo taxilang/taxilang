@@ -158,17 +158,20 @@ build-ts-codegen-tools-macos:
    tags:
       - saas-macos-medium-m1
    image: macos-26-xcode-26
+   variables:
+      # Download the Maven wrapper and distribution from Google's Maven Central mirror (see .mvn/ci-settings.xml)
+      MVNW_REPOURL: "https://maven-central.storage-download.googleapis.com/maven2"
    script:
-      # First install sdkman to get other tools
-      - curl -s "https://get.sdkman.io" | bash
-      - source "$HOME/.sdkman/bin/sdkman-init.sh"
-      - sdk version
-
-      # Now install GraalVM and Maven:
-      - sdk install java 23.0.2-graal
-      - sdk install maven
-      # Build native image (don't run tests)
-      - mvn -s .mvn/ci-settings.xml --batch-mode package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests
+      # Install GraalVM directly. (SDKMAN needs Bash 4+, but macOS ships Bash 3.2)
+      - curl -sSfL -o graalvm.tar.gz https://download.oracle.com/graalvm/23/archive/graalvm-jdk-23.0.2_macos-aarch64_bin.tar.gz
+      - mkdir -p "$HOME/graalvm"
+      - tar -xzf graalvm.tar.gz -C "$HOME/graalvm" --strip-components=1
+      - rm graalvm.tar.gz
+      - export JAVA_HOME="$HOME/graalvm/Contents/Home"
+      - export PATH="$JAVA_HOME/bin:$PATH"
+      - java -version
+      # Build native image (don't run tests). Maven comes from the wrapper.
+      - ./mvnw -s .mvn/ci-settings.xml --batch-mode package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests
       - mkdir taxiql-codegen/taxiql-codegen-cli/target/macos
       - cp taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli taxiql-codegen/taxiql-codegen-cli/target/macos/taxiql-codegen-cli
    artifacts:
