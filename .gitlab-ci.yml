@@ -198,7 +198,14 @@ build-ts-codegen-tools-macos:
 .npm-set-version-and-publish: &npm-set-version-and-publish
    - sync-pom-version -b $CI_PIPELINE_IID
    - npm install -g npm@^11.5.1
-   - npm publish
+   # Skip versions that are already published, so a release tag can be re-run
+   - |
+      PACKAGE="$(node -p "require('./package.json').name")@$(node -p "require('./package.json').version")"
+      if npm view "$PACKAGE" version > /dev/null 2>&1; then
+         echo "$PACKAGE is already published, skipping"
+      else
+         npm publish
+      fi
 
 # Commenting out Windows publish job since Windows build is disabled
 #publish-codegen-node-windows:
@@ -424,12 +431,15 @@ publish-plugin:
 
 publish-intellij-plugin:
    stage: deploy-plugin
+   variables:
+      ## Used by Gradle to find the output of the maven builds
+      MAVEN_LOCAL_REPO: ".m2/repository"
    script:
       # First build required Maven dependencies
       - 'mvn -s .mvn/ci-settings.xml --batch-mode clean install -pl :taxi-lang-service -am -DskipTests'
       # Now build and publish IntelliJ plugin
       - 'cd language-server/intellij-plugin'
-      - './gradlew publishPlugin --no-daemon'
+      - './gradlew publishPlugin --no-daemon -DMAVEN_LOCAL_REPO="$CI_PROJECT_DIR/.m2/repository"'
    only:
       - tags
    environment:
