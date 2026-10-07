@@ -7,5 +7,27 @@ title: Release notes - next
 ## next
 2026-10-07
 
+### Bug Fixes
+
+* **ci:** install GraalVM directly in the macOS codegen build ([7455d64](https://gitlab.com/taxi-lang/taxi-lang/commit/7455d64388498d1cfc57d03db6b4abc2c3782f18))
+* **ci:** move macOS codegen build to the macos-26-xcode-26 image ([2eebac6](https://gitlab.com/taxi-lang/taxi-lang/commit/2eebac672fc441fa61d90fb9c059c3c047db73bd))
+* **ci:** pause Maven Central publishing and move all npm publishing to trusted publishing ([51d6f1f](https://gitlab.com/taxi-lang/taxi-lang/commit/51d6f1fa41cf5abae519f2ce9dd546ab27b45a8a))
+* **ci:** publish codegen npm packages with npm trusted publishing ([4d9b3bf](https://gitlab.com/taxi-lang/taxi-lang/commit/4d9b3bf7d890a577a2617282291e1f78158fa651))
+* **ci:** resolve Maven dependencies via Google's Maven Central mirror ([caebb71](https://gitlab.com/taxi-lang/taxi-lang/commit/caebb718534d23ca777fa835611d0cadfb2af6b0))
+* **compiler:** only consider symbols of the requested kind when resolving short names ([a4e5dc2](https://gitlab.com/taxi-lang/taxi-lang/commit/a4e5dc2f31fab3fddc27c89a252c56333a801667))
+* **core-types:** compute definitionHash for types that refer to themselves ([a7d0237](https://gitlab.com/taxi-lang/taxi-lang/commit/a7d02370e757ab0396268cb9599cf3923f5a2eae))
+
+
+### Features
+
+* **docs:** serve docs as markdown and add llms.txt / llms-full.txt ([55d4bcd](https://gitlab.com/taxi-lang/taxi-lang/commit/55d4bcdb6f6332705a60f3154a8825bb90168fcb))
+* **generators:** source locations, source annotators and type recommendation, with OpenAPI first ([e413eb8](https://gitlab.com/taxi-lang/taxi-lang/commit/e413eb8ef9fb7b68fdeca62436fe07d7ebe2c051))
+
+
+### Performance Improvements
+
+* **compiler:** 3-4x faster Taxi and TaxiQL compilation ([d21a403](https://gitlab.com/taxi-lang/taxi-lang/commit/d21a4030111b684c9738e2c5e9b04825721769e8))
+
+
 
 
