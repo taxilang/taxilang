@@ -185,9 +185,19 @@ build-ts-codegen-tools-macos:
    ## Go back from whence we came
    - cd ..
 
+# npm trusted publishing (OIDC): no token needed, but the job must run on a GitLab-hosted
+# runner (npm doesn't accept self-hosted runners yet) and use npm 11.5.1 or later.
+.npm-trusted-publish:
+   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:24
+   tags:
+      - saas-linux-small-amd64
+   id_tokens:
+      NPM_ID_TOKEN:
+         aud: "npm:registry.npmjs.org"
+
 .npm-set-version-and-publish: &npm-set-version-and-publish
    - sync-pom-version -b $CI_PIPELINE_IID
-   - echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > ~/.npmrc
+   - npm install -g npm@^11.5.1
    - npm publish
 
 # Commenting out Windows publish job since Windows build is disabled
@@ -208,8 +218,8 @@ build-ts-codegen-tools-macos:
 #      - *npm-set-version-and-publish
 
 publish-codegen-node-linux:
+   extends: .npm-trusted-publish
    stage: deploy
-   image: node
    only:
       #      Publishing to npm requires a tag, which we don't produce on develop
       #      - develop
@@ -224,8 +234,8 @@ publish-codegen-node-linux:
       - *npm-set-version-and-publish
 
 publish-codegen-node-mac:
+   extends: .npm-trusted-publish
    stage: deploy
-   image: node
    only:
       - tags
 #      Publishing to npm requires a tag, which we don't produce on develop
