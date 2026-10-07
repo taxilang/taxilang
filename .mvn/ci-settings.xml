@@ -6,4 +6,36 @@
          <password>${env.MAVEN_CENTRAL_PASSWORD}</password>
       </server>
    </servers>
+   <!--
+      Maven Central rate-limits shared CI egress IPs (429 Too Many Requests), which GitLab's
+      shared runners hit. Try Google's mirror of Central first; Central (from the super POM) is
+      still consulted after it, so builds keep working if the mirror is unavailable or lags a
+      just-published release. The mirror is synced ~12x/day; it is not an officially supported
+      Google product: https://storage-download.googleapis.com/maven-central/index.html
+      This settings file is only used by CI (.gitlab-ci.yml passes it with -s).
+   -->
+   <profiles>
+      <profile>
+         <id>google-maven-central-mirror</id>
+         <repositories>
+            <repository>
+               <id>google-maven-central</id>
+               <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+               <releases><enabled>true</enabled></releases>
+               <snapshots><enabled>false</enabled></snapshots>
+            </repository>
+         </repositories>
+         <pluginRepositories>
+            <pluginRepository>
+               <id>google-maven-central</id>
+               <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+               <releases><enabled>true</enabled></releases>
+               <snapshots><enabled>false</enabled></snapshots>
+            </pluginRepository>
+         </pluginRepositories>
+      </profile>
+   </profiles>
+   <activeProfiles>
+      <activeProfile>google-maven-central-mirror</activeProfile>
+   </activeProfiles>
 </settings>

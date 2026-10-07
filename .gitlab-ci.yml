@@ -95,7 +95,7 @@ build-ts-codegen-tools-linux:
    image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/vegardit/graalvm-maven:latest-java23
    script:
       # Don't run tests when building native tools
-      - 'mvn package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests'
+      - 'mvn -s .mvn/ci-settings.xml --batch-mode package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests'
    artifacts:
       paths:
          - 'taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli'
@@ -168,7 +168,7 @@ build-ts-codegen-tools-macos:
       - sdk install java 23.0.2-graal
       - sdk install maven
       # Build native image (don't run tests)
-      - mvn package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests
+      - mvn -s .mvn/ci-settings.xml --batch-mode package -pl taxiql-codegen/taxiql-codegen-cli -am -Pnative -DskipTests
       - mkdir taxiql-codegen/taxiql-codegen-cli/target/macos
       - cp taxiql-codegen/taxiql-codegen-cli/target/taxiql-codegen-cli taxiql-codegen/taxiql-codegen-cli/target/macos/taxiql-codegen-cli
    artifacts:
@@ -383,7 +383,7 @@ build-intellij-plugin:
 
    script:
       # First build required Maven dependencies
-      - 'mvn clean install -pl :taxi-lang-server-standalone -am -DskipTests'
+      - 'mvn -s .mvn/ci-settings.xml --batch-mode clean install -pl :taxi-lang-server-standalone -am -DskipTests'
       # Now build IntelliJ plugin
       - 'cd language-server/intellij-plugin'
       - './gradlew buildPlugin --no-daemon -DMAVEN_LOCAL_REPO="$CI_PROJECT_DIR/.m2/repository"'
@@ -413,7 +413,7 @@ publish-intellij-plugin:
    stage: deploy-plugin
    script:
       # First build required Maven dependencies
-      - 'mvn clean install -pl :taxi-lang-service -am -DskipTests'
+      - 'mvn -s .mvn/ci-settings.xml --batch-mode clean install -pl :taxi-lang-service -am -DskipTests'
       # Now build and publish IntelliJ plugin
       - 'cd language-server/intellij-plugin'
       - './gradlew publishPlugin --no-daemon'
