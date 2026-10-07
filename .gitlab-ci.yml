@@ -157,7 +157,7 @@ build-ts-codegen-tools-macos:
       - develop
    tags:
       - saas-macos-medium-m1
-   image: macos-14-xcode-15
+   image: macos-26-xcode-26
    script:
       # First install sdkman to get other tools
       - curl -s "https://get.sdkman.io" | bash
