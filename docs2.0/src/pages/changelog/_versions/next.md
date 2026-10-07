@@ -9,6 +9,7 @@ title: next release notes
 
 ### Bug Fixes
 
+* **ci:** move macOS codegen build to the macos-26-xcode-26 image ([2eebac6](https://gitlab.com/taxi-lang/taxi-lang/commit/2eebac672fc441fa61d90fb9c059c3c047db73bd))
 * **ci:** resolve Maven dependencies via Google's Maven Central mirror ([caebb71](https://gitlab.com/taxi-lang/taxi-lang/commit/caebb718534d23ca777fa835611d0cadfb2af6b0))
 * **compiler:** only consider symbols of the requested kind when resolving short names ([a4e5dc2](https://gitlab.com/taxi-lang/taxi-lang/commit/a4e5dc2f31fab3fddc27c89a252c56333a801667))
 * **core-types:** compute definitionHash for types that refer to themselves ([a7d0237](https://gitlab.com/taxi-lang/taxi-lang/commit/a7d02370e757ab0396268cb9599cf3923f5a2eae))
