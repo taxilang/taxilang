@@ -2,7 +2,9 @@ package lang.taxi.generators.avro
 
 import lang.taxi.generators.DefaultTypeDeclaration
 import lang.taxi.generators.FieldName
+import lang.taxi.generators.JsonSourceDocument
 import lang.taxi.generators.Logger
+import lang.taxi.generators.MemberRef
 import lang.taxi.generators.SchemaMetadataTaxiDefinition
 import lang.taxi.generators.NamespacedType
 import lang.taxi.generators.SchemaTypeDeclaration
@@ -28,10 +30,19 @@ import lang.taxi.utils.log
 import org.apache.avro.Schema
 import java.nio.file.Paths
 
+/**
+ * Generates taxi types from [avroSchema].
+ *
+ * When the schema's text is known ([sourceDocument]), every generated field is located in it
+ * ([locations]), so a [lang.taxi.generators.SourceAnnotator] can write metadata back to it.
+ * It's null when generating from an already-parsed [Schema], whose text - and so where
+ * anything is in it - isn't known; nothing is located then.
+ */
 class AvroTypeMapper(
    private val avroSchema: Schema,
    private val logger: Logger,
-   private val path: String? = null
+   private val path: String?,
+   private val sourceDocument: JsonSourceDocument?
 ) {
 
    companion object {
@@ -52,17 +63,27 @@ class AvroTypeMapper(
    private val _generatedTypes = mutableMapOf<QualifiedName, Type>()
    private val generatedTypes: Set<Type> get() = _generatedTypes.values.toSet()
 
+   private val _locations = mutableMapOf<MemberRef, CompilationUnit>()
+
+   /** Where each generated field is declared in the source: the field object, as written */
+   val locations: Map<MemberRef, CompilationUnit> get() = _locations.toMap()
+
+   /** Where each named record is declared, by its Avro full name, so references to it can be followed */
+   private val recordDeclarations = mutableMapOf<String, String>()
+
    fun generateTypes(): Set<Type> {
       if (avroSchema.type == Schema.Type.ARRAY) {
          val elementType = avroSchema.elementType
          getOrCreateType(
             avroSchema.elementType,
-            TypeDefinitionHelper.forHint(NamespacedType(elementType.namespace, elementType.name))
+            TypeDefinitionHelper.forHint(NamespacedType(elementType.namespace, elementType.name)),
+            AvroPointers.items(AvroPointers.ROOT)
          )
       } else {
          getOrCreateType(
             avroSchema,
-            TypeDefinitionHelper.forHint(NamespacedType(avroSchema.namespace, avroSchema.name))
+            TypeDefinitionHelper.forHint(NamespacedType(avroSchema.namespace, avroSchema.name)),
+            AvroPointers.ROOT
          )
       }
 
@@ -70,21 +91,26 @@ class AvroTypeMapper(
    }
 
 
-   private fun getOrCreateType(schema: Schema, nameHelper: TypeDefinitionHelper): Type {
+   /**
+    * [pointer] is where [schema] is written in the source ([AvroPointers]): its declaration,
+    * or a reference to it by name.
+    */
+   private fun getOrCreateType(schema: Schema, nameHelper: TypeDefinitionHelper, pointer: String): Type {
       return when (schema.type) {
-         Schema.Type.ARRAY -> getArrayType(schema, nameHelper)
-         Schema.Type.RECORD -> getRecordType(schema, nameHelper)
+         Schema.Type.ARRAY -> getArrayType(schema, nameHelper, pointer)
+         Schema.Type.RECORD -> getRecordType(schema, nameHelper, pointer)
          Schema.Type.ENUM -> getEnumType(schema, nameHelper)
-         Schema.Type.MAP -> getMapType(schema, nameHelper)
+         Schema.Type.MAP -> getMapType(schema, nameHelper, pointer)
          else -> getOrCreateScalarType(schema, nameHelper)
       }
    }
 
-   private fun getMapType(schema: Schema, nameHelper: TypeDefinitionHelper): Type {
+   private fun getMapType(schema: Schema, nameHelper: TypeDefinitionHelper, pointer: String): Type {
       val valueType = getOrCreateType(
          schema.valueType, nameHelper
             .append(FieldName("MapEntryValue"))
-            .appendNotNull(SchemaMetadataTaxiDefinition.ifPresent(schema.getProp(TAXI_TYPENAME)))
+            .appendNotNull(SchemaMetadataTaxiDefinition.ifPresent(schema.getProp(TAXI_TYPENAME))),
+         AvroPointers.values(pointer)
       )
       return MapType(PrimitiveType.STRING, valueType, CompilationUnit.unspecified())
    }
@@ -142,7 +168,8 @@ class AvroTypeMapper(
       }
    }
 
-   private fun getRecordType(schema: Schema, nameHelper: TypeDefinitionHelper): Type {
+   private fun getRecordType(schema: Schema, nameHelper: TypeDefinitionHelper, pointer: String): Type {
+      val declaration = recordDeclaration(schema, pointer)
       val thisNameHelper =
          nameHelper.appendNotNull(SchemaMetadataTaxiDefinition.ifPresent(schema.getProp(TAXI_TYPENAME)))
       val typeName = thisNameHelper.suggestName()
@@ -169,16 +196,21 @@ class AvroTypeMapper(
                .append(FieldName(avroField.name()))
                .appendNotNull(SchemaMetadataTaxiDefinition.ifPresent(taxiTypeDefinition))
 
-            val (fieldSchema, nullable) = unwrapUnionType(avroField.schema())
+            val fieldPointer = AvroPointers.field(declaration, index)
+            val (fieldSchema, nullable, unionBranch) = unwrapUnionType(avroField.schema())
+            val fieldTypePointer = AvroPointers.fieldType(fieldPointer).let { typePointer ->
+               unionBranch?.let { AvroPointers.unionBranch(typePointer, it) } ?: typePointer
+            }
 
-            val typeRef = getOrCreateType(fieldSchema, fieldNameHelper)
+            val typeRef = getOrCreateType(fieldSchema, fieldNameHelper, fieldTypePointer)
             Field(
                name = avroField.name(),
                typeDoc = avroField.doc(),
                type = typeRef,
                nullable = nullable,
                annotations = listOf(AvroFieldAnnotation.annotation(index)),
-               compilationUnit = CompilationUnit.unspecified()
+               compilationUnit = locate(MemberRef.FieldRef(typeName.parameterizedName, avroField.name()), fieldPointer)
+                  ?: CompilationUnit.unspecified()
             )
          }
          ObjectType(
@@ -195,29 +227,60 @@ class AvroTypeMapper(
 
    }
 
-   private fun unwrapUnionType(schema: Schema): Pair<Schema, IsNullable> {
+   /**
+    * Where the record [schema] is declared. [pointer] is where this use of it is written: the
+    * declaration itself the first time it's met (Avro requires a named type to be declared
+    * before it's referenced), and a reference by name after that. Falls back to [pointer]
+    * when the declaration wasn't met (it was inside a record that was imported rather than
+    * generated); that's a name, not an object, so the record's fields aren't located.
+    */
+   private fun recordDeclaration(schema: Schema, pointer: String): String {
+      if (sourceDocument?.nodeAt(pointer)?.isObject == true) {
+         recordDeclarations.putIfAbsent(schema.fullName, pointer)
+      }
+      return recordDeclarations[schema.fullName] ?: pointer
+   }
+
+   /**
+    * Records that [member] was generated from the element at [pointer], and returns the
+    * compilation unit for the generated object to carry. Null when the text isn't known, or
+    * nothing is at the pointer. The first location wins: a record referenced by several
+    * fields is generated as several models, and each of their fields is the one field object.
+    */
+   private fun locate(member: MemberRef, pointer: String): CompilationUnit? {
+      val compilationUnit = sourceDocument?.compilationUnitAt(pointer) ?: return null
+      _locations.putIfAbsent(member, compilationUnit)
+      return compilationUnit
+   }
+
+   /**
+    * A field's schema, with a nullable union (`["null", T]`) unwrapped to `T`, and the index
+    * of `T` within the union when it was unwrapped.
+    */
+   private data class UnwrappedSchema(val schema: Schema, val nullable: Boolean, val unionBranch: Int?)
+
+   private fun unwrapUnionType(schema: Schema): UnwrappedSchema {
       if (schema.type != Schema.Type.UNION) {
-         return schema to false
+         return UnwrappedSchema(schema, false, null)
       }
       val types = schema.types
       if (types.size == 1) {
-         return types[0] to false
+         return UnwrappedSchema(types[0], false, 0)
       }
 
       return if (types.size == 2 && types.any { it.type == Schema.Type.NULL }) {
-         types.single { it.type != Schema.Type.NULL } to true
+         val index = types.indexOfFirst { it.type != Schema.Type.NULL }
+         UnwrappedSchema(types[index], true, index)
       } else {
-         schema to false
+         UnwrappedSchema(schema, false, null)
       }
    }
 
-   private fun getArrayType(schema: Schema, nameHelper: TypeDefinitionHelper): Type {
-      val memberType = getOrCreateType(schema.elementType, nameHelper)
+   private fun getArrayType(schema: Schema, nameHelper: TypeDefinitionHelper, pointer: String): Type {
+      val memberType = getOrCreateType(schema.elementType, nameHelper, AvroPointers.items(pointer))
       return ArrayType(memberType, CompilationUnit.unspecified())
    }
 }
-
-private typealias IsNullable = Boolean
 
 private fun avroCompilationUnit(schema: Schema, typeName: QualifiedName, fileName: String?): CompilationUnit {
    val sourceName = fileName ?: "Generated for ${typeName.parameterizedName}"
