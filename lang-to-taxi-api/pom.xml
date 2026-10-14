@@ -20,5 +20,10 @@
          <artifactId>compiler</artifactId>
          <version>${project.version}</version>
       </dependency>
+      <!-- JsonSourceDocument: position-indexed JSON / YAML sources, shared by the OpenAPI and Avro generators -->
+      <dependency>
+         <groupId>com.fasterxml.jackson.core</groupId>
+         <artifactId>jackson-databind</artifactId>
+      </dependency>
    </dependencies>
 </project>

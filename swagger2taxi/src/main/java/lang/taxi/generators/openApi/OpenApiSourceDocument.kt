@@ -1,6 +1,5 @@
 package lang.taxi.generators.openApi
 
-import com.fasterxml.jackson.core.JsonToken
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
@@ -10,6 +9,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import io.swagger.v3.oas.models.PathItem
 import io.swagger.v3.oas.models.parameters.Parameter
+import lang.taxi.generators.JsonSourceDocument
 import lang.taxi.generators.openApi.v3.OpenApiPointers
 import lang.taxi.sources.SourceCode
 import lang.taxi.sources.SourceCodeLanguages
@@ -25,18 +25,19 @@ import lang.taxi.types.CompilationUnit
  * operation's list may have been declared on the path item, or in `components/parameters`.
  * This tree is what says where a member actually is in the file.
  *
- * Within the generator, elements are addressed by JSON pointer ([OpenApiPointers]). What the
- * generator records against a member, though, is the [CompilationUnit] every generated
- * object carries - the source's name, the element's text, and its line and column - so
- * [compilationUnitAt] turns a pointer into one, and [pointerAt] turns the line and column
- * back into a pointer for [OpenApiSourceAnnotator], which rewrites the same tree.
+ * Within the generator, elements are addressed by JSON pointer ([OpenApiPointers]), with the
+ * `#` prefix OpenAPI uses in `$ref`s. Parsing and the position index are the format-agnostic
+ * [JsonSourceDocument]; [compilationUnitAt] turns a pointer into the [CompilationUnit] the
+ * generator records against a member, and [pointerAt] turns its line and column back into a
+ * pointer for [OpenApiSourceAnnotator], which rewrites the same tree.
  */
 class OpenApiSourceDocument private constructor(
-   val fileName: String,
-   val root: JsonNode,
-   val format: Format,
-   private val locationsByPointer: Map<String, SourceLocation>
+   private val json: JsonSourceDocument,
+   val format: Format
 ) {
+   val fileName: String get() = json.sourceName
+   val root: JsonNode get() = json.root
+
    enum class Format(internal val mapper: ObjectMapper) {
       // Annotated specs are shown back to the user for editing, so keep the output close to
       // how specs are usually written: no document-start marker, unquoted strings, and list
@@ -66,57 +67,28 @@ class OpenApiSourceDocument private constructor(
 
       fun parse(source: String, fileName: String): OpenApiSourceDocument {
          val format = detectFormat(source)
-         return OpenApiSourceDocument(fileName, format.mapper.readTree(source), format, indexLocations(source, format))
-      }
-
-      /**
-       * Where every value in the document starts, by pointer. The tree Jackson builds keeps no
-       * positions, so this streams the document once, noting each value's line and column as
-       * the parser reports them. Objects and arrays are recorded where they open - for a YAML
-       * block mapping that's its first key.
-       */
-      private fun indexLocations(source: String, format: Format): Map<String, SourceLocation> {
-         val locations = mutableMapOf<String, SourceLocation>()
-         format.mapper.createParser(source).use { parser ->
-            while (true) {
-               val token = parser.nextToken() ?: break
-               val isValue = token == JsonToken.START_OBJECT || token == JsonToken.START_ARRAY || token.isScalarValue
-               if (!isValue) continue
-               val pointer = OpenApiPointers.ROOT + parser.parsingContext.pathAsPointer().toString()
-               val at = parser.currentTokenLocation()
-               locations.putIfAbsent(pointer, SourceLocation(at.lineNr, at.columnNr))
-            }
-         }
-         return locations
+         return OpenApiSourceDocument(JsonSourceDocument.parse(source, fileName, format.mapper, SourceCodeLanguages.OAS), format)
       }
    }
 
    /**
     * The node at [pointer] (`#/components/schemas/Pet`), or null when nothing is there.
     */
-   fun nodeAt(pointer: String): JsonNode? {
-      val node = root.at(pointer.removePrefix(OpenApiPointers.ROOT))
-      return if (node.isMissingNode) null else node
-   }
+   fun nodeAt(pointer: String): JsonNode? = json.nodeAt(pointer.removePrefix(OpenApiPointers.ROOT))
 
    /**
     * The element at [pointer] as the generator records it against a member: this file, the
     * element's own text (as Avro's generator does), and where it starts. Null when there's
     * nothing at the pointer.
     */
-   fun compilationUnitAt(pointer: String): CompilationUnit? {
-      val node = nodeAt(pointer) ?: return null
-      val location = locationsByPointer[pointer] ?: return null
-      return CompilationUnit(SourceCode(fileName, node.toString(), language = SourceCodeLanguages.OAS), location)
-   }
+   fun compilationUnitAt(pointer: String): CompilationUnit? =
+      json.compilationUnitAt(pointer.removePrefix(OpenApiPointers.ROOT))
 
    /** The pointer of the value that starts at [location], or null if no value starts there */
-   fun pointerAt(location: SourceLocation): String? {
-      return locationsByPointer.entries.firstOrNull { it.value == location }?.key
-   }
+   fun pointerAt(location: SourceLocation): String? = json.pointerAt(location)?.let { OpenApiPointers.ROOT + it }
 
    /** The document as text, in the format it was parsed from */
-   fun write(): String = format.mapper.writeValueAsString(root)
+   fun write(): String = json.write()
 
    /**
     * Where the schema of [parameter] - one of the operation's parameters, as the swagger
