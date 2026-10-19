@@ -8,7 +8,8 @@ import lang.taxi.types.QualifiedName
  * Writes taxi metadata into a source in another format - the counterpart of the reader each
  * generator has for that metadata. One implementation per format, living next to its reader,
  * so that one place owns the convention: `x-taxi-type` for OpenAPI, `taxi.dataType` for
- * Avro and Protobuf, `taxi:type` attributes for XSD.
+ * Avro and Protobuf, `taxi:type` attributes for XSD (and `x-taxi-annotations` for an
+ * OpenAPI member's annotations).
  *
  * An annotator receives an intent ([SourceEdit]) and the member it applies to, as the
  * [CompilationUnit] the generator recorded for that member ([SourceMap.locations]), and
@@ -61,4 +62,38 @@ sealed interface SourceEdit {
 
    /** Documentation for the member */
    data class SetDescription(val description: String) : SourceEdit
+
+   /**
+    * The member's annotations, each written in Taxi annotation syntax (`"@Id"`,
+    * `"@Cache(ttl = 30)"`). Replaces every annotation the source declared for the member
+    * before, as [SetType] replaces the type; an empty list removes them all. Annotations the
+    * generator adds by itself aren't affected. The source keeps them as written, and they're
+    * read back with [SchemaMetadataAnnotations].
+    */
+   data class SetAnnotations(val annotations: List<String>) : SourceEdit
+
+   /**
+    * Adds one annotation, written in Taxi annotation syntax (`"@Id"`), to the annotations the
+    * source declares for the member, keeping the others. If one with the same name is
+    * already declared, it's replaced rather than added again. Names match as described for
+    * [RemoveAnnotation].
+    *
+    * Unlike [SetAnnotations], the caller doesn't need to know what's declared already, so
+    * annotations can be added one at a time to a member whose generated Taxi also carries
+    * annotations the generator wrote itself.
+    */
+   data class AddAnnotation(val annotation: String) : SourceEdit
+
+   /**
+    * Removes the annotation named [name] from the annotations the source declares for the
+    * member. Names match when they're equal, or when one is written without a namespace and
+    * matches the last part of the other: `Id` removes `@com.acme.Id`, and `com.acme.Id`
+    * removes `@Id`, but `com.other.Id` doesn't remove `@com.acme.Id`
+    * ([SchemaMetadataAnnotations.sameName]).
+    *
+    * Only declared annotations can be removed. Annotations the generator writes itself (an
+    * OpenAPI operation's `@HttpOperation`, say) come from the rest of the spec, so an edit
+    * naming one is reported as not applied.
+    */
+   data class RemoveAnnotation(val name: String) : SourceEdit
 }

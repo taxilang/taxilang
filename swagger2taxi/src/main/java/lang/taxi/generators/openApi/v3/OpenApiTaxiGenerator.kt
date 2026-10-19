@@ -30,7 +30,7 @@ class OpenApiTaxiGenerator(private val schemaWriter: SchemaWriter) {
       }
 
       val sourceDocument = OpenApiSourceDocument.parse(source, options.sourceFileName)
-      val typeGenerator = OpenApiTypeMapper(spec.openAPI, defaultNamespace, sourceDocument, options.typeRecommender, options.untypedScalars)
+      val typeGenerator = OpenApiTypeMapper(spec.openAPI, defaultNamespace, sourceDocument, options.typeRecommender, options.untypedScalars, logger)
       val serviceGenerator = OpenApiServiceMapper(spec.openAPI, typeGenerator, logger, sourceDocument)
       typeGenerator.generateTypes()
       val services = serviceGenerator.generateServices(options.serviceBasePath)

@@ -46,6 +46,119 @@ for each.
   `}>
 </Callout>
 
+### Adding annotations
+
+Use `x-taxi-annotations` to add annotations to the generated Taxi. It's a list of strings, each written
+in Taxi's annotation syntax:
+
+```yaml
+   components:
+     schemas:
+       Person:
+>        x-taxi-annotations: ["@Entity(table = \"people\")"]
+         properties:
+           id:
+             type: string
+>            x-taxi-annotations: ["@Id", "@Cache(ttl = 30)"]
+```
+
+generates:
+
+```taxi
+@Entity(table = "people")
+closed model Person {
+   @Id
+   @Cache(ttl = 30)
+   id : String
+}
+```
+
+- On a property, the annotations go on the field. On a schema in `components/schemas`, they go on the
+  model or type generated from it.
+- On an operation, a parameter or a request body, they go on the generated operation or its parameter
+  (see [Annotating operations and parameters](#annotating-operations-and-parameters)).
+- `x-taxi-annotations` is separate from `x-taxi-type`, so you can annotate a field whether or not you
+  declare its type.
+- One string can hold several annotations: `x-taxi-annotations: "@Id @Cache(ttl = 30)"`.
+- Parameter values can be strings, numbers or booleans.
+- Annotation names aren't checked when the spec is read. They're resolved when the generated Taxi is
+  compiled, like any other annotation, so an annotation type that isn't declared anywhere is still allowed.
+- An entry that isn't valid annotation syntax is left out, and reported as a warning.
+
+#### Annotating a property that uses `$ref`
+
+OpenAPI 3.1 keeps keys written next to a `$ref`, so you can annotate a referenced property directly:
+
+```yaml
+   # OpenAPI 3.1
+   id:
+     $ref: '#/components/schemas/PersonId'
+>    x-taxi-annotations: ["@Id"]
+```
+
+OpenAPI 3.0 ignores everything next to a `$ref`, and the annotations are dropped (with a warning).
+In 3.0, wrap the reference in an `allOf` and put the annotations next to the `allOf`. The field is still
+typed as the referenced schema:
+
+```yaml
+   # OpenAPI 3.0
+   id:
+>    allOf:
+>      - $ref: '#/components/schemas/PersonId'
+>    x-taxi-annotations: ["@Id"]
+```
+
+#### Annotating operations and parameters
+
+Add `x-taxi-annotations` to an operation, a parameter, or a request body:
+
+```yaml
+   paths:
+     /customers/{id}:
+       get:
+         operationId: getCustomer
+>        x-taxi-annotations: ["@Cached(ttl = 30)"]
+         parameters:
+           - name: id
+             in: path
+             required: true
+>            x-taxi-annotations: ["@Id"]
+             schema:
+               type: string
+       put:
+         operationId: updateCustomer
+         requestBody:
+>          x-taxi-annotations: ["@Audited"]
+           content:
+             application/json:
+               schema:
+                 $ref: '#/components/schemas/Customer'
+```
+
+generates:
+
+```taxi
+service CustomersIdService {
+   @taxi.http.HttpOperation(method = "GET" , url = "http://acme.com/customers/{id}")
+   @Cached(ttl = 30)
+   operation getCustomer(
+      @taxi.http.PathVariable(value = "id")
+      @Id id : String
+   ) : Customer
+   // ...
+}
+```
+
+- Put a parameter's annotations on the parameter itself, next to `name` and `in`, not on its `schema`.
+  Annotations on a parameter's `schema` are ignored, with a warning.
+- A parameter declared on the path item applies to every operation on that path, and so do its annotations.
+- A parameter declared in `components/parameters` and used with `$ref` takes its annotations from
+  the component. Every operation that uses it gets them.
+- Your annotations come after the ones Taxi generates from the spec: `@HttpOperation`, `@PathVariable`,
+  `@QueryVariable`, `@HttpHeader` and `@RequestBody`. These say how the operation is called (its method,
+  its URL, and the name each parameter is sent as), so you can't replace them. If you declare one with
+  the same name (with or without the `taxi.http` namespace), yours is ignored, with a warning.
+
 ### Declaring operation kinds
 Some TaxiQL behavior depends on whether operations are read-only or write operations (sometimes referred to as 'mutations').
 

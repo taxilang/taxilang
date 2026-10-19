@@ -3,10 +3,12 @@ package lang.taxi.generators.openApi.v3
 
 import io.swagger.v3.oas.models.OpenAPI
 import io.swagger.v3.oas.models.media.*
+import lang.taxi.generators.Logger
 import lang.taxi.generators.MemberRef
 import lang.taxi.generators.NamingUtils
 import lang.taxi.generators.NamingUtils.escapeIfContainsIllegalCharacters
 import lang.taxi.generators.NamingUtils.replaceIllegalCharacters
+import lang.taxi.generators.SchemaMetadataAnnotations
 import lang.taxi.generators.TypeCandidate
 import lang.taxi.generators.TypeRecommendation
 import lang.taxi.generators.TypeDefinitionHelper
@@ -16,6 +18,7 @@ import lang.taxi.generators.UntypedScalarTyping
 import lang.taxi.generators.memberName
 import lang.taxi.generators.openApi.OpenApiSourceDocument
 import lang.taxi.types.*
+import lang.taxi.types.Annotation
 
 /**
  * Generates taxi types from a spec's schemas.
@@ -26,13 +29,17 @@ import lang.taxi.types.*
  * type with `x-taxi-type`. Schemas are addressed by JSON pointer ([OpenApiPointers]) while
  * generating; [sourceDocument] turns those into the [CompilationUnit]s the generated objects
  * carry.
+ *
+ * Annotations declared with `x-taxi-annotations` are added to the field (on a property) or
+ * to the type (on a component schema); problems reading them are reported to [logger].
  */
 class OpenApiTypeMapper(
    private val api: OpenAPI,
    val defaultNamespace: String,
    private val sourceDocument: OpenApiSourceDocument,
    private val typeRecommender: TypeRecommender,
-   private val untypedScalars: UntypedScalarTyping
+   private val untypedScalars: UntypedScalarTyping,
+   private val logger: Logger
 ) {
 
    private val _generatedTypes = mutableMapOf<QualifiedName, Type>()
@@ -102,7 +109,7 @@ class OpenApiTypeMapper(
             // The supertype of a named type is what the schema's own type maps to - never
             // something a recommender chose, so no member is passed.
             val supertype = toType(schema, name.typeName, modifiers, path, member = null)
-            generateType(name, supertype, declaredSupertypes, path)
+            generateType(name, supertype, declaredSupertypes, path) { typeAnnotations(schema, name, path) }
          }
       }
 
@@ -121,6 +128,7 @@ class OpenApiTypeMapper(
       member: MemberRef?
    ): Type =
       getTypeFromExtensions(schema, modifiers, path, member)
+         ?: schema.refWrappedForAnnotations()?.getTypeFromRef(modifiers)
          ?: toType(schema, context, modifiers, path, member)
          ?: schema.`$ref`?.getTypeFromRef(modifiers)
          ?: generateModelIfAppropriate(schema, context, modifiers, path) ?: PrimitiveType.ANY
@@ -204,6 +212,7 @@ class OpenApiTypeMapper(
             enumName.fullyQualifiedName,
             EnumDefinition(
                enumValues,
+               annotations = typeAnnotations(schema, enumName, path),
                compilationUnit = compilationUnit,
                valueType = PrimitiveType.STRING
             )
@@ -318,12 +327,15 @@ class OpenApiTypeMapper(
       taxiExtName: QualifiedName,
       supertype: Type?,
       declaredSupertypes: List<String> = emptyList(),
-      path: String
+      path: String,
+      // Read only when the type is first generated, so a problem is reported once
+      annotations: () -> List<Annotation> = { emptyList() }
    ) = _generatedTypes.getOrPut(taxiExtName) {
       ObjectType(
          taxiExtName.toString(),
          ObjectTypeDefinition(
             inheritsFrom = listOfNotNull(supertype) + declaredSupertypes.map { UnresolvedImportedType(it) },
+            annotations = annotations().toSet(),
             compilationUnit = locate(MemberRef.TypeRef(taxiExtName.fullyQualifiedName), path)
          )
       )
@@ -398,7 +410,8 @@ class OpenApiTypeMapper(
                requiredFields = requiredFields,
                description = schema.description,
                modifiers = modifiers,
-               compilationUnit = compilationUnit
+               compilationUnit = compilationUnit,
+               annotations = typeAnnotations(schema, name, path)
             )
          } else {
             val properties = schema.properties?.map { (propName, propSchema) ->
@@ -411,7 +424,8 @@ class OpenApiTypeMapper(
                requiredFields = schema.required,
                description = schema.description,
                modifiers = modifiers,
-               compilationUnit = compilationUnit
+               compilationUnit = compilationUnit,
+               annotations = typeAnnotations(schema, name, path)
             )
          }
       }
@@ -461,7 +475,8 @@ class OpenApiTypeMapper(
       requiredFields: List<String>?,
       description: String?,
       modifiers: List<Modifier>,
-      compilationUnit: CompilationUnit
+      compilationUnit: CompilationUnit,
+      annotations: List<Annotation>
    ): ObjectType {
       // A property declared in several allOf parts is one field: the last declaration's
       // schema, in the position of the first.
@@ -476,6 +491,7 @@ class OpenApiTypeMapper(
       val typeDef = ObjectTypeDefinition(
          inheritsFrom = inherits,
          fields = fields.toSet(),
+         annotations = annotations.toSet(),
          compilationUnit = compilationUnit,
          typeDoc = description,
          modifiers = modifiers
@@ -506,6 +522,12 @@ class OpenApiTypeMapper(
       val nullable = schema.allowsNull ?: explicitlyRequired?.not() ?: false
       val fieldRef = MemberRef.FieldRef(parent.fullyQualifiedName, legalName)
       val compilationUnit = locate(fieldRef, property.path)
+      // The generator adds no annotations of its own to fields today; merged so that, if it
+      // does, the ones declared in the spec win.
+      val annotations = SchemaMetadataAnnotations.merge(
+         generated = emptyList(),
+         declared = fieldAnnotations(schema, "property '${property.name}' of ${parent.typeName} (${property.path})", property.path)
+      )
 
       return Field(
          name = legalName,
@@ -517,9 +539,54 @@ class OpenApiTypeMapper(
             member = fieldRef
          ),
          nullable = nullable,
+         annotations = annotations,
          compilationUnit = compilationUnit,
          typeDoc = schema.description,
       )
+   }
+
+   /**
+    * The annotations a property declares with `x-taxi-annotations`.
+    *
+    * In OpenAPI 3.0, keys next to a `$ref` are ignored, and the swagger parser drops them: a
+    * property that's a `$ref` arrives here without its annotations. Those are reported rather
+    * than lost silently, pointing at the `allOf` form that keeps them.
+    */
+   private fun fieldAnnotations(schema: Schema<*>, declaredOn: String, path: String): List<Annotation> {
+      val declared = schema.taxiAnnotations(declaredOn, logger)
+      val ref = schema.`$ref`
+      if (ref != null && schema.extensions?.containsKey(TaxiAnnotationsExtension.extensionKey) != true &&
+         sourceDocument.nodeAt(path)?.has(TaxiAnnotationsExtension.extensionKey) == true
+      ) {
+         logger.warn(
+            "The ${TaxiAnnotationsExtension.extensionKey} on $declaredOn has been ignored: OpenAPI 3.0 ignores anything next to a \$ref. " +
+               "To annotate it, write the reference as allOf: [{ \$ref: '$ref' }], with ${TaxiAnnotationsExtension.extensionKey} next to the allOf"
+         )
+      }
+      return declared
+   }
+
+   /**
+    * The annotations a component schema declares with `x-taxi-annotations`, for the type or
+    * model generated from it. Only component schemas are read: an inline schema's
+    * annotations belong to the property it's declared on.
+    */
+   private fun typeAnnotations(schema: Schema<*>, name: QualifiedName, path: String): List<Annotation> =
+      if (OpenApiPointers.isComponentSchema(path)) {
+         schema.taxiAnnotations("schema ${name.typeName} ($path)", logger)
+      } else emptyList()
+
+   /**
+    * The component an `allOf` holding a single `$ref` refers to, when it's written that way to
+    * carry `x-taxi-annotations` - OpenAPI 3.0 ignores keys next to a `$ref`, so the reference
+    * is wrapped in an `allOf` to keep them. The member is then typed as the referenced
+    * component, as it would be for the `$ref` alone. Null for any other schema, which is
+    * generated as before.
+    */
+   private fun Schema<*>.refWrappedForAnnotations(): String? {
+      if (extensions?.containsKey(TaxiAnnotationsExtension.extensionKey) != true) return null
+      if (!properties.isNullOrEmpty() || !oneOf.isNullOrEmpty() || !anyOf.isNullOrEmpty()) return null
+      return allOf?.singleOrNull()?.`$ref`
    }
 
    private fun String.getTypeFromRef(modifiers: List<Modifier>): Type {
