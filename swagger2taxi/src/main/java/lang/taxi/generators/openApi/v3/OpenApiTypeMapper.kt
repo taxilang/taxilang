@@ -97,7 +97,7 @@ class OpenApiTypeMapper(
       when {
          schema.isModel() -> generateModel(name, schema, modifiers, declaredSupertypes, path)
          schema.isEnum() -> enumTypeFor(schema, name, path)!!
-         schema is ArraySchema -> toType(schema, name.typeName, modifiers, path, member = null)!!
+         schema.isArray() -> toType(schema, name.typeName, modifiers, path, member = null)!!
          else -> {
             // The supertype of a named type is what the schema's own type maps to - never
             // something a recommender chose, so no member is passed.
@@ -170,7 +170,7 @@ class OpenApiTypeMapper(
       enumTypeFor(schema, qualify(context), path)
          ?: primitiveTypeFor(schema)?.let { primitive -> typeForScalar(primitive, schema, path, member) }
          ?: intermediateTypeFor(schema, path)
-         ?: if (schema is ArraySchema) {
+         ?: if (schema.isArray()) {
             makeArrayType(schema, context + "Element", modifiers, path)
          } else null
 
@@ -181,10 +181,7 @@ class OpenApiTypeMapper(
       is IntegerSchema -> PrimitiveType.INTEGER
       is NumberSchema -> PrimitiveType.DECIMAL
       is StringSchema -> PrimitiveType.STRING
-      is JsonSchema -> {
-         extractPrimitivesFromJsonSchema(schema)
-      }
-
+      is JsonSchema -> primitiveTypeForOpenApi31(schema)
       else -> null
    }
 
@@ -214,41 +211,47 @@ class OpenApiTypeMapper(
       }
    }
 
-   private fun extractPrimitivesFromJsonSchema(schema: JsonSchema): PrimitiveType? {
-      return when {
-         schema.type != null -> primitiveTypeNameToTaxiPrimitive(schema.type)
-         !schema.types.isNullOrEmpty() -> primitiveTypeNameToTaxiPrimitive(schema.types.first())
-         else -> null
+   /**
+    * The primitive for an OpenAPI 3.1 schema. The parser reads a 3.0 schema into a class
+    * for its type and format (a `DateSchema` for a `string` with format `date`), but every
+    * 3.1 schema is a [JsonSchema], so the type and format are read here instead - mapped as
+    * the classes above are. A string format with a type of its own ([intermediateTypeFor])
+    * isn't a primitive.
+    */
+   private fun primitiveTypeForOpenApi31(schema: JsonSchema): PrimitiveType? = when (schema.declaredType) {
+      "boolean" -> PrimitiveType.BOOLEAN
+      "integer" -> PrimitiveType.INTEGER
+      "number" -> PrimitiveType.DECIMAL
+      "string" -> when (schema.format) {
+         "date" -> PrimitiveType.LOCAL_DATE
+         "date-time" -> PrimitiveType.INSTANT
+         in formatsWithOwnType -> null
+         else -> PrimitiveType.STRING
       }
-   }
 
-   private fun primitiveTypeNameToTaxiPrimitive(typeName: String): PrimitiveType? {
-      return when (typeName) {
-         "boolean" -> PrimitiveType.BOOLEAN
-         "integer" -> PrimitiveType.INTEGER
-         "number" -> PrimitiveType.DECIMAL
-         "string" -> PrimitiveType.STRING
-         else -> null
-      }
-
+      else -> null
    }
 
    /**
     * String formats that get a type of their own, named after the format (`type password
     * inherits String`), rather than mapping straight to a primitive.
     */
-   private fun intermediateTypeFor(schema: Schema<*>, path: String): Type? = when (schema) {
-      is BinarySchema,
-      is FileSchema,
-      is ByteArraySchema,
-      is PasswordSchema,
-      is UUIDSchema,
-      is EmailSchema -> {
+   private fun intermediateTypeFor(schema: Schema<*>, path: String): Type? {
+      val hasOwnType = when (schema) {
+         is BinarySchema,
+         is FileSchema,
+         is ByteArraySchema,
+         is PasswordSchema,
+         is UUIDSchema,
+         is EmailSchema -> true
+         // OpenAPI 3.1: the same formats, on a plain JsonSchema
+         is JsonSchema -> schema.declaredType == "string" && schema.format in formatsWithOwnType
+         else -> false
+      }
+      return if (hasOwnType) {
          val formatTypeQualifiedName = qualify(schema.format)
          generateType(formatTypeQualifiedName, PrimitiveType.STRING, path = path)
-      }
-
-      else -> null
+      } else null
    }
 
    /**
@@ -284,7 +287,7 @@ class OpenApiTypeMapper(
 
    /** The spec's own description of a scalar's type: `string`, `string/date-time`, `integer/int64` */
    private fun formatTypeOf(schema: Schema<*>): String? {
-      val type = schema.type ?: (schema as? JsonSchema)?.types?.firstOrNull() ?: return null
+      val type = schema.declaredType ?: return null
       return listOfNotNull(type, schema.format).joinToString("/")
    }
 
@@ -340,17 +343,20 @@ class OpenApiTypeMapper(
    }
 
    private fun makeArrayType(
-      schema: ArraySchema, context: String,
+      schema: Schema<*>, context: String,
       modifiers: List<Modifier>,
       path: String
    ): ArrayType {
-      val innerType = generateUnnamedTypeRecursively(
-         schema.items,
-         context,
-         modifiers,
-         path = OpenApiPointers.items(path),
-         member = null
-      )
+      // An array that doesn't say what it holds is an array of Any
+      val innerType = schema.items?.let { items ->
+         generateUnnamedTypeRecursively(
+            items,
+            context,
+            modifiers,
+            path = OpenApiPointers.items(path),
+            member = null
+         )
+      } ?: PrimitiveType.ANY
       return ArrayType.of(innerType)
    }
 
@@ -368,7 +374,7 @@ class OpenApiTypeMapper(
          // This allows us to support recursion - the undefined type will prevent us getting into an endless loop
          _generatedTypes[name] = ObjectType.undefined(name.fullyQualifiedName)
          val compilationUnit = locate(MemberRef.TypeRef(name.fullyQualifiedName), path)
-         if (schema is ComposedSchema) {
+         if (schema.isComposed()) {
             val allOf = schema.allOf ?: emptyList()
             val inherits = (allOf.mapNotNull { it.`$ref`?.getTypeFromRef(modifiers) } + declaredSupertypes.map {
                UnresolvedImportedType(it)
@@ -481,7 +487,7 @@ class OpenApiTypeMapper(
     * explicitlyRequired indicates if the field was declared as "required" in the OpenApi spec.
     * It's nullable, as declaring required fields is optional.
     * For determining nullability, we consider the following order of precedence (highest to lowest):
-    *  - is the field marked nullable?
+    *  - is the field marked nullable (or, in OpenAPI 3.1, is "null" one of its types)?
     *  - were required fields declared, and - if so, was this field listed?
     *  - default to not nullable.
     *
@@ -497,7 +503,7 @@ class OpenApiTypeMapper(
    ): Field {
       val schema = property.schema
       val legalName = property.name.replaceIllegalCharacters()
-      val nullable = schema.nullable ?: explicitlyRequired?.not() ?: false
+      val nullable = schema.allowsNull ?: explicitlyRequired?.not() ?: false
       val fieldRef = MemberRef.FieldRef(parent.fullyQualifiedName, legalName)
       val compilationUnit = locate(fieldRef, property.path)
 
@@ -532,6 +538,35 @@ class OpenApiTypeMapper(
       NamingUtils.qualifyTypeNameIfRaw(name, defaultNamespace)
 }
 
-fun Schema<*>.isModel() = (this is ComposedSchema && oneOf == null && anyOf == null) || !properties.isNullOrEmpty()
+/** String formats that get a type of their own, named after the format; see [OpenApiTypeMapper.intermediateTypeFor] */
+private val formatsWithOwnType = setOf("binary", "byte", "password", "uuid", "email")
+
+/**
+ * The type a schema declares, leaving out "null". An OpenAPI 3.0 schema has a single `type`;
+ * a 3.1 schema may list several, in `types` - `[string, "null"]` for a string that can be null.
+ */
+val Schema<*>.declaredType: String?
+   get() = type ?: types?.firstOrNull { it != "null" }
+
+/**
+ * Whether the schema says its value can be null: `nullable: true` in OpenAPI 3.0, "null" among
+ * its types in 3.1. Null when the schema doesn't say.
+ */
+val Schema<*>.allowsNull: Boolean?
+   get() = nullable ?: if (types?.contains("null") == true) true else null
+
+/**
+ * Whether the schema is an array. The parser reads a 3.0 array into an [ArraySchema], but a 3.1
+ * array is a plain [JsonSchema], with a type of `array` or with `items`.
+ */
+fun Schema<*>.isArray() = this is ArraySchema || (this is JsonSchema && (declaredType == "array" || items != null))
+
+/**
+ * Whether the schema is made of others, with allOf, oneOf or anyOf. The parser reads these into
+ * a [ComposedSchema] in 3.0, but a 3.1 one is a plain [JsonSchema] that lists them.
+ */
+fun Schema<*>.isComposed() = this is ComposedSchema || allOf != null || oneOf != null || anyOf != null
+
+fun Schema<*>.isModel() = (isComposed() && oneOf == null && anyOf == null) || !properties.isNullOrEmpty()
 fun Schema<*>.isType() = !isModel()
 fun Schema<*>.isEnum() = (!this.enum.isNullOrEmpty())
