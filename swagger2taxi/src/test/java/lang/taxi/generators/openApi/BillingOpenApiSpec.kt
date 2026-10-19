@@ -95,6 +95,9 @@ object BillingOpenApiSpec {
                 type: string
    """.trimIndent()
 
+   /** The same spec, declared as OpenAPI 3.1. Nothing in it is read differently under 3.1. */
+   val yamlAsOpenApi31: String = yaml.replaceFirst("openapi: \"3.0.0\"", "openapi: \"3.1.0\"")
+
    /** The same spec, as JSON */
    val json: String = ObjectMapper().writerWithDefaultPrettyPrinter()
       .writeValueAsString(YAMLMapper().readTree(yaml))

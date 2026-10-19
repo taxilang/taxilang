@@ -37,7 +37,8 @@ class OpenApiServiceMapper(
          logger.error("No URL provided in the set of servers, and no manual basePath provided")
          return emptySet()
       }
-      val services = openAPI.paths.map { (pathMapping, pathOperation) ->
+      // `paths` is optional in OpenAPI 3.1, for specs that only declare components or webhooks
+      val services = openAPI.paths.orEmpty().map { (pathMapping, pathOperation) ->
          generateService(basePathToUse, pathOperation, pathMapping)
       }.toSet()
       return services
@@ -94,7 +95,8 @@ class OpenApiServiceMapper(
          val type = getParamType(swaggerParam, parameterRef, pathMapping, method, operationPath, index)
          val taxiDoc: String? = swaggerParam.description ?: swaggerParam.schema.description
          val constraints = emptyList<Constraint>()
-         val nullable = !swaggerParam.required
+         // `required` is optional, and defaults to false
+         val nullable = swaggerParam.required != true
          lang.taxi.services.Parameter(
             annotations,
             type,
