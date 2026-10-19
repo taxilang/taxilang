@@ -24,9 +24,13 @@ class OpenApiTaxiGenerator(private val schemaWriter: SchemaWriter) {
       val parseOptions = ParseOptions()
       parseOptions.isResolve = true
       val spec = OpenAPIV3Parser().readContents(source, emptyList(), parseOptions)
+      // The parser resolves a 3.0 spec's operation refs itself, but not a 3.1 spec's
+      if (spec.openAPI.openapi?.startsWith("3.1") == true) {
+         OperationReferenceResolver.resolve(spec.openAPI)
+      }
 
       val sourceDocument = OpenApiSourceDocument.parse(source, options.sourceFileName)
-      val typeGenerator = OpenApiTypeMapper(spec.openAPI, defaultNamespace, sourceDocument, options.typeRecommender, options.untypedScalars)
+      val typeGenerator = OpenApiTypeMapper(spec.openAPI, defaultNamespace, sourceDocument, options.typeRecommender, options.untypedScalars, logger)
       val serviceGenerator = OpenApiServiceMapper(spec.openAPI, typeGenerator, logger, sourceDocument)
       typeGenerator.generateTypes()
       val services = serviceGenerator.generateServices(options.serviceBasePath)

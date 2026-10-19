@@ -24,6 +24,12 @@ object OpenApiPointers {
 
    fun componentSchema(name: String): String = append(ROOT, "components", "schemas", name)
 
+   /** Whether [path] is a schema declared in `components/schemas`, rather than one declared inline */
+   fun isComponentSchema(path: String): Boolean {
+      val componentSchemas = append(ROOT, "components", "schemas") + "/"
+      return path.startsWith(componentSchemas) && !path.removePrefix(componentSchemas).contains('/')
+   }
+
    /** The schema of a property declared directly on a schema object */
    fun property(schemaPath: String, propertyName: String): String = append(schemaPath, "properties", propertyName)
 
@@ -40,6 +46,28 @@ object OpenApiPointers {
 
    fun requestBodySchema(operationPath: String, mediaType: String): String =
       append(operationPath, "requestBody", "content", mediaType, "schema")
+
+   /**
+    * Where the `x-taxi-annotations` of the member the generator recorded at [pointer] are
+    * written. For most members that's the element itself. A parameter and a request body are
+    * recorded at their schema, which is where their type is declared; their annotations
+    * belong to the parameter or request body object around it.
+    */
+   fun annotationsTarget(pointer: String): String {
+      val parameterSchema = PARAMETER_SCHEMA.matchEntire(pointer)
+      if (parameterSchema != null) return parameterSchema.groupValues[1]
+      val requestBodySchema = REQUEST_BODY_SCHEMA.matchEntire(pointer)
+      if (requestBodySchema != null) return requestBodySchema.groupValues[1]
+      return pointer
+   }
+
+   /** Whether [pointer] is a parameter declared in `components/parameters`, to be used by reference */
+   fun isComponentParameter(pointer: String): Boolean = COMPONENT_PARAMETER.matches(pointer)
+
+   // Segments are escaped, so a segment never contains a '/'
+   private val PARAMETER_SCHEMA = Regex("""(#/paths/[^/]+(?:/[^/]+)?/parameters/\d+|#/components/parameters/[^/]+)/schema""")
+   private val REQUEST_BODY_SCHEMA = Regex("""(#/paths/[^/]+/[^/]+/requestBody)/content/[^/]+/schema""")
+   private val COMPONENT_PARAMETER = Regex("""#/components/parameters/[^/]+""")
 
    fun responseSchema(operationPath: String, responseCode: String, mediaType: String): String =
       append(operationPath, "responses", responseCode, "content", mediaType, "schema")

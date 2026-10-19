@@ -17,6 +17,7 @@ import lang.taxi.annotations.HttpRequestBody
 import lang.taxi.generators.Logger
 import lang.taxi.generators.MemberRef
 import lang.taxi.generators.NamingUtils.replaceIllegalCharacters
+import lang.taxi.generators.SchemaMetadataAnnotations
 import lang.taxi.generators.openApi.OpenApiSourceDocument
 import lang.taxi.generators.openApi.OperationIdProvider
 import lang.taxi.services.Service
@@ -24,6 +25,16 @@ import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
 
+/**
+ * Generates a taxi service for each path in the spec, with an operation for each of its
+ * methods.
+ *
+ * Annotations declared with `x-taxi-annotations` on an operation, a parameter or a request
+ * body are added to the generated operation or parameter, after the ones the generator
+ * writes itself. Those - `@HttpOperation`, `@PathVariable` and the like - say how the
+ * operation is called, so a declared annotation can't replace them: it's left out, with a
+ * warning.
+ */
 class OpenApiServiceMapper(
    private val openAPI: OpenAPI,
    private val typeGenerator: OpenApiTypeMapper,
@@ -37,7 +48,8 @@ class OpenApiServiceMapper(
          logger.error("No URL provided in the set of servers, and no manual basePath provided")
          return emptySet()
       }
-      val services = openAPI.paths.map { (pathMapping, pathOperation) ->
+      // `paths` is optional in OpenAPI 3.1, for specs that only declare components or webhooks
+      val services = openAPI.paths.orEmpty().map { (pathMapping, pathOperation) ->
          generateService(basePathToUse, pathOperation, pathMapping)
       }.toSet()
       return services
@@ -79,22 +91,27 @@ class OpenApiServiceMapper(
       /** The path with the server's base url prepended - what the operation is invoked at */
       url: String
    ): lang.taxi.services.Operation {
-      val annotations = listOf(
-         HttpOperation(method = method.name, url = url)
-      )
       val operationId = OperationIdProvider.getOperationId(openApiOperation, url, method)
+      val annotations = withDeclaredAnnotations(
+         generated = listOf(HttpOperation(method = method.name, url = url)).toAnnotations(),
+         extensions = openApiOperation.extensions,
+         declaredOn = "operation $operationId (${method.name} $pathMapping)"
+      )
       val operationPath = OpenApiPointers.operation(pathMapping, method)
       locate(MemberRef.OperationRef(serviceName, operationId), operationPath)
       val swaggerParams = openApiOperation.parameters ?: emptyList()
 
       val parameters = swaggerParams.mapIndexed { index, swaggerParam ->
-         val annotations = getParamAnnotations(swaggerParam)
          val parameterName = swaggerParam.name.replaceIllegalCharacters()
+         val declaredOn = "parameter ${swaggerParam.name} of operation $operationId"
+         val annotations = withDeclaredAnnotations(getParamAnnotations(swaggerParam), swaggerParam.extensions, declaredOn)
+         warnIfAnnotationsOnParameterSchema(swaggerParam, declaredOn)
          val parameterRef = MemberRef.OperationParameterRef(serviceName, operationId, parameterName)
          val type = getParamType(swaggerParam, parameterRef, pathMapping, method, operationPath, index)
          val taxiDoc: String? = swaggerParam.description ?: swaggerParam.schema.description
          val constraints = emptyList<Constraint>()
-         val nullable = !swaggerParam.required
+         // `required` is optional, and defaults to false
+         val nullable = swaggerParam.required != true
          lang.taxi.services.Parameter(
             annotations,
             type,
@@ -122,7 +139,11 @@ class OpenApiServiceMapper(
                   val bodyName = type.toQualifiedName().typeName.decapitalize()
                   locate(MemberRef.OperationParameterRef(serviceName, operationId, bodyName), bodyPath)
                   lang.taxi.services.Parameter(
-                     annotations = listOf(HttpRequestBody.toAnnotation()),
+                     annotations = withDeclaredAnnotations(
+                        listOf(HttpRequestBody.toAnnotation()),
+                        requestBody.extensions,
+                        "the request body of operation $operationId"
+                     ),
                      type = type,
                      name = bodyName,
                      constraints = emptyList(),
@@ -138,7 +159,7 @@ class OpenApiServiceMapper(
       return lang.taxi.services.Operation(
          operationId,
          openApiOperation.getOperationKind(method),
-         annotations.toAnnotations(),
+         annotations,
          parameters + listOfNotNull(requestBodyParam),
          returnType,
          listOf(CompilationUnit.unspecified()),
@@ -229,6 +250,37 @@ class OpenApiServiceMapper(
    /** Records that [member] was generated from the element at [path], when the document has it */
    private fun locate(member: MemberRef, path: String) {
       typeGenerator.locate(member, path)
+   }
+
+   /**
+    * [generated], followed by the annotations declared with `x-taxi-annotations` in
+    * [extensions] - less any that would replace a generated one, which are reported.
+    */
+   private fun withDeclaredAnnotations(
+      generated: List<Annotation>,
+      extensions: Map<String, Any?>?,
+      declaredOn: String
+   ): List<Annotation> {
+      val declared = SchemaMetadataAnnotations.withoutReplacementsOf(
+         kept = generated,
+         declared = taxiAnnotations(extensions, declaredOn, logger),
+         declaredOn = declaredOn,
+         logger = logger
+      )
+      return SchemaMetadataAnnotations.merge(generated, declared)
+   }
+
+   /**
+    * A parameter's annotations are declared on the parameter itself, not on its schema,
+    * which describes only its type. Ones on the schema would otherwise be ignored silently.
+    */
+   private fun warnIfAnnotationsOnParameterSchema(param: Parameter, declaredOn: String) {
+      if (param.schema?.extensions?.containsKey(TaxiAnnotationsExtension.extensionKey) == true) {
+         logger.warn(
+            "The ${TaxiAnnotationsExtension.extensionKey} on the schema of $declaredOn has been ignored: " +
+               "a parameter's annotations are declared on the parameter, next to its name and 'in'"
+         )
+      }
    }
 
    private fun getParamAnnotations(param: Parameter): List<Annotation> {
