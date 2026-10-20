@@ -49,6 +49,69 @@ If no `taxi.dataType` is specified, Taxi will generate types based on:
 - For records: The combination of namespace and name
 - For fields: The field name and underlying primitive type
 
+### Adding annotations
+
+Use `taxi.annotations` to add annotations to the generated Taxi. It's a list of strings, each written
+in Taxi's annotation syntax:
+
+```json
+   {
+     "type": "record",
+     "namespace": "customer",
+     "name": "CustomerRecord",
+>    "taxi.annotations": ["@Entity(table = \"customers\")"],
+     "fields": [
+       {
+         "name": "id",
+         "type": "string",
+         "taxi.dataType": "acme.CustomerId",
+>        "taxi.annotations": ["@Id", "@Cache(ttl = 30)"]
+       },
+       {
+         "name": "email",
+         "type": ["null", "string"],
+>        "taxi.annotations": ["@Sensitive"]
+       }
+     ]
+   }
+```
+
+generates:
+
+```taxi
+@lang.taxi.formats.AvroMessage
+@Entity(table = "customers")
+closed model CustomerRecord {
+   @lang.taxi.formats.AvroField(ordinal = 0)
+   @Id
+   @Cache(ttl = 30)
+   id : acme.CustomerId
+   @lang.taxi.formats.AvroField(ordinal = 1)
+   @Sensitive
+   email : customer.customerrecord.Email?
+}
+```
+
+- On a field, the annotations go on the field. On a record or an enum, they go on the model or enum
+  generated from it.
+- Put a field's annotations on the field itself, next to `name` and `type`. That includes a field whose
+  type is a union, such as `["null", "string"]`. Annotations on a type schema written inline as the field's
+  type (`"type": { "type": "string", "taxi.annotations": [...] }`) are ignored, with a warning.
+  A record or enum declared inline is different: its annotations are its own, and go on the model or enum.
+- A record can be declared once and then used by name in other fields (`"type": "Person"`). Each of those
+  fields can generate a model of its own, and the record's annotations go on all of them.
+- `taxi.annotations` is separate from `taxi.dataType`, so you can annotate a field whether or not you
+  declare its type.
+- One string can hold several annotations: `"taxi.annotations": "@Id @Cache(ttl = 30)"`.
+- Parameter values can be strings, numbers or booleans.
+- Annotation names aren't checked when the schema is read. They're resolved when the generated Taxi is
+  compiled, like any other annotation, so an annotation type that isn't declared anywhere is still allowed.
+- An entry that isn't valid annotation syntax is left out, and reported as a warning.
+- Your annotations come after the ones Taxi generates from the schema: `@AvroMessage` on a model, and
+  `@AvroField` on each of its fields. These say how messages are read and written (`@AvroField` holds
+  the field's position), so you can't replace them. If you declare one with the same name (with or without
+  the `lang.taxi.formats` namespace), yours is ignored, with a warning.
+
 ## Declaring Avro in Taxi
 You can also describe your Avro model directly in Taxi.  
 

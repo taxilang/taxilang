@@ -7,6 +7,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import lang.taxi.generators.JsonSourceDocument
+import lang.taxi.generators.Logger
 import lang.taxi.generators.MemberRef
 import lang.taxi.generators.SourceMap
 import lang.taxi.sources.SourceCodeLanguages
@@ -80,6 +81,40 @@ class AvroSourceMapSpec : DescribeSpec({
 
       it("locates the fields of a schema whose root is an array") {
          locations("addressBookArray.avsc").pathOf("simple.AddressBook", "people").shouldBe("/items/fields/0")
+      }
+   }
+
+   describe("locating models and enums") {
+      /** The pointer of the element a type's location points at */
+      fun Pair<SourceMap, JsonSourceDocument>.pathOf(typeName: String): String? {
+         val (sourceMap, document) = this
+         return sourceMap.locationOf(MemberRef.TypeRef(typeName))?.let { document.pointerAt(it.location) }
+      }
+
+      it("locates a model at the record it was generated from") {
+         val film = locations("film.avsc")
+         film.pathOf("com.example.media.Film").shouldBe("")
+         film.pathOf("com.example.media.film.Director").shouldBe("/fields/1/type")
+      }
+
+      it("locates every model generated from one record at that record's declaration") {
+         // `producer` and `crew` refer to `Person` by name
+         val film = locations("film.avsc")
+         film.pathOf("com.example.media.film.Producer").shouldBe("/fields/1/type")
+         film.pathOf("com.example.StageHand").shouldBe("/fields/1/type")
+      }
+
+      it("locates an enum at its declaration") {
+         locations("addressBook.avsc").pathOf("simple.addressbook.people.phones.Type")
+            .shouldBe("/fields/0/type/items/fields/3/type/items/fields/1/type")
+      }
+
+      it("leaves the model's own compilation unit as the record's schema, which reads its messages") {
+         val avsc = avroResource("film.avsc")
+         val schema = Schema.Parser().parse(avsc)
+         val types = AvroTypeMapper(schema, Logger(), "film.avsc", AvroSourceDocument.parse(avsc, "film.avsc")).generateTypes()
+         val director = types.single { it.qualifiedName == "com.example.media.film.Director" }
+         director.compilationUnits.single().source.content.shouldBe(schema.getField("director").schema().toString(true))
       }
    }
 

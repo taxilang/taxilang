@@ -8,8 +8,8 @@ import lang.taxi.types.QualifiedName
  * Writes taxi metadata into a source in another format - the counterpart of the reader each
  * generator has for that metadata. One implementation per format, living next to its reader,
  * so that one place owns the convention: `x-taxi-type` for OpenAPI, `taxi.dataType` for
- * Avro and Protobuf, `taxi:type` attributes for XSD (and `x-taxi-annotations` for an
- * OpenAPI member's annotations).
+ * Avro and Protobuf, `taxi:type` attributes for XSD (and, for a member's annotations,
+ * `x-taxi-annotations` for OpenAPI and `taxi.annotations` for Avro).
  *
  * An annotator receives an intent ([SourceEdit]) and the member it applies to, as the
  * [CompilationUnit] the generator recorded for that member ([SourceMap.locations]), and
