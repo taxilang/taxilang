@@ -38,6 +38,8 @@ class AvroSourceAnnotator : SourceAnnotator {
       is SourceEdit.SetType -> true
       // The generator reads a field's `doc` as its typeDoc
       is SourceEdit.SetDescription -> true
+      // Avro schemas can't declare annotations yet
+      is SourceEdit.SetAnnotations, is SourceEdit.AddAnnotation, is SourceEdit.RemoveAnnotation -> false
    }
 
    override fun apply(document: SourceCode, edits: List<LocatedSourceEdit>): SourceAnnotationResult {
@@ -70,6 +72,8 @@ class AvroSourceAnnotator : SourceAnnotator {
          }
 
          is SourceEdit.SetDescription -> field.put(DOC, edit.description)
+         is SourceEdit.SetAnnotations, is SourceEdit.AddAnnotation, is SourceEdit.RemoveAnnotation ->
+            error("Avro schemas can't declare annotations yet - check canApply before applying an edit")
       }
    }
 
