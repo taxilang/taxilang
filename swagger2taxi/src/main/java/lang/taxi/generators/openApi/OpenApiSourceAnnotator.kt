@@ -1,11 +1,8 @@
 package lang.taxi.generators.openApi
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import lang.taxi.generators.JsonAnnotationsProperty
 import lang.taxi.generators.LocatedSourceEdit
-import lang.taxi.generators.SchemaMetadataAnnotations
-import lang.taxi.generators.SchemaMetadataAnnotations.ParseResult
 import lang.taxi.generators.SourceAnnotationResult
 import lang.taxi.generators.SourceAnnotator
 import lang.taxi.generators.SourceEdit
@@ -99,87 +96,20 @@ class OpenApiSourceAnnotator : SourceAnnotator {
          is SourceEdit.SetDescription -> node.put("description", edit.description)
 
          // Replaced whole, as the type is.
-         is SourceEdit.SetAnnotations -> writeAnnotations(node, edit.annotations)
+         is SourceEdit.SetAnnotations -> annotationsProperty.set(node, edit.annotations)
 
-         is SourceEdit.AddAnnotation -> return addAnnotation(node, edit.annotation)
+         is SourceEdit.AddAnnotation -> return annotationsProperty.add(node, edit.annotation)
          is SourceEdit.RemoveAnnotation -> return removeAnnotation(node, edit.name, where)
       }
       return null
    }
 
-   /** Writes [annotations] as the element's `x-taxi-annotations`; none removes the key rather than leaving an empty one */
-   private fun writeAnnotations(node: ObjectNode, annotations: List<String>) {
-      if (annotations.isEmpty()) {
-         node.remove(TaxiAnnotationsExtension.extensionKey)
-      } else {
-         val list = node.putArray(TaxiAnnotationsExtension.extensionKey)
-         annotations.forEach { list.add(it) }
-      }
-   }
-
-   private fun addAnnotation(node: ObjectNode, annotation: String): String? {
-      val added = when (val parsed = SchemaMetadataAnnotations.parse(annotation)) {
-         is ParseResult.Invalid -> return "'$annotation' isn't a valid annotation, so it wasn't added: ${parsed.reason}"
-         is ParseResult.Parsed -> parsed.annotations.singleOrNull()
-            ?: return "'$annotation' should be a single annotation, such as \"@Id\", so it wasn't added"
-      }
-      val declared = declaredAnnotations(node)
-      val (kept, replaced) = declared.withoutAnnotationsNamed(added.name)
-      // A replaced annotation keeps its place in the list; a new one goes at the end
-      val position = if (replaced) declared.indexOfFirst { it.names.any { name -> SchemaMetadataAnnotations.sameName(name, added.name) } } else kept.size
-      writeAnnotations(node, kept.toMutableList().apply { add(position.coerceAtMost(size), annotation.trim()) })
-      return null
-   }
-
    private fun removeAnnotation(node: ObjectNode, name: String, where: String): String? {
-      val annotationName = name.removePrefix("@")
-      val (kept, removed) = declaredAnnotations(node).withoutAnnotationsNamed(annotationName)
-      if (!removed) {
-         return "No annotation @$annotationName is declared in ${TaxiAnnotationsExtension.extensionKey} at $where, so there's nothing to remove. " +
+      if (!annotationsProperty.remove(node, name)) {
+         return "No annotation @${name.removePrefix("@")} is declared in ${TaxiAnnotationsExtension.extensionKey} at $where, so there's nothing to remove. " +
             "If the generated Taxi has it, it's written by the generator from the rest of the spec (as @taxi.http.HttpOperation is, from the operation's method and path), and can't be removed"
       }
-      writeAnnotations(node, kept)
       return null
-   }
-
-   /**
-    * One entry of an element's `x-taxi-annotations`, as written. [names] is empty for an
-    * entry that can't be read, which is kept as it is.
-    */
-   private data class DeclaredEntry(val text: String, val names: List<String>, val written: List<String>)
-
-   private fun declaredAnnotations(node: ObjectNode): List<DeclaredEntry> {
-      val entries: List<JsonNode> = when (val value = node.get(TaxiAnnotationsExtension.extensionKey)) {
-         null -> emptyList()
-         is ArrayNode -> value.toList()
-         else -> listOf(value)
-      }
-      return entries.map { entry ->
-         val text = if (entry.isTextual) entry.asText() else entry.toString()
-         when (val parsed = SchemaMetadataAnnotations.parse(text)) {
-            is ParseResult.Parsed -> DeclaredEntry(text, parsed.annotations.map { it.name }, parsed.written)
-            is ParseResult.Invalid -> DeclaredEntry(text, emptyList(), emptyList())
-         }
-      }
-   }
-
-   /**
-    * The entries as text, less any annotation named [name], and whether one was taken out.
-    * An entry holding several annotations keeps the others, as written.
-    */
-   private fun List<DeclaredEntry>.withoutAnnotationsNamed(name: String): Pair<List<String>, Boolean> {
-      var removed = false
-      val kept = flatMap { entry ->
-         val matches = entry.names.map { SchemaMetadataAnnotations.sameName(it, name) }
-         if (matches.none { it }) {
-            listOf(entry.text)
-         } else {
-            removed = true
-            val remaining = entry.written.filterIndexed { index, _ -> !matches[index] }
-            if (remaining.isEmpty()) emptyList() else listOf(remaining.joinToString(" "))
-         }
-      }
-      return kept to removed
    }
 
    private sealed interface Resolved {
@@ -230,5 +160,6 @@ class OpenApiSourceAnnotator : SourceAnnotator {
 
    companion object {
       private const val REF = "\$ref"
+      private val annotationsProperty = JsonAnnotationsProperty(TaxiAnnotationsExtension.extensionKey)
    }
 }

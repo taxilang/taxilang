@@ -5,6 +5,7 @@ import lang.taxi.generators.FieldName
 import lang.taxi.generators.JsonSourceDocument
 import lang.taxi.generators.Logger
 import lang.taxi.generators.MemberRef
+import lang.taxi.generators.SchemaMetadataAnnotations
 import lang.taxi.generators.SchemaMetadataTaxiDefinition
 import lang.taxi.generators.NamespacedType
 import lang.taxi.generators.SchemaTypeDeclaration
@@ -12,6 +13,7 @@ import lang.taxi.generators.TypeDefinitionHelper
 import lang.taxi.generators.avro.AvroTypeMapper.Companion.TAXI_TYPENAME
 import lang.taxi.sources.SourceCode
 import lang.taxi.sources.SourceCodeLanguages
+import lang.taxi.types.Annotation
 import lang.taxi.types.ArrayType
 import lang.taxi.types.CompilationUnit
 import lang.taxi.types.EnumDefinition
@@ -37,6 +39,11 @@ import java.nio.file.Paths
  * ([locations]), so a [lang.taxi.generators.SourceAnnotator] can write metadata back to it.
  * It's null when generating from an already-parsed [Schema], whose text - and so where
  * anything is in it - isn't known; nothing is located then.
+ *
+ * Annotations declared with `taxi.annotations` are added to the field (on a field) or to the
+ * model or enum (on a record or enum schema); problems reading them are reported to [logger].
+ * The generator's own `@AvroField` and `@AvroMessage` say how a message is read, so a
+ * declared annotation can't replace them: it's left out, with a warning.
  */
 class AvroTypeMapper(
    private val avroSchema: Schema,
@@ -47,6 +54,13 @@ class AvroTypeMapper(
 
    companion object {
       const val TAXI_TYPENAME = "taxi.dataType"
+
+      /**
+       * Annotations for the member generated from a field, record or enum, as a list of
+       * strings in Taxi annotation syntax: `"taxi.annotations": ["@Id", "@Cache(ttl = 30)"]`.
+       * A single string is accepted too. Read with [SchemaMetadataAnnotations].
+       */
+      const val TAXI_ANNOTATIONS = "taxi.annotations"
 
       val primitives = mapOf(
          Schema.Type.STRING to PrimitiveType.STRING,
@@ -68,8 +82,15 @@ class AvroTypeMapper(
    /** Where each generated field is declared in the source: the field object, as written */
    val locations: Map<MemberRef, CompilationUnit> get() = _locations.toMap()
 
-   /** Where each named record is declared, by its Avro full name, so references to it can be followed */
-   private val recordDeclarations = mutableMapOf<String, String>()
+   /** Where each named record or enum is declared, by its Avro full name, so references to it can be followed */
+   private val namedDeclarations = mutableMapOf<String, String>()
+
+   /**
+    * The annotations declared on each record, enum and field, by where they're declared. A
+    * record used by several fields is generated as several models, so this keeps a problem
+    * with its annotations from being reported once per model.
+    */
+   private val declaredAnnotations = mutableMapOf<String, List<Annotation>>()
 
    fun generateTypes(): Set<Type> {
       if (avroSchema.type == Schema.Type.ARRAY) {
@@ -99,7 +120,7 @@ class AvroTypeMapper(
       return when (schema.type) {
          Schema.Type.ARRAY -> getArrayType(schema, nameHelper, pointer)
          Schema.Type.RECORD -> getRecordType(schema, nameHelper, pointer)
-         Schema.Type.ENUM -> getEnumType(schema, nameHelper)
+         Schema.Type.ENUM -> getEnumType(schema, nameHelper, pointer)
          Schema.Type.MAP -> getMapType(schema, nameHelper, pointer)
          else -> getOrCreateScalarType(schema, nameHelper)
       }
@@ -115,12 +136,14 @@ class AvroTypeMapper(
       return MapType(PrimitiveType.STRING, valueType, CompilationUnit.unspecified())
    }
 
-   private fun getEnumType(schema: Schema, nameHelper: TypeDefinitionHelper): Type {
+   private fun getEnumType(schema: Schema, nameHelper: TypeDefinitionHelper, pointer: String): Type {
+      val declaration = namedDeclaration(schema, pointer)
       val name = nameHelper
          .appendNotNull(SchemaMetadataTaxiDefinition.ifPresent(schema.getProp(TAXI_TYPENAME)))
          .suggestName()
 
       return _generatedTypes.getOrPut(name) {
+         locateDeclaration(MemberRef.TypeRef(name.parameterizedName), declaration)
          val defaultValue = schema.enumDefault
          val symbols = schema.enumSymbols.mapIndexed { index, symbol ->
             val valueName = EnumValue.enumValueQualifiedName(name, symbol)
@@ -131,6 +154,8 @@ class AvroTypeMapper(
             EnumDefinition(
                symbols,
                typeDoc = schema.doc,
+               // The generator writes no annotations of its own on enums
+               annotations = typeAnnotations(schema, generated = emptyList()),
                compilationUnit = CompilationUnit.unspecified(),
                // This might need to be string?
                valueType = PrimitiveType.INTEGER
@@ -169,7 +194,7 @@ class AvroTypeMapper(
    }
 
    private fun getRecordType(schema: Schema, nameHelper: TypeDefinitionHelper, pointer: String): Type {
-      val declaration = recordDeclaration(schema, pointer)
+      val declaration = namedDeclaration(schema, pointer)
       val thisNameHelper =
          nameHelper.appendNotNull(SchemaMetadataTaxiDefinition.ifPresent(schema.getProp(TAXI_TYPENAME)))
       val typeName = thisNameHelper.suggestName()
@@ -182,6 +207,9 @@ class AvroTypeMapper(
          // This allows us to support recursion - the undefined type will prevent us getting into an endless loop
          val undefined = ObjectType.undefined(typeName.fullyQualifiedName)
          _generatedTypes[typeName] = undefined
+         // Only the source map is told where the record is: the model's own compilation unit
+         // holds the record's schema, which is what reads and writes its messages.
+         locateDeclaration(MemberRef.TypeRef(typeName.parameterizedName), declaration)
 
          val fields = schema.fields.mapIndexed { index, avroField: Schema.Field ->
 
@@ -208,7 +236,7 @@ class AvroTypeMapper(
                typeDoc = avroField.doc(),
                type = typeRef,
                nullable = nullable,
-               annotations = listOf(AvroFieldAnnotation.annotation(index)),
+               annotations = fieldAnnotations(schema, avroField, index, fieldSchema),
                compilationUnit = locate(MemberRef.FieldRef(typeName.parameterizedName, avroField.name()), fieldPointer)
                   ?: CompilationUnit.unspecified()
             )
@@ -220,7 +248,7 @@ class AvroTypeMapper(
                modifiers = listOf(Modifier.CLOSED),
                typeDoc = schema.doc,
                compilationUnit = avroCompilationUnit(schema, typeName, path),
-               annotations = setOf(AvroMessageAnnotation.annotation())
+               annotations = typeAnnotations(schema, generated = listOf(AvroMessageAnnotation.annotation())).toSet()
             )
          )
       }
@@ -228,17 +256,84 @@ class AvroTypeMapper(
    }
 
    /**
-    * Where the record [schema] is declared. [pointer] is where this use of it is written: the
-    * declaration itself the first time it's met (Avro requires a named type to be declared
-    * before it's referenced), and a reference by name after that. Falls back to [pointer]
-    * when the declaration wasn't met (it was inside a record that was imported rather than
-    * generated); that's a name, not an object, so the record's fields aren't located.
+    * Where the record or enum [schema] is declared. [pointer] is where this use of it is
+    * written: the declaration itself the first time it's met (Avro requires a named type to
+    * be declared before it's referenced), and a reference by name after that. Falls back to
+    * [pointer] when the declaration wasn't met (it was inside a record that was imported
+    * rather than generated); that's a name, not an object, so neither the type nor a
+    * record's fields are located.
     */
-   private fun recordDeclaration(schema: Schema, pointer: String): String {
+   private fun namedDeclaration(schema: Schema, pointer: String): String {
       if (sourceDocument?.nodeAt(pointer)?.isObject == true) {
-         recordDeclarations.putIfAbsent(schema.fullName, pointer)
+         namedDeclarations.putIfAbsent(schema.fullName, pointer)
       }
-      return recordDeclarations[schema.fullName] ?: pointer
+      return namedDeclarations[schema.fullName] ?: pointer
+   }
+
+   /**
+    * Records that the type [member] was generated from the record or enum declared at
+    * [declaration]. Every model generated from one record is located at that record, as
+    * that's where its annotations are written. Nothing is recorded when the declaration is
+    * only a reference by name ([namedDeclaration]).
+    */
+   private fun locateDeclaration(member: MemberRef.TypeRef, declaration: String) {
+      if (sourceDocument?.nodeAt(declaration)?.isObject == true) {
+         locate(member, declaration)
+      }
+   }
+
+   /**
+    * [generated], followed by the annotations the record or enum [schema] declares with
+    * `taxi.annotations` - less any that would replace a generated one, which are reported.
+    */
+   private fun typeAnnotations(schema: Schema, generated: List<Annotation>): List<Annotation> {
+      val kind = if (schema.type == Schema.Type.ENUM) "enum" else "record"
+      val declaredOn = "$kind ${schema.fullName}"
+      val declared = declaredAnnotations.getOrPut(declaredOn) {
+         SchemaMetadataAnnotations.withoutReplacementsOf(
+            kept = generated,
+            declared = SchemaMetadataAnnotations.read(schema.getObjectProp(TAXI_ANNOTATIONS), declaredOn, logger),
+            declaredOn = declaredOn,
+            logger = logger
+         )
+      }
+      return SchemaMetadataAnnotations.merge(generated, declared)
+   }
+
+   /**
+    * The generator's `@AvroField`, followed by the annotations [field] (the [index]th of
+    * [record]) declares with `taxi.annotations` - less any that would replace `@AvroField`,
+    * which are reported. [fieldSchema] is the field's type, with a nullable union unwrapped.
+    */
+   private fun fieldAnnotations(record: Schema, field: Schema.Field, index: Int, fieldSchema: Schema): List<Annotation> {
+      val generated = listOf(AvroFieldAnnotation.annotation(index))
+      val declaredOn = "field '${field.name()}' of record ${record.fullName}"
+      val declared = declaredAnnotations.getOrPut(declaredOn) {
+         warnIfAnnotationsOnFieldType(fieldSchema, declaredOn)
+         SchemaMetadataAnnotations.withoutReplacementsOf(
+            kept = generated,
+            declared = SchemaMetadataAnnotations.read(field.getObjectProp(TAXI_ANNOTATIONS), declaredOn, logger),
+            declaredOn = declaredOn,
+            logger = logger
+         )
+      }
+      return SchemaMetadataAnnotations.merge(generated, declared)
+   }
+
+   /**
+    * A field's annotations are declared on the field, not on a type schema written inline as
+    * its type (`"type": { "type": "string", ... }`), which describes only its type. Ones
+    * there would otherwise be ignored silently. A record or enum declared inline is
+    * different: its annotations are its own, and annotate the model or enum.
+    */
+   private fun warnIfAnnotationsOnFieldType(fieldSchema: Schema, declaredOn: String) {
+      val isNamedType = fieldSchema.type == Schema.Type.RECORD || fieldSchema.type == Schema.Type.ENUM
+      if (!isNamedType && fieldSchema.getObjectProp(TAXI_ANNOTATIONS) != null) {
+         logger.warn(
+            "The $TAXI_ANNOTATIONS on the type of $declaredOn has been ignored: " +
+               "a field's annotations are declared on the field, next to its name and type"
+         )
+      }
    }
 
    /**
