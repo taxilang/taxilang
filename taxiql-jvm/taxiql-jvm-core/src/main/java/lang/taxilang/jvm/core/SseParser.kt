@@ -18,8 +18,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
  * for (line in lines) {
  *     val result = parser.parseLine(line) ?: continue
  *     result.fold(
- *         onSuccess = { publisher.submit(it) },
- *         onFailure = { publisher.closeExceptionally(it); return }
+ *         onSuccess = { sink.next(it) },
+ *         onFailure = { sink.error(it); return }
  *     )
  * }
  * ```

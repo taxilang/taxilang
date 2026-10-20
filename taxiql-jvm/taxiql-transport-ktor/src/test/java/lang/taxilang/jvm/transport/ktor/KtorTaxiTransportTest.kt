@@ -417,4 +417,42 @@ class KtorTaxiTransportTest : StringSpec({
       results[0].name shouldBe "Alice"
       ex.failure.message shouldBe "Partial failure"
    }
+
+   "stream sends the request only when subscribed, and keeps results that arrive before an error" {
+      val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\nevent:error\ndata:{\"message\":\"Partial failure\"}\n\n"
+      var requestCount = 0
+      val client = mockClient {
+         requestCount++
+         respond(
+            content = sseBody,
+            status = HttpStatusCode.OK,
+            headers = headersOf(HttpHeaders.ContentType, "text/event-stream;charset=UTF-8"),
+         )
+      }
+
+      KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
+         val publisher = transport.stream(streamQuery())
+         Thread.sleep(200)
+         requestCount shouldBe 0
+
+         // Repeated, because losing the results before an error was timing-dependent
+         repeat(50) {
+            val results = mutableListOf<Person>()
+            var caughtError: Throwable? = null
+            val latch = CountDownLatch(1)
+            publisher.subscribe(object : Subscriber<Person> {
+               override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
+               override fun onNext(item: Person) = results.add(item).let {}
+               override fun onError(t: Throwable) { caughtError = t; latch.countDown() }
+               override fun onComplete() = latch.countDown()
+            })
+            latch.await(5, TimeUnit.SECONDS)
+
+            results.map { it.name } shouldBe listOf("Alice")
+            caughtError.shouldBeInstanceOf<QueryFailureException>()
+         }
+         requestCount shouldBe 50
+      }
+   }
 })
+

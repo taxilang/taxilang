@@ -11,16 +11,16 @@ import io.ktor.utils.io.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.takeWhile
 import lang.taxilang.jvm.core.QueryMessage
+import lang.taxilang.jvm.core.StreamPublisher
 import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
 import lang.taxilang.jvm.core.SseParser
 import lang.taxilang.jvm.core.responseOrError
-import org.reactivestreams.FlowAdapters
 import org.reactivestreams.Publisher
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.SubmissionPublisher
 
 /**
  * A [TaxiTransport] implementation backed by a Ktor HTTP client.
@@ -87,39 +87,22 @@ class KtorTaxiTransport(
     * The response is read as a Server-Sent Events stream. Each `data:` line is
     * expected to contain a JSON payload that is deserialized to [T].
     *
-    * The returned [Publisher] completes when the SSE stream closes, or signals
-    * an error if the connection fails.
+    * The request is sent when a subscriber subscribes, once per subscriber. Results are
+    * delivered in the order they arrive. The returned [Publisher] completes when the SSE
+    * stream closes, or signals an error - after the results before it - if the server sends
+    * an `event:error` or the connection fails.
     */
-   override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> {
-      val publisher = SubmissionPublisher<T>()
-
-      val parser = SseParser(objectMapper, query.streamType)
+   override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> = StreamPublisher { sink ->
       CoroutineScope(Dispatchers.IO).launch {
          try {
-            client.preparePost("$baseUrl/api/taxiql") {
-               contentType(ContentType.Application.Json)
-               accept(ContentType.parse("text/event-stream"))
-               authHeaderProvider().forEach { (key, value) -> header(key, value) }
-               setBody(objectMapper.writeValueAsString(QueryMessage(taxiQl = query.taxiQl, arguments = query.arguments)))
-            }.execute { response ->
-               val channel = response.bodyAsChannel()
-               while (!channel.isClosedForRead) {
-                  val line = channel.readUTF8Line() ?: break
-                  val result = parser.parseLine(line) ?: continue
-                  if (result.isFailure) {
-                     publisher.closeExceptionally(result.exceptionOrNull()!!)
-                     return@execute
-                  }
-                  publisher.submit(result.getOrThrow())
-               }
-            }
-            publisher.close()
+            flow(query)
+               .takeWhile { !sink.isCancelled }
+               .collect { sink.next(it) }
+            sink.complete()
          } catch (e: Exception) {
-            publisher.closeExceptionally(e)
+            sink.error(e)
          }
       }
-
-      return FlowAdapters.toPublisher(publisher)
    }
 
    /**

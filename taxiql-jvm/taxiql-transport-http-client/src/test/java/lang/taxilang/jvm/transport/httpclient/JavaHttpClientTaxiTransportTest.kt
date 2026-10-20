@@ -36,9 +36,11 @@ private class TestServer(responseBody: String, contentType: String) : AutoClosea
    var capturedRequestBody: String? = null
    var capturedAccept: String? = null
    var capturedAuthorization: String? = null
+   @Volatile var requestCount = 0
 
    private val server = HttpServer.create(InetSocketAddress(0), 0).also { srv ->
       srv.createContext("/") { exchange ->
+         requestCount++
          capturedPath = exchange.requestURI.path
          capturedRequestBody = exchange.requestBody.readBytes().decodeToString()
          capturedAccept = exchange.requestHeaders.getFirst("Accept")
@@ -168,6 +170,25 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
          results[0].name shouldBe "Alice"
          caughtError.shouldBeInstanceOf<QueryFailureException>()
             .failure.message shouldBe "Partial failure"
+      }
+   }
+
+   "stream sends the request only when subscribed, and keeps results that arrive before then" {
+      val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\nevent:error\ndata:{\"message\":\"Partial failure\"}\n\n"
+      TestServer(sseBody, "text/event-stream").use { server ->
+         val publisher = JavaHttpClientTaxiTransport(server.baseUrl).stream(streamQuery())
+         Thread.sleep(200)
+         server.requestCount shouldBe 0
+
+         val results = mutableListOf<Person>()
+         var caughtError: Throwable? = null
+         val latch = CountDownLatch(1)
+         publisher.subscribe(collectingAndErrorSubscriber(results, { caughtError = it }, latch))
+         latch.await(5, TimeUnit.SECONDS)
+
+         server.requestCount shouldBe 1
+         results.map { it.name } shouldBe listOf("Alice")
+         caughtError.shouldBeInstanceOf<QueryFailureException>()
       }
    }
 })
