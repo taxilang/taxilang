@@ -794,13 +794,29 @@ class Compiler(
    }
 
    fun usedTypedNamesInSource(sourceName: String): Set<QualifiedName> {
-      return tokenProcessorWithImports.tokens.tokenStore.getTypeReferencesForSourceName(sourceName).mapNotNull {
+      val tokenStore = tokenProcessorWithImports.tokens.tokenStore
+      val typeReferences = tokenStore.getTypeReferencesForSourceName(sourceName).mapNotNull {
          try {
             tokenProcessorWithImports.lookupSymbolByName(it)
          } catch (error: CompilationException) {
             null
          }
-      }.map { QualifiedName.from(it) }
+      }
+      // Annotations (eg., @HttpOperation) are parsed as a qualifiedName rather than a typeReference,
+      // but still resolve through the file's imports, so count them as usages too.
+      val annotationReferences = tokenStore.getAnnotationsForSourceName(sourceName).mapNotNull { annotation ->
+         val name = annotation.qualifiedName()?.text ?: return@mapNotNull null
+         try {
+            tokenProcessorWithImports.lookupSymbolByName(name, annotation, SymbolKind.ANNOTATION).getOrNull()
+               // An annotation may reference a plain type (eg., @Id against `type Id`), which has been
+               // permitted historically - fall back to resolving it as a type
+               ?: tokenProcessorWithImports.lookupSymbolByName(name, annotation, SymbolKind.TYPE).getOrNull()
+         } catch (error: CompilationException) {
+            null
+         }
+      }
+      return (typeReferences + annotationReferences)
+         .map { QualifiedName.from(it) }
          .toSet()
    }
 
