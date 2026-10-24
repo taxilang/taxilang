@@ -27,6 +27,35 @@ class KotlinPlugin(val buildInfo: BuildProperties?) : InternalPlugin, ModelGener
          return config.taxiVersion ?: buildInfo?.version ?: "develop"
       }
 
+   /**
+    * The Kotlin version written into the generated pom.
+    *
+    * An explicit `kotlinVersion` in taxi.conf wins. Otherwise this is the Kotlin version taxi-cli
+    * itself was built with: the root pom's `kotlin.version`, recorded into build-info.properties
+    * by the spring-boot-maven-plugin (see `additionalProperties` in taxi-cli/pom.xml). When no
+    * build info is present (tests, running from an IDE) the stdlib on the classpath - which the
+    * same property pins - is used.
+    *
+    * It must track the build rather than be a literal: `taxi-annotations` is compiled with the
+    * repo's `kotlin.version`, and a generated project on an older compiler cannot read its
+    * metadata (ORB-1249).
+    */
+   val kotlinVersion: String
+      get() {
+         return config.kotlinVersion
+            ?: buildInfo?.get(KOTLIN_VERSION_BUILD_PROPERTY)
+            ?: KotlinVersion.CURRENT.toString()
+      }
+
+   /**
+    * The Kotlin language version. Explicit config wins, otherwise `major.minor` of [kotlinVersion].
+    */
+   val kotlinLanguageVersion: String
+      get() {
+         return config.kotlinLanguageVersion
+            ?: kotlinVersion.split('.').take(2).joinToString(".")
+      }
+
    override fun setConfig(config: KotlinPluginConfig) {
       this.config = config
    }
@@ -75,7 +104,7 @@ class KotlinPlugin(val buildInfo: BuildProperties?) : InternalPlugin, ModelGener
          model.properties.set("maven.compiler.source", config.jvmTarget)
          model.properties.set("maven.compiler.target", config.jvmTarget)
 
-         model.properties.set("kotlin.version", config.kotlinVersion)
+         model.properties.set("kotlin.version", kotlinVersion)
          model.properties.set("taxi.version", taxiVersion)
 
          if (model.build == null) {
@@ -105,12 +134,27 @@ class KotlinPlugin(val buildInfo: BuildProperties?) : InternalPlugin, ModelGener
    private fun property(s: String) = "\${$s}"
 
    override val artifact = Artifact.parse("kotlin")
+
+   companion object {
+      /**
+       * Key under which the build records the Kotlin version it compiled against.
+       * Written as `build.kotlin.version` in META-INF/build-info.properties; [BuildProperties]
+       * strips the `build.` prefix.
+       */
+      const val KOTLIN_VERSION_BUILD_PROPERTY = "kotlin.version"
+   }
 }
 
 data class KotlinPluginConfig(
    val outputPath: String = "kotlin",
-   val kotlinVersion: String = "2.0.21",
-   val kotlinLanguageVersion: String = "2.0",
+   /**
+    * Defaults to the Kotlin version taxi-cli was built with - see [KotlinPlugin.kotlinVersion].
+    */
+   val kotlinVersion: String? = null,
+   /**
+    * Defaults to `major.minor` of the resolved kotlinVersion - see [KotlinPlugin.kotlinLanguageVersion].
+    */
+   val kotlinLanguageVersion: String? = null,
    val jvmTarget: String = "21",
    val maven: MavenGeneratorPluginConfig?,
    val taxiVersion: String? = null,

@@ -262,6 +262,13 @@
                   <goals>
                      <goal>build-info</goal>
                   </goals>
+                  <configuration>
+                     <additionalProperties>
+                        <!-- The Kotlin version the CLI (and taxi-annotations) is compiled with.
+                             KotlinPlugin reads it back as the default kotlinVersion for generated poms (ORB-1249). -->
+                        <kotlin.version>${kotlin.version}</kotlin.version>
+                     </additionalProperties>
+                  </configuration>
                </execution>
             </executions>
          </plugin>
