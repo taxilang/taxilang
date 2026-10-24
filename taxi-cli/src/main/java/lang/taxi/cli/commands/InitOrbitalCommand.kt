@@ -3,6 +3,7 @@ package lang.taxi.cli.commands
 import com.beust.jcommander.Parameter
 import com.beust.jcommander.Parameters
 import lang.taxi.cli.utils.log
+import lang.taxi.cli.utils.readLineOrNull
 import lang.taxi.generators.TaxiEnvironment
 import org.jline.reader.LineReader
 import org.springframework.stereotype.Component
@@ -14,12 +15,15 @@ import java.net.URI
 class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellCommand {
    override val name: String = "orbital"
 
+   // Null means "don't set ORBITAL_VERSION": the start script then uses its own default tag, so
+   // `taxi orbital` and `curl ... | bash` launch the same build (ORB-1252). Previously this was
+   // "latest" while the script defaulted to "next".
    @Parameter(
       names = ["-v", "--version"],
       required = false,
-      description = "The version of Orbital to use.  Defaults to latest if not provided"
+      description = "The version of Orbital to use.  If not provided, the start script's own default is used"
    )
-   var orbitalVersion: String = "latest"
+   var orbitalVersion: String? = null
 
    @Parameter(
       names = ["-u", "--url"],
@@ -43,7 +47,7 @@ class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellComma
       log().info("   curl -sSL $scriptUrl | bash")
 
       if (!skipConfirmation) {
-         prompt.readLine("Press enter to continue (or Ctrl+C to cancel)... ")
+         confirm()
       }
 
       log().info("Downloading start script from $scriptUrl")
@@ -54,7 +58,7 @@ class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellComma
          .directory(environment.projectRoot.toFile())
          .redirectOutput(ProcessBuilder.Redirect.INHERIT)
          .redirectError(ProcessBuilder.Redirect.INHERIT)
-         .also { it.environment()["ORBITAL_VERSION"] = orbitalVersion }
+         .also { it.environment().putAll(startScriptEnvironment()) }
          .start()
 
       process.outputStream.use { it.write(script.toByteArray()) }
@@ -63,5 +67,24 @@ class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellComma
       if (exitCode != 0) {
          log().error("The Orbital start script exited with code $exitCode")
       }
+   }
+
+   /**
+    * Waits for the user to press enter. When stdin is not an interactive terminal there is
+    * nobody to ask, so this carries on rather than crashing with an EndOfFileException.
+    */
+   internal fun confirm() {
+      val answer = prompt.readLineOrNull("Press enter to continue (or Ctrl+C to cancel)... ")
+      if (answer == null) {
+         log().info("stdin is not an interactive terminal - continuing without confirmation")
+      }
+   }
+
+   /**
+    * Environment variables passed to the start script. ORBITAL_VERSION is only set when the
+    * user asked for a specific version; otherwise the script's own default applies.
+    */
+   internal fun startScriptEnvironment(): Map<String, String> {
+      return orbitalVersion?.let { mapOf("ORBITAL_VERSION" to it) } ?: emptyMap()
    }
 }
