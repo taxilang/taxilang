@@ -1,12 +1,21 @@
 package lang.taxi.cli.init
 
+import com.beust.jcommander.JCommander
+import com.beust.jcommander.ParameterException
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.paths.shouldExist
 import io.kotest.matchers.paths.shouldNotExist
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import lang.taxi.cli.commands.InitCommand
 import lang.taxi.cli.config.CliTaxiEnvironment
+import org.jline.reader.EndOfFileException
+import org.jline.reader.LineReader
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import java.nio.file.Path
 
@@ -59,5 +68,66 @@ class ProjectInitTest {
 
       folder.resolve("taxi.conf").shouldExist()
       folder.resolve("workspace").shouldNotExist()
+   }
+
+   // ORB-1248: --includeOrbital must accept a value, so a scripted init can opt out of the prompt.
+   @Test
+   fun `includeOrbital accepts an explicit value`() {
+      parse("--includeOrbital", "false").addOptionalConfig shouldBe false
+      parse("--includeOrbital", "true").addOptionalConfig shouldBe true
+      parse("--includeOrbital=false").addOptionalConfig shouldBe false
+      parse("--includeOrbital=true", "--name", "foo").addOptionalConfig shouldBe true
+      parse("--name", "foo").addOptionalConfig.shouldBeNull()
+   }
+
+   @Test
+   fun `includeOrbital without a value is rejected with a parameter error`() {
+      // JCommander has no optional-value arity, so the bare switch is a usage error rather than a crash
+      shouldThrow<ParameterException> { parse("--includeOrbital") }
+   }
+
+   // ORB-1248: with stdin not a TTY, jline throws EndOfFileException. Prompts with a default use it.
+   @Test
+   fun `prompts fall back to their defaults when stdin is not interactive`() {
+      val command = InitCommand(nonInteractiveReader())
+      command.projectGroup = "com.test"
+      command.projectName = "test-project"
+
+      val environment = CliTaxiEnvironment.forRoot(folder, null)
+      command.execute(environment)
+
+      // Defaults: version 0.1.0, src/, include Orbital config (Y)
+      command.projectVersion shouldBe "0.1.0"
+      command.sourceDir shouldBe "src/"
+      command.addOptionalConfig shouldBe true
+      val taxiConf = folder.resolve("workspace/projects/test-project/taxi.conf")
+      taxiConf.shouldExist()
+      taxiConf.toFile().readText().shouldContain("version: 0.1.0")
+   }
+
+   @Test
+   fun `prompts without a default fail with a message naming the option when stdin is not interactive`() {
+      val command = InitCommand(nonInteractiveReader())
+      command.projectGroup = "com.test"
+      // No --name provided, and nobody to ask
+
+      val exception = shouldThrow<ParameterException> {
+         command.execute(CliTaxiEnvironment.forRoot(folder, null))
+      }
+      exception.message!!.shouldContain("--name")
+      folder.resolve("taxi.conf").shouldNotExist()
+   }
+
+   private fun parse(vararg args: String): InitCommand {
+      val command = InitCommand(mock { })
+      JCommander.newBuilder()
+         .addCommand("init", command)
+         .build()
+         .parse("init", *args)
+      return command
+   }
+
+   private fun nonInteractiveReader(): LineReader = mock {
+      on { readLine(any<String>()) } doThrow EndOfFileException()
    }
 }
