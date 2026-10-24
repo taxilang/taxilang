@@ -221,6 +221,11 @@
                   </goals>
                   <configuration>
                      <showConsoleWindow>true</showConsoleWindow>
+                     <!-- jline reaches native code (isatty, ioctl) through restricted methods. From JDK 24
+                          (JEP 472) every taxi command printed four "WARNING: A restricted method in
+                          java.lang.System has been called" lines unless native access is granted up front.
+                          The CLI runs on the class path, so the unnamed module is the one to allow (ORB-1250). -->
+                     <extraJvmArguments>--enable-native-access=ALL-UNNAMED</extraJvmArguments>
                      <programs>
                         <program>
                            <mainClass>${app.main.class}</mainClass>
