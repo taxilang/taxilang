@@ -47,6 +47,42 @@ namespace Blurg {
             QualifiedName.from("fuzz.bizz.boz")
          )
       }
+      it("counts imports that are only referenced by annotations as used") {
+         val sourceA = """
+namespace demo {
+   annotation Tagged {
+      tag : String
+   }
+   type FirstName inherits String
+   type PersonId inherits String
+}
+        """.trimIndent()
+         val schemaA = Compiler(sourceA).compile()
+         val sourceB = """
+import taxi.http.HttpOperation
+import demo.Tagged
+import demo.PersonId
+import demo.FirstName
+
+@Tagged(tag = "model")
+model Person {
+   id : PersonId
+}
+
+service PersonService {
+   @HttpOperation(url = "http://localhost/people", method = "GET")
+   operation findPeople(): Person[]
+}
+        """.trimIndent()
+         val compiler = Compiler(sourceB, sourceName = "person.taxi", importSources = listOf(schemaA))
+         compiler.compile()
+
+         val usedNames = compiler.usedTypedNamesInSource("person.taxi")
+         usedNames.should.contain(QualifiedName.from("taxi.http.HttpOperation"))
+         usedNames.should.contain(QualifiedName.from("demo.Tagged"))
+         usedNames.should.contain(QualifiedName.from("demo.PersonId"))
+         usedNames.should.not.contain(QualifiedName.from("demo.FirstName"))
+      }
       it("can import from another schema") {
          val sourceA = """
 namespace test {

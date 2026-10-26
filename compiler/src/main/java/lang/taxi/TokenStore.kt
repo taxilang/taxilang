@@ -3,6 +3,7 @@ package lang.taxi
 import com.google.common.collect.ArrayListMultimap
 import com.google.common.collect.Table
 import com.google.common.collect.TreeBasedTable
+import lang.taxi.TaxiParser.AnnotationContext
 import lang.taxi.TaxiParser.TypeReferenceContext
 import lang.taxi.types.CompilationUnit
 import lang.taxi.types.Compiled
@@ -27,7 +28,8 @@ class UnknownTokenReferenceException(val providedSourcePath: String, val current
 class TokenStore(
    private val tables: MutableMap<String, TokenTable> = mutableMapOf<String, TokenTable>(),
    private val typeReferencesBySourceName: ArrayListMultimap<String, TypeReferenceContext> = ArrayListMultimap.create<String, TypeReferenceContext>(),
-   private val namedSymbolDeclarations: ArrayListMultimap<String, ParserRuleContext> = ArrayListMultimap.create<String, ParserRuleContext>()
+   private val namedSymbolDeclarations: ArrayListMultimap<String, ParserRuleContext> = ArrayListMultimap.create<String, ParserRuleContext>(),
+   private val annotationsBySourceName: ArrayListMultimap<String, AnnotationContext> = ArrayListMultimap.create<String, AnnotationContext>()
 ) {
 
    companion object {
@@ -37,12 +39,14 @@ class TokenStore(
             ArrayListMultimap.create<String, TypeReferenceContext>()
 
          val namedSymbolDeclarations = ArrayListMultimap.create<String, ParserRuleContext>()
+         val annotationsBySourceName = ArrayListMultimap.create<String, AnnotationContext>()
          members.forEach { tokenStore ->
             tables.putAll(tokenStore.tables)
             typeReferencesBySourceName.putAll(tokenStore.typeReferencesBySourceName)
             namedSymbolDeclarations.putAll(tokenStore.namedSymbolDeclarations)
+            annotationsBySourceName.putAll(tokenStore.annotationsBySourceName)
          }
-         return TokenStore(tables, typeReferencesBySourceName, namedSymbolDeclarations)
+         return TokenStore(tables, typeReferencesBySourceName, namedSymbolDeclarations, annotationsBySourceName)
       }
    }
 
@@ -114,14 +118,27 @@ class TokenStore(
       return typeReferencesBySourceName[normalized]
    }
 
+   /**
+    * Annotation usages (eg., `@HttpOperation(...)`) in the source.
+    * The grammar parses an annotation as a qualifiedName rather than a typeReference,
+    * so these aren't captured in [getTypeReferencesForSourceName], but they still
+    * resolve through the file's imports and count as a usage of the imported symbol.
+    */
+   fun getAnnotationsForSourceName(sourceName: String): List<AnnotationContext> {
+      val normalized = SourceNames.normalize(sourceName)
+      return annotationsBySourceName[normalized]
+   }
+
    fun insert(sourceName: String, rowNumber: RowIndex, columnIndex: ColumnIndex, context: ParserRuleContext) {
       val sourcePath = SourceNames.normalize(sourceName)
       tables.getOrPut(sourcePath, { TreeBasedTable.create() })
          .put(rowNumber, columnIndex, context)
 
       appendNamedSymbolReference(context)
-      if (context is TypeReferenceContext) {
-         typeReferencesBySourceName[sourceName].add(context)
+      when (context) {
+         is TypeReferenceContext -> typeReferencesBySourceName[sourceName].add(context)
+         is AnnotationContext -> annotationsBySourceName[sourcePath].add(context)
+         else -> {}
       }
    }
 

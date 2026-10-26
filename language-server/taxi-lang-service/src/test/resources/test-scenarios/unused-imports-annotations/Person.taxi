@@ -1,0 +1,21 @@
+import taxi.http.HttpOperation
+import demo.Tagged
+import demo.PersonId
+import demo.FirstName
+
+@Tagged(tag = "model")
+model Person {
+   @Tagged(tag = "field")
+   id : PersonId
+}
+
+@Tagged(tag = "service")
+service PersonService {
+   @HttpOperation(url = "http://localhost/people", method = "GET")
+   operation findPeople(): Person[]
+}
+
+@HttpOperation(url = "http://localhost/people/all", method = "GET")
+query FindAllPeople {
+   find { Person[] }
+}
