@@ -59,6 +59,45 @@ class MavenPomProjectTest {
       model.properties.getProperty("taxi.version").should.equal("0.5.0")
    }
 
+   // ORB-1249: the generated pom must compile against taxi-annotations, which is built with the
+   // repo's kotlin.version - so the default has to be the version taxi-cli was built with, not a literal.
+   @Test
+   fun `defaults kotlin version to the version recorded by the build`() {
+      copyProject("samples/maven-minimal")
+      val buildProperties = BuildProperties(Properties().apply {
+         setProperty(KotlinPlugin.KOTLIN_VERSION_BUILD_PROPERTY, "9.8.7")
+      })
+      executeBuild(folder!!.toPath(), listOf(KotlinPlugin(buildProperties)))
+      val model = loadMavenModel()
+
+      model.properties.getProperty("kotlin.version").shouldBe("9.8.7")
+      model.dependencies.first { it.artifactId == "kotlin-stdlib" }.version.shouldBe("\${kotlin.version}")
+      model.build.plugins.first { it.artifactId == "kotlin-maven-plugin" }.version.shouldBe("\${kotlin.version}")
+   }
+
+   @Test
+   fun `falls back to the kotlin stdlib on the classpath when there is no build info`() {
+      copyProject("samples/maven-minimal")
+      executeBuild(folder!!.toPath(), listOf(KotlinPlugin(BuildProperties(Properties()))))
+      val model = loadMavenModel()
+
+      model.properties.getProperty("kotlin.version").shouldBe(KotlinVersion.CURRENT.toString())
+   }
+
+   @Test
+   fun `an explicit kotlinVersion in taxi conf wins over the build default`() {
+      copyProject("samples/maven-fixed-kotlin-version")
+      val buildProperties = BuildProperties(Properties().apply {
+         setProperty(KotlinPlugin.KOTLIN_VERSION_BUILD_PROPERTY, "9.8.7")
+      })
+      val plugin = KotlinPlugin(buildProperties)
+      executeBuild(folder!!.toPath(), listOf(plugin))
+      val model = loadMavenModel()
+
+      model.properties.getProperty("kotlin.version").shouldBe("1.9.25")
+      plugin.kotlinLanguageVersion.shouldBe("1.9")
+   }
+
    @Test
    fun `uses defaults when not provided`() {
       copyProject("samples/maven-minimal")
