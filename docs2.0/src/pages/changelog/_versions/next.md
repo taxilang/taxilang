@@ -1,11 +1,11 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-10-19
+releaseDate: 2026-10-26
 title: next release notes
 ---
 ## next
-2026-10-19
+2026-10-26
 
 ### Bug Fixes
 
@@ -15,8 +15,10 @@ title: next release notes
 * **ci:** pause Maven Central publishing and move all npm publishing to trusted publishing ([51d6f1f](https://gitlab.com/taxi-lang/taxi-lang/commit/51d6f1fa41cf5abae519f2ce9dd546ab27b45a8a))
 * **ci:** publish codegen npm packages with npm trusted publishing ([4d9b3bf](https://gitlab.com/taxi-lang/taxi-lang/commit/4d9b3bf7d890a577a2617282291e1f78158fa651))
 * **ci:** resolve Maven dependencies via Google's Maven Central mirror ([caebb71](https://gitlab.com/taxi-lang/taxi-lang/commit/caebb718534d23ca777fa835611d0cadfb2af6b0))
+* **cli:** init/orbital/kotlin-plugin fixes (ORB-1248, ORB-1249, ORB-1250, ORB-1252) ([d8589a4](https://gitlab.com/taxi-lang/taxi-lang/commit/d8589a4c69b0fd135b3437e805dc16e9bc0617c8))
 * **compiler:** only consider symbols of the requested kind when resolving short names ([a4e5dc2](https://gitlab.com/taxi-lang/taxi-lang/commit/a4e5dc2f31fab3fddc27c89a252c56333a801667))
 * **core-types:** compute definitionHash for types that refer to themselves ([a7d0237](https://gitlab.com/taxi-lang/taxi-lang/commit/a7d02370e757ab0396268cb9599cf3923f5a2eae))
+* **lsp:** imports used only by annotations are no longer reported as unused (ORB-1268) ([a36e685](https://gitlab.com/taxi-lang/taxi-lang/commit/a36e6859e14cd33d0eba8771adf1031119d5bc4e))
 * **openapi:** generate taxi from OpenAPI 3.1 specs ([72fc489](https://gitlab.com/taxi-lang/taxi-lang/commit/72fc4899762e77c8bde13471e7eb9dac2d918444))
 
 
