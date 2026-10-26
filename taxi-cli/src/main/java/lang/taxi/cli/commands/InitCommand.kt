@@ -1,9 +1,11 @@
 package lang.taxi.cli.commands
 
 import com.beust.jcommander.Parameter
+import com.beust.jcommander.ParameterException
 import com.beust.jcommander.Parameters
 import com.google.common.io.Resources
 import lang.taxi.cli.utils.log
+import lang.taxi.cli.utils.readLineOrNull
 import lang.taxi.generators.TaxiEnvironment
 import lang.taxi.packages.ProjectName
 import lang.taxi.packages.TaxiPackageProject
@@ -15,7 +17,8 @@ import org.springframework.stereotype.Component
 import java.nio.file.Files
 
 @Component
-@Parameters(commandDescription = "Creates a new taxi project in the current directory")
+// separators = "=" lets callers write --includeOrbital=false as well as --includeOrbital false
+@Parameters(commandDescription = "Creates a new taxi project in the current directory", separators = "=")
 class InitCommand(private val reader: LineReader) : ProjectlessShellCommand {
    override val name: String = "init"
 
@@ -47,29 +50,41 @@ class InitCommand(private val reader: LineReader) : ProjectlessShellCommand {
    )
    lateinit var sourceDir: String
 
+   // arity = 1: JCommander treats a Boolean parameter without an explicit arity as a bare switch,
+   // which makes it impossible to opt out from a script (--includeOrbital false was rejected, so
+   // a non-interactive init always hit the prompt). The value is now required:
+   //   --includeOrbital true | --includeOrbital=false
+   // JCommander has no "optional value" arity, so the bare --includeOrbital form is no longer accepted.
    @Parameter(
       names = ["--includeOrbital"],
+      arity = 1,
       required = false,
-      description = "Add optional Orbital config (Nebula, connections.conf, and Orbital dependencies)"
+      description = "Add optional Orbital config (Nebula, connections.conf, and Orbital dependencies). " +
+         "Takes true or false (eg., --includeOrbital false). Will prompt if not provided"
    )
    var addOptionalConfig: Boolean? = null
 
    override fun execute(environment: TaxiEnvironment) {
 
       if (!this::projectGroup.isInitialized) {
-         projectGroup = reader.readWithDefault("Project group (eg., com.acme)")
+         projectGroup = reader.readWithDefault("Project group (eg., com.acme)", option = "--group")
       }
       if (!this::projectName.isInitialized) {
-         projectName = reader.readWithDefault("Project name")
+         projectName = reader.readWithDefault("Project name", option = "--name")
       }
       if (!this::projectVersion.isInitialized) {
-         projectVersion = reader.readWithDefault("Project version", default = "0.1.0")
+         projectVersion = reader.readWithDefault("Project version", option = "--version", default = "0.1.0")
       }
       if (!this::sourceDir.isInitialized) {
-         sourceDir = reader.readWithDefault("Source directory",default = "src/")
+         sourceDir = reader.readWithDefault("Source directory", option = "--src", default = "src/")
       }
       if (addOptionalConfig == null) {
-         val response = reader.readWithDefault("Include optional Orbital config?", default = "Y", options = listOf("Y","N")) ?: "Y"
+         val response = reader.readWithDefault(
+            "Include optional Orbital config?",
+            option = "--includeOrbital",
+            default = "Y",
+            options = listOf("Y", "N")
+         )
          addOptionalConfig = response.equals("Y", ignoreCase = true)
       }
 
@@ -157,8 +172,16 @@ class InitCommand(private val reader: LineReader) : ProjectlessShellCommand {
    }
 }
 
+/**
+ * Prompts for a value, re-prompting until a valid answer is given.
+ *
+ * When stdin is exhausted (not a TTY, or a script has stopped piping answers) the [default]
+ * is used. A prompt with no default cannot be answered non-interactively, so it fails with a
+ * message naming the command line [option] to pass instead.
+ */
 private fun LineReader.readWithDefault(
    prompt: String,
+   option: String,
    default: String? = null,
    options: List<String> = emptyList()
 ): String {
@@ -172,7 +195,15 @@ private fun LineReader.readWithDefault(
    val promptWithDefault = "$prompt $optionsAndDefault: "
 
    fun promptUser(): String {
-      val readValue = this.readLine(promptWithDefault).let { if (it.isNullOrEmpty()) default else it }
+      val input = this.readLineOrNull(promptWithDefault)
+      if (input == null) {
+         // stdin is exhausted (not a TTY), so there is nobody to ask. Use the default, or explain
+         // which option to pass instead of dying with an EndOfFileException.
+         return default ?: throw ParameterException(
+            "No value provided for '$prompt' and stdin is not an interactive terminal. Pass it with $option"
+         )
+      }
+      val readValue = input.ifEmpty { default }
 
       // validate
       return when {

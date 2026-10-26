@@ -65,6 +65,17 @@ You'll be prompted with basic project details to name and create your new taxi p
 * Project name: `hello-world` ⏎
 * Project version: ⏎  (Defaults are fine)
 * Source directory:  ⏎ (Defaults are fine)
+* Include optional Orbital config?: ⏎ (Defaults to `Y`)
+
+Each prompt can also be answered on the command line, which is useful in scripts:
+
+```bash
+taxi init --group demo --name hello-world --includeOrbital false
+```
+
+Note that `--includeOrbital` takes an explicit `true` or `false` (`--includeOrbital=false` also works).
+When stdin is not an interactive terminal, prompts that have a default use it, and prompts that
+don't (`--group`, `--name`) fail with a message naming the option to pass.
 
 A new `taxi.conf` has now been created, as follows:
 
