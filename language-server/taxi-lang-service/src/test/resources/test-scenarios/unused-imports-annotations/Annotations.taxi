@@ -1,0 +1,7 @@
+namespace demo {
+   annotation Tagged {
+      tag : String
+   }
+   type FirstName inherits String
+   type PersonId inherits String
+}
