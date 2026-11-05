@@ -112,9 +112,11 @@ class TaxiLanguageServer(
                setChangeNotifications(true)
             })
             // `.` fires completion for method-style extension calls (`s.<caret>`) and
-            // namespace-qualified names (`demo.<caret>`). Other keystrokes rely on the client's
-            // word-based auto-trigger.
-            capabilities.completionProvider = CompletionOptions(false, listOf("."))
+            // namespace-qualified names (`demo.<caret>`).
+            // `:` fires completion for member references (`call MyService::<caret>`) and for the
+            // type after a field name (`name : <caret>`).
+            // Other keystrokes rely on the client's word-based auto-trigger.
+            capabilities.completionProvider = CompletionOptions(false, listOf(".", ":"))
          } catch (e: Exception) {
             client.logMessage(
                MessageParams(

@@ -5,7 +5,6 @@ import lang.taxi.lsp.completion.TypeCompletionBuilder
 import lang.taxi.lsp.completion.engine.CompletionContext
 import lang.taxi.lsp.completion.engine.CompletionRuleProvider
 import lang.taxi.lsp.completion.toMarkup
-import lang.taxi.services.Service
 import lang.taxi.services.ServiceMember
 import lang.taxi.types.Arrays
 import lang.taxi.types.QualifiedName
@@ -19,15 +18,15 @@ import org.eclipse.lsp4j.CompletionItemKind
  * Completes the target of a mutating `call`:
  *
  *  - `find { Film } call <caret>`               -> the services (from the [QueryCompletionDataSource]).
- *  - `call FilmService::<caret>`                -> that service's callable members (operations, query
- *                                                  operations, streams, tables), labelled by member
- *                                                  name with the signature + typedoc as detail/doc.
+ *  - `call FilmService::<caret>`                -> that service's write operations (the only operations
+ *                                                  a `call` accepts), labelled by member name with the
+ *                                                  signature + typedoc as detail/doc.
  *
  * An intact `call Svc::op` parses to a [TaxiParser.MutationContext], but the half-typed `Svc::<caret>`
  * reparses as an `expressionGroup memberReference`, so the provider attaches to both the mutation node
  * (service list, while no target is chosen) and the member reference node (member list), resolving the
  * service from whichever shape the LHS landed in. It also serves the member references inside
- * `using { Svc::<caret> }`.
+ * `using { Svc::<caret> }`, where every callable member (not just write operations) is offered.
  */
 class QueryCallCompletionProvider(
    private val typeCompletionBuilder: TypeCompletionBuilder
@@ -52,7 +51,16 @@ class QueryCallCompletionProvider(
       when (node) {
          is TaxiParser.MutationContext -> serviceItems(context)
          is TaxiParser.MemberReferenceContext ->
-            context.serviceForMemberReference(node)?.let { memberItems(context, it) } ?: emptyList()
+            context.serviceForMemberReference(node)?.let { service ->
+               val members = if (context.isInsideServiceRestrictions(node)) {
+                  context.queryDataSource.callableMembers(service)
+               } else {
+                  // Outside `using { }` / `excluding { }`, a `Svc::member` reference is the target of a
+                  // `call`, which only accepts write operations.
+                  context.queryDataSource.writeOperations(service)
+               }
+               memberItems(members)
+            } ?: emptyList()
 
          else -> emptyList()
       }
@@ -62,8 +70,8 @@ class QueryCallCompletionProvider(
          typeCompletionBuilder.buildCompletionItem(service, service.toQualifiedName(), context.decorators)
       }
 
-   private fun memberItems(context: CompletionContext, service: Service): List<CompletionItem> =
-      context.queryDataSource.callableMembers(service).map { member ->
+   private fun memberItems(members: List<ServiceMember>): List<CompletionItem> =
+      members.map { member ->
          CompletionItem(member.name).apply {
             kind = CompletionItemKind.Method
             insertText = member.name

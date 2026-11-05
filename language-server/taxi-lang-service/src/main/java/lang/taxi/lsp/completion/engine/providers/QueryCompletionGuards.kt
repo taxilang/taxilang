@@ -123,7 +123,8 @@ fun CompletionContext.enclosingQueryForPostBodySlot(node: ParserRuleContext): Ta
  * True when the caret is inside a `query <name> { <caret> }` body, where the query directives
  * (`find` / `stream` / `given`) are the legal completions. An empty or half-typed query body does not
  * parse into a query context (it reparses as a top-level object value), so this scans the source: find
- * the nearest enclosing `{`, and check the tokens before it read `query <name>`.
+ * the nearest enclosing `{`, check that at most a partial word has been typed after it, and check the
+ * tokens before it read `query <name>`.
  */
 fun CompletionContext.isQueryDirectiveBodySlot(): Boolean {
    val prefix = textBeforeCaret ?: return false
@@ -138,6 +139,10 @@ fun CompletionContext.isQueryDirectiveBodySlot(): Boolean {
       i--
    }
    if (i < 0) return false
+   // Only the start of the body is a directive slot: nothing typed yet, or a half-typed directive.
+   // Once the body has content (eg., `find { Film } call Svc::wri<caret>`), it is not.
+   val typedInBody = prefix.substring(i + 1).trim()
+   if (typedInBody.any { !(it.isLetterOrDigit() || it == '_') }) return false
    var j = i - 1
    // skip whitespace before '{'
    while (j >= 0 && prefix[j].isWhitespace()) j--

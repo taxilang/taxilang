@@ -9,6 +9,7 @@ import lang.taxi.utils.log
 import org.eclipse.lsp4j.CompletionItem
 import org.eclipse.lsp4j.CompletionList
 import org.eclipse.lsp4j.CompletionParams
+import org.eclipse.lsp4j.CompletionTriggerKind
 import org.eclipse.lsp4j.jsonrpc.messages.Either
 import java.util.concurrent.CompletableFuture
 
@@ -55,12 +56,24 @@ class ProviderRegistryCompletionService(
             importDecorator = importDecorator,
             queryDataSource = queryDataSourceFactory.create(compilationResult, lastSuccessfulCompilation),
          )
-         router.complete(context)
+         if (isSingleColonTrigger(context)) emptyList() else router.complete(context)
       } catch (e: Exception) {
          log().error("Completion request failed - returning no completions", e)
          emptyList()
       }
       return CompletableFuture.completedFuture(Either.forLeft(items.toMutableList()))
+   }
+
+   /**
+    * `:` is a trigger character so that typing `MyService::` opens the member list straight away.
+    * A single `:` (eg., `name :`, or a colon typed in a comment) should not pop up a list, so those
+    * requests return nothing. Completions the user asks for explicitly are unaffected.
+    */
+   private fun isSingleColonTrigger(context: CompletionContext): Boolean {
+      val completionContext = context.params.context ?: return false
+      if (completionContext.triggerKind != CompletionTriggerKind.TriggerCharacter) return false
+      if (completionContext.triggerCharacter != ":") return false
+      return context.textBeforeCaret?.endsWith("::") != true
    }
 
    companion object {

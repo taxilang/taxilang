@@ -1,0 +1,22 @@
+# `call Svc::wri<caret>` inside a named query (`query Q { ... }`). The caret is inside the query's
+# braces, but the body already has content, so this is not the slot for the `find` / `stream` /
+# `given` directives - the service's write operations are offered instead.
+source: |
+  model Film {
+     title : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+     write operation saveFilm(Film) : Film
+  }
+  query Q {
+     find { Film } call FilmService::sav<caret>
+  }
+expect:
+  contains:
+    - "saveFilm"
+  absent:
+    - "getFilms"
+    - "find"
+    - "stream"
+    - "given"

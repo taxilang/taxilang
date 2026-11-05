@@ -1,17 +1,19 @@
-# Ticket 3 (mid-typing): `call FilmService::get<caret>` - the member reference has parsed into a
-# MutationContext; the service is resolved from `mutation.typeReference()` and its members are offered
-# (the client filters by the typed `get`).
+# Ticket 3 (mid-typing): `call FilmService::sav<caret>` - the member reference has parsed into a
+# MutationContext; the service is resolved from `mutation.typeReference()` and its write operations
+# are offered (the client filters by the typed `sav`).
 source: |
   model Film {
      title : String
   }
   service FilmService {
      operation getFilms() : Film[]
+     write operation saveFilm(Film) : Film
   }
-  find { Film } call FilmService::get<caret>
+  find { Film } call FilmService::sav<caret>
 expect:
   contains:
-    - "getFilms"
+    - "saveFilm"
   absent:
+    - "getFilms"
     - "String"
     - "Film"

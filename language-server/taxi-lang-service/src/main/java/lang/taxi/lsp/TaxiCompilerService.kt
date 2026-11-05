@@ -34,6 +34,7 @@ import java.net.URI
 import java.nio.file.Path
 import java.time.Duration
 import java.util.*
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 class TaxiCompilerService(
@@ -49,6 +50,16 @@ class TaxiCompilerService(
 
    private val lastSuccessfulCompilationResult: AtomicReference<CompilationResult> = AtomicReference();
    private val lastCompilationResult: AtomicReference<CompilationResult> = AtomicReference();
+
+   /**
+    * Counts edits to [sources]. Every source update bumps it, and each compilation remembers the
+    * count it compiled, so we can tell whether [lastCompilationResult] reflects the latest text.
+    */
+   private val sourceVersion = AtomicLong(0)
+
+   /** The [sourceVersion] that [lastCompilationResult] was compiled from (-1 before any compilation). */
+   @Volatile
+   private var lastCompiledSourceVersion: Long = -1
 
    private val tokenCache: CompilerTokenCache = CompilerTokenCache(
       // MP 27-Nov-24: Removing this, as it hasn't seemed to work.
@@ -90,7 +101,9 @@ class TaxiCompilerService(
          .bufferTimeout(50, Duration.ofMillis(500))
          .map { _ ->
             try {
-               compile()
+               // A request (eg., completion) may already have compiled the latest text - reuse it
+               // rather than compiling the same sources twice.
+               lastCompilationResultIfUpToDate() ?: compile()
             } catch (e: Exception) {
                val writer = StringWriter()
                val printWriter = PrintWriter(writer)
@@ -182,6 +195,7 @@ class TaxiCompilerService(
       )
       this.sources.clear()
       this.charStreams.clear()
+      sourceVersion.incrementAndGet()
       try {
          // TODO.. starting to refactor to support mutliple taxi projects in VSCode
          this.taxiProjects = this.workspaceSourceService.loadProjects()
@@ -280,6 +294,7 @@ class TaxiCompilerService(
    private fun updateSource(uri: URI, content: String) {
       this.sources[uri] = content
       this.charStreams[uri] = CharStreams.fromString(content, uri.toASCIIString())
+      sourceVersion.incrementAndGet()
    }
 
    fun updateSource(path: String, content: String) {
@@ -291,6 +306,7 @@ class TaxiCompilerService(
    }
 
    fun compile(): CompilationResult {
+      val compiledSourceVersion = sourceVersion.get()
       val (charStreams, compiler) = buildCompiler()
       val stopwatch = Stopwatch.createStarted()
       val compilationResult = try {
@@ -310,11 +326,24 @@ class TaxiCompilerService(
             listOf(CompilationError(1, 1, e.message ?: e.localizedMessage, null))
          )
       }
-      lastCompilationResult.set(compilationResult)
-      if (compilationResult.successful) {
-         lastSuccessfulCompilationResult.set(compilationResult)
+      synchronized(this) {
+         // Compilations can run concurrently (the background compile, and on-demand compiles from
+         // requests). Don't let one that compiled older text replace a result from newer text.
+         if (compiledSourceVersion >= lastCompiledSourceVersion) {
+            lastCompilationResult.set(compilationResult)
+            lastCompiledSourceVersion = compiledSourceVersion
+            if (compilationResult.successful) {
+               lastSuccessfulCompilationResult.set(compilationResult)
+            }
+         }
       }
       return compilationResult
+   }
+
+   /** The last compilation result, if it was compiled from the current sources; otherwise null. */
+   private fun lastCompilationResultIfUpToDate(): CompilationResult? {
+      val result = lastCompilationResult.get() ?: return null
+      return if (lastCompiledSourceVersion == sourceVersion.get()) result else null
    }
 
    private fun buildCompiler(): Pair<List<CharStream>, Compiler> {
@@ -329,11 +358,15 @@ class TaxiCompilerService(
       return Pair(charStreams, compiler)
    }
 
+   /**
+    * Returns a compilation of the current sources.
+    *
+    * Edits are compiled in the background after a short delay, so a request that arrives straight
+    * after a keystroke (eg., completion after typing `::`) would otherwise see the text from before
+    * the keystroke. When the sources have changed since the last compilation, we compile now.
+    */
    fun getOrComputeLastCompilationResult(): CompilationResult {
-      if (lastCompilationResult.get() == null) {
-         compile()
-      }
-      return lastCompilationResult.get()
+      return lastCompilationResultIfUpToDate() ?: compile()
    }
 
    /**

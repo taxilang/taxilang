@@ -3,6 +3,7 @@ package lang.taxi.lsp.completion.engine
 import lang.taxi.TaxiDocument
 import lang.taxi.lsp.CompilationResult
 import lang.taxi.services.Operation
+import lang.taxi.services.OperationScope
 import lang.taxi.services.QueryOperation
 import lang.taxi.services.Service
 import lang.taxi.services.ServiceMember
@@ -50,7 +51,8 @@ interface QueryCompletionDataSource {
 
    /**
     * The members callable as `Service::member` - operations, query operations, streams and tables.
-    * These are the completion targets inside `call Svc::<caret>` and `using { Svc::<caret> }`.
+    * These are the completion targets inside `using { Svc::<caret> }` (a `call` only offers
+    * [writeOperations]).
     * - OSS: `service.members`.
     * - Orbital: the service's `RemoteOperation`s, mapped to taxi [ServiceMember]s.
     */
@@ -62,6 +64,14 @@ interface QueryCompletionDataSource {
     * - Orbital: the service's non-query `RemoteOperation`s.
     */
    fun operations(service: Service): List<Operation> = service.operations
+
+   /**
+    * The write operations of a service - the only valid targets of a `call` statement (the compiler
+    * rejects `call` on read operations, query operations, streams and tables).
+    * - OSS / Orbital: [operations] filtered to [OperationScope.MUTATION].
+    */
+   fun writeOperations(service: Service): List<Operation> =
+      operations(service).filter { it.scope == OperationScope.MUTATION }
 
    /**
     * The query operations of a service.

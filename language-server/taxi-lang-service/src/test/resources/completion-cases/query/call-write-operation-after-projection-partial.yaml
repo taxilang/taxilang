@@ -1,0 +1,48 @@
+# `call Svc::` on its own line, after a `given {}` clause and an array projection (`}[]`), with
+# a partly typed `Svc::wri<caret>`. Only the service's write operations are offered - the compiler rejects
+# `call` on read operations.
+source: |
+  type DebtorCode inherits String
+  type InvoiceNumber inherits String
+  type InvoiceStatus inherits String
+  type MoneyAmount inherits Decimal
+  type InvoiceDueDate inherits Date
+  type DebtorLegalName inherits String
+  type CompanyRegistrationNumber inherits String
+  type AccountId inherits String
+  type PaymentTermsCode inherits String
+  model Invoice {
+     invoiceNumber : InvoiceNumber
+     debtorCode : DebtorCode
+  }
+  model InvoiceReport {
+     invoiceNumber : InvoiceNumber
+  }
+  service InvoiceService {
+     operation getInvoices(DebtorCode) : Invoice[]
+  }
+  service ParquetReportsBucket {
+     operation readInvoiceReports() : InvoiceReport[]
+     write operation writeInvoiceReport(InvoiceReport[]) : InvoiceReport[]
+  }
+  given { debtorCode : DebtorCode = 'D001922' }
+  find { Invoice[] } as {
+     invoiceNumber : InvoiceNumber
+     status : InvoiceStatus
+     amount : MoneyAmount
+     dueDate : InvoiceDueDate
+     customer : DebtorLegalName
+     companyNumber : CompanyRegistrationNumber
+    crmAccount : AccountId
+    paymentTerms : PaymentTermsCode
+  }[]
+  call ParquetReportsBucket::wri<caret>
+expect:
+  contains:
+    - "writeInvoiceReport"
+  absent:
+    - "readInvoiceReports"
+    - "getInvoices"
+    - "String"
+    - "Invoice"
+    - "upperCase"

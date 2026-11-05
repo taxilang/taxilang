@@ -33,5 +33,19 @@ class TaxiLanguageServerCapabilitiesSpec : DescribeSpec({
          completionProvider.shouldNotBeNull()
          completionProvider.triggerCharacters.shouldContain(".")
       }
+
+      it("declares ':' as a completion trigger character, so clients fire completion after `call MyService::`") {
+         val workspace = Files.createTempDirectory("lsp-capabilities").toFile()
+         workspace.deleteOnExit()
+         File(workspace, "source.taxi").writeText("type Name inherits String")
+         val server = TaxiLanguageServer()
+         server.connect(mock<LanguageClient> { })
+         val result = server.initialize(InitializeParams().apply {
+            rootUri = workspace.toURI().toString()
+         }).get()
+
+         result.capabilities.completionProvider.shouldNotBeNull()
+            .triggerCharacters.shouldContain(":")
+      }
    }
 })
