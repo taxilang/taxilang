@@ -10,6 +10,7 @@ import lang.taxi.TaxiParser
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.expressions.Expression
+import lang.taxi.messages.Severity
 import lang.taxi.policies.Policy
 import lang.taxi.policies.PolicyOperationScope
 import lang.taxi.policies.PolicyRule
@@ -220,9 +221,58 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
       if (bareExpression != null) {
          return compileBareExpressionRule(bareExpression, target, expressionCompiler).map { listOf(it) }
       }
-      return body.policyRuleSet().map { compilePolicyRule(it, target, expressionCompiler) }
+      val ruleTokens = body.policyRuleSet()
+      tokenProcessor.errors.addAll(deprecatedScopeKeywordWarnings(ruleTokens))
+      return ruleTokens.map { compilePolicyRule(it, target, expressionCompiler) }
          .invertEitherList()
          .flattenErrors()
+         .map { rules -> removeRulesHiddenByExternal(rules, ruleTokens) }
+   }
+
+   private fun deprecatedScopeKeywordWarnings(ruleTokens: List<TaxiParser.PolicyRuleSetContext>): List<CompilationError> {
+      return ruleTokens.mapNotNull { it.policyScope() }.map { scopeToken ->
+         CompilationError(
+            scopeToken.toCompilationUnit(),
+            "The '${scopeToken.text}' keyword on policy rules is deprecated. It has no effect and will be removed in a future release. Remove it from this rule.",
+            severity = Severity.WARNING
+         )
+      }
+   }
+
+   /**
+    * Applies to the read rules of a policy against a type, which shape the data returned.
+    *
+    * Orbital currently picks the first read rule marked `external`, or the first read rule
+    * if none is marked `external`.
+    * Future versions will ignore the keyword and just pick the first read rule.
+    *
+    * So that both pick the same rule, when there is an `external` read rule we keep only the first
+    * one, and drop the other read rules (they are never applied), with a warning on each.
+    * Policies without an `external` rule are left as they are.
+    *
+    * Rules that decide whether something may happen are never dropped, as every one of them is checked.
+    */
+   @Suppress("DEPRECATION")
+   private fun removeRulesHiddenByExternal(
+      rules: List<PolicyRule>,
+      ruleTokens: List<TaxiParser.PolicyRuleSetContext>
+   ): List<PolicyRule> {
+      val rulesWithTokens = rules.zip(ruleTokens)
+      val firstExternalRule = rules.firstOrNull {
+         it.kind == PolicyRuleKind.TRANSFORM && it.policyScope == PolicyOperationScope.EXTERNAL
+      } ?: return rules
+
+      val (keptRules, droppedRules) = rulesWithTokens.partition { (rule, _) ->
+         rule.kind != PolicyRuleKind.TRANSFORM || rule === firstExternalRule
+      }
+      tokenProcessor.errors.addAll(droppedRules.map { (_, ruleToken) ->
+         CompilationError(
+            ruleToken.toCompilationUnit(),
+            "This rule is never applied, because another read rule in this policy is marked 'external'. It has been left out of the compiled policy. Remove this rule, or remove the 'external' keyword and put the rule you want first.",
+            severity = Severity.WARNING
+         )
+      })
+      return keptRules.map { (rule, _) -> rule }
    }
 
    /**
@@ -253,6 +303,9 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
       target: PolicyTarget,
       expressionCompiler: ExpressionCompiler
    ): Either<List<CompilationError>, PolicyRule> {
+      // The deprecated internal / external keyword. It's only recorded on read rules of type policies,
+      // which is the only place it was ever accepted before it was deprecated.
+      @Suppress("DEPRECATION")
       val policyScope = PolicyOperationScope.parse(policyRule.policyScope()?.text)
       val declaredOperationScope = policyRule.operationScope()?.text?.let { OperationScope.forToken(it) }
       val expressionGroup = policyRule.expressionGroup()
@@ -268,14 +321,6 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
                }
 
                OperationScope.MUTATION -> {
-                  if (policyScope != null) {
-                     return listOf(
-                        CompilationError(
-                           policyRule.policyScope().start,
-                           "`${policyScope.symbol}` can only be used on read rules. Write rules apply to every write, wherever it comes from"
-                        )
-                     ).left()
-                  }
                   compileGuard(expressionGroup, target, expressionCompiler).map { expression ->
                      PolicyRule(OperationScope.MUTATION, null, expression, PolicyRuleKind.GUARD)
                   }
@@ -284,14 +329,6 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
          }
 
          is PolicyTarget.ServiceTarget, is PolicyTarget.MemberTarget -> {
-            if (policyScope != null) {
-               return listOf(
-                  CompilationError(
-                     policyRule.policyScope().start,
-                     "${describe(target)}, so `${policyScope.symbol}` can't be used here. `internal` and `external` are only supported on read rules of policies against a type"
-                  )
-               ).left()
-            }
             if (target is PolicyTarget.MemberTarget && declaredOperationScope != null) {
                // Tables and streams can be read from and written to, so they accept either keyword
                val memberScope = when (val member = target.member) {
