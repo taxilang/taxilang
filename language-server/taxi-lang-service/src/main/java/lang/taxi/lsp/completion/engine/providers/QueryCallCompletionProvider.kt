@@ -63,17 +63,19 @@ class QueryCallCompletionProvider(
       }
 
    private fun memberItems(context: CompletionContext, service: Service): List<CompletionItem> =
-      context.queryDataSource.callableMembers(service).map { member ->
-         CompletionItem(member.name).apply {
-            kind = CompletionItemKind.Method
-            insertText = member.name
-            detail = memberSignature(member)
-            documentation = listOfNotNull(memberSignature(member), member.typeDoc)
-               .joinToString("\n\n")
-               .toMarkup()
-         }
-      }
+      context.queryDataSource.callableMembers(service).map { serviceMemberCompletionItem(it) }
 }
+
+/** A completion item for a service member, labelled by its name, with its signature and docs. */
+internal fun serviceMemberCompletionItem(member: ServiceMember): CompletionItem =
+   CompletionItem(member.name).apply {
+      kind = CompletionItemKind.Method
+      insertText = member.name
+      detail = memberSignature(member)
+      documentation = listOfNotNull(memberSignature(member), member.typeDoc)
+         .joinToString("\n\n")
+         .toMarkup()
+   }
 
 /** A readable `name(param: Type, ...): ReturnType` signature for a service member. */
 internal fun memberSignature(member: ServiceMember): String {

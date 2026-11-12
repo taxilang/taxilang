@@ -13,8 +13,8 @@ import org.eclipse.lsp4j.CompletionItem
  * It covers the [DEFAULT_GENERIC_CONTEXT_CLASSES] and stands down where a more specific provider owns
  * the caret (inside an annotation's parens, inside an import, in a collection-option sort-direction
  * slot, completing a `synonym of` target, at an `@` annotation-name slot, inside a service member
- * reference / `using` block, or in a `query { }` directive body), so its broad type list does not
- * drown those narrower answers.
+ * reference / `using` block, in a `query { }` directive body, or after `against` in a policy), so its
+ * broad type list does not drown those narrower answers.
  *
  * Function suggestions come from the current (possibly empty) document, so whether stdlib functions
  * appear depends on how much of the file compiled: a badly-broken source yields no document and hence
@@ -36,7 +36,8 @@ class TypeAndFunctionCompletionProvider(
          !context.isServiceMemberReferenceSlot(node) &&
          !context.isInsideServiceRestrictions(node) &&
          !context.isQueryDirectiveBodySlot() &&
-         !context.isMethodCallReceiverSlot(node)
+         !context.isMethodCallReceiverSlot(node) &&
+         !context.isPolicyTargetSlot(node)
    }
 
    override fun provide(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> {

@@ -1,0 +1,23 @@
+# `policy P against <caret> { }` - the body is already written. With no target, the caret resolves to the
+# policy's name, but the target is still the position being completed.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against <caret> {
+  }
+expect:
+  contains:
+    - "Trade"
+    - "TransferAmount"
+    - "PaymentService"
+    - "String"
+  absent:
+    - "concat"
+    - "getBalance"

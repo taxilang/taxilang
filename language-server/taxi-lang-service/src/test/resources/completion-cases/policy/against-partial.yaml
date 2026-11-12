@@ -1,0 +1,21 @@
+# `policy P against Pay<caret>` - a partly typed target. The same list is offered (the client filters by `Pay`).
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against Pay<caret>
+expect:
+  contains:
+    - "Trade"
+    - "TransferAmount"
+    - "PaymentService"
+    - "String"
+  absent:
+    - "concat"
+    - "getBalance"

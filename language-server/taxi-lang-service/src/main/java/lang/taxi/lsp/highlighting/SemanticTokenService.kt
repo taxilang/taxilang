@@ -1,8 +1,13 @@
 package lang.taxi.lsp.highlighting
 
+import lang.taxi.TaxiDocument
 import lang.taxi.TaxiLexer
+import lang.taxi.TaxiParser
 import lang.taxi.TaxiParser.TypeKindContext
 import lang.taxi.lsp.CompilationResult
+import lang.taxi.lsp.utils.compiledPolicyTarget
+import lang.taxi.lsp.utils.enclosingPolicyTarget
+import lang.taxi.policies.PolicyTarget
 import org.antlr.v4.runtime.ParserRuleContext
 import org.antlr.v4.runtime.RuleContext
 import org.antlr.v4.runtime.Token
@@ -88,17 +93,29 @@ class SemanticTokenService {
       uri: String,
       range: Range?
    ): CompletableFuture<SemanticTokens> {
-      val tokenTable = lastCompilationResult.compiler.tokens.tokenStore.tokenTable(uri)
-      val rootToken = tokenTable.values().first()
-      val semanticTokens = semanticTokensFromContext(rootToken)
+      val semanticTokens = highlightTokens(lastCompilationResult, lastSuccessfulCompilation, uri)
       val tokensInVsCodeFormat = semanticTokens.flatMap { it.toIntArray() }
       return CompletableFuture.completedFuture(SemanticTokens(tokensInVsCodeFormat))
+   }
+
+   fun highlightTokens(
+      lastCompilationResult: CompilationResult,
+      lastSuccessfulCompilation: CompilationResult?,
+      uri: String
+   ): List<SemanticHighlightToken> {
+      val tokenTable = lastCompilationResult.compiler.tokens.tokenStore.tokenTable(uri)
+      val rootToken = tokenTable.values().first()
+      // Used to work out what a name refers to (eg: whether a policy targets a type or a service).
+      // The current compilation comes first, as it matches what is in the editor.
+      val documents = listOfNotNull(lastCompilationResult.document, lastSuccessfulCompilation?.document)
+      return semanticTokensFromContext(rootToken, documents = documents)
    }
 
    fun semanticTokensFromContext(
       ctx: ParserRuleContext,  // The parsed context from your compiler
       tokenTypes: List<String> = SemanticTokenTypes.ALL,
-      tokenModifiers: List<String> = SemanticTokenModifiers.ALL
+      tokenModifiers: List<String> = SemanticTokenModifiers.ALL,
+      documents: List<TaxiDocument> = emptyList()
    ): List<SemanticHighlightToken> {
       val semanticTokens = mutableListOf<SemanticHighlightToken>()
       var prevLine = 0
@@ -122,7 +139,7 @@ class SemanticTokenService {
                   punctuation.contains(token.type) -> TaxiSemanticTokenType.PUNCTUATION
                   // Example mappings - adjust based on your Taxi grammar
                   token.type == TaxiLexer.IdentifierToken -> {
-                     getIdentifierKind(child, token)
+                     getIdentifierKind(child, token, documents)
                   }
 
                   TaxiLexer.ruleNames.getOrNull(token.type)?.startsWith("T__") ?: false -> {
@@ -165,14 +182,18 @@ class SemanticTokenService {
 
             is ParserRuleContext -> {
                // Recursively process nested contexts
-               semanticTokens.addAll(semanticTokensFromContext(child, tokenTypes, tokenModifiers))
+               semanticTokens.addAll(semanticTokensFromContext(child, tokenTypes, tokenModifiers, documents))
             }
          }
       }
       return semanticTokens
    }
 
-   private fun getIdentifierKind(child: TerminalNode, token: Token): TaxiSemanticTokenType {
+   private fun getIdentifierKind(child: TerminalNode, token: Token, documents: List<TaxiDocument>): TaxiSemanticTokenType {
+      val policyTarget = enclosingPolicyTarget(child.parent as? ParserRuleContext)
+      if (policyTarget != null) {
+         policyTargetTokenType(child, policyTarget, documents)?.let { return it }
+      }
       return when {
          child.parent is TypeKindContext && token.text == "model" -> TaxiSemanticTokenType.MODEL
          child.parent is TypeKindContext && token.text == "type" -> TaxiSemanticTokenType.TYPE
@@ -183,6 +204,47 @@ class SemanticTokenService {
          }
       }
    }
+
+   /**
+    * The token type for a name in a policy's target, according to what it refers to:
+    *  - `against Trade`                     -> Trade is a type
+    *  - `against PaymentService`            -> PaymentService is a service
+    *  - `against PaymentService::transfer`  -> PaymentService is a service, transfer is an operation
+    *
+    * Names elsewhere in the target (eg: type arguments) return null, and get the default token type.
+    */
+   private fun policyTargetTokenType(
+      child: TerminalNode,
+      policyTarget: TaxiParser.PolicyTargetContext,
+      documents: List<TaxiDocument>
+   ): TaxiSemanticTokenType? {
+      val identifier = child.parent as? TaxiParser.IdentifierContext ?: return null
+      return when (identifier.parent) {
+         // The member, in Service::member
+         policyTarget -> TaxiSemanticTokenType.OPERATION
+         // The service, in Service::member
+         policyTarget.qualifiedName() -> TaxiSemanticTokenType.SERVICE
+         // A bare name, which is either a type or a service
+         policyTarget.typeReference()?.qualifiedName() -> {
+            val declaration = policyTarget.parent as? TaxiParser.PolicyDeclarationContext
+            val compiledTarget = declaration?.let { compiledPolicyTarget(it, documents) }
+            when {
+               compiledTarget is PolicyTarget.ServiceTarget -> TaxiSemanticTokenType.SERVICE
+               compiledTarget is PolicyTarget.TypeTarget -> TaxiSemanticTokenType.TYPE
+               // The policy didn't compile, so fall back to looking for a service with this name
+               isServiceName(policyTarget.typeReference().qualifiedName().text, documents) -> TaxiSemanticTokenType.SERVICE
+               else -> TaxiSemanticTokenType.TYPE
+            }
+         }
+
+         else -> null
+      }
+   }
+
+   private fun isServiceName(name: String, documents: List<TaxiDocument>): Boolean =
+      documents.any { document ->
+         document.services.any { it.qualifiedName == name || it.toQualifiedName().typeName == name }
+      }
 
    private fun buildModifiers(
       context: RuleContext?,
