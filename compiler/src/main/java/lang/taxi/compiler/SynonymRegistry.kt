@@ -13,11 +13,13 @@ import java.util.*
 class SynonymRegistry<TDefinition>(typeSystem: TypeSystem) {
    private val graph = ValueGraphBuilder.undirected().build<EnumValueQualifiedName, TDefinition>()
    fun registerSynonyms(qualifiedName: EnumValueQualifiedName, synonyms: List<EnumValueQualifiedName>, token: TDefinition) {
-      if (synonyms.isEmpty()) {
+      // A value declared as a synonym of itself adds nothing (and the graph doesn't allow it)
+      val otherValues = synonyms.filter { it != qualifiedName }
+      if (otherValues.isEmpty()) {
          return
       }
-      (synonyms + qualifiedName).forEach { graph.addNode(it) }
-      synonyms.forEach { synonym ->
+      (otherValues + qualifiedName).forEach { graph.addNode(it) }
+      otherValues.forEach { synonym ->
          graph.putEdgeValue(qualifiedName, synonym, token)
       }
 
