@@ -22,7 +22,9 @@ import lang.taxi.services.Service
 import lang.taxi.text
 import lang.taxi.toCompilationUnit
 import lang.taxi.toCompilationUnits
+import lang.taxi.types.ArrayType
 import lang.taxi.types.PrimitiveType
+import lang.taxi.types.Type
 import lang.taxi.utils.flattenErrors
 import lang.taxi.utils.invertEitherList
 import org.antlr.v4.runtime.ParserRuleContext
@@ -103,7 +105,7 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
       typeReference: TaxiParser.TypeReferenceContext
    ): Either<List<CompilationError>, PolicyTarget> {
       val typeErrors = when (val typeResult = tokenProcessor.parseType(namespace, typeReference)) {
-         is Either.Right -> return PolicyTarget.TypeTarget(typeResult.value).right()
+         is Either.Right -> return typeTarget(typeResult.value, typeReference)
          is Either.Left -> typeResult.value
       }
       val name = typeReference.qualifiedName().identifier().text()
@@ -131,6 +133,32 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
          ).left()
       }
       return PolicyTarget.ServiceTarget(service).right()
+   }
+
+   /**
+    * A policy against a primitive type (such as String, or String[]) is not allowed.
+    * Every value of that kind would match it, so it can't be applied in a meaningful way.
+    * Authors should declare a semantic type (eg: `type Title inherits String`) and target that instead.
+    */
+   private fun typeTarget(
+      type: Type,
+      typeReference: TaxiParser.TypeReferenceContext
+   ): Either<List<CompilationError>, PolicyTarget> {
+      var memberType = type
+      while (memberType is ArrayType) {
+         memberType = memberType.memberType
+      }
+      if (memberType is PrimitiveType) {
+         val name = memberType.toQualifiedName().typeName
+         return listOf(
+            CompilationError(
+               typeReference.start,
+               "Policies can't be declared against ${typeReference.text}, as $name is a primitive type. " +
+                  "Declare a semantic type (eg: type CustomerName inherits $name), use it in your models, and declare the policy against that type instead"
+            )
+         ).left()
+      }
+      return PolicyTarget.TypeTarget(type).right()
    }
 
    private fun resolveMemberTarget(

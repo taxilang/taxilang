@@ -612,4 +612,84 @@ class PolicySpec : DescribeSpec({
             .shouldContainMessage("Service PaymentService does not have a member called refund")
       }
    }
+
+   describe("policies against primitive types") {
+      it("is an error to declare a policy against a primitive type") {
+         """
+         policy NamesPolicy against String {
+            write { false }
+         }
+         """.validated()
+            .shouldContainMessage("Policies can't be declared against String, as String is a primitive type. Declare a semantic type (eg: type CustomerName inherits String), use it in your models, and declare the policy against that type instead")
+      }
+
+      it("is an error to declare a policy against an array of a primitive type") {
+         """
+         policy NamesPolicy against Int[] {
+            read { null }
+         }
+         """.validated()
+            .shouldContainMessage("Policies can't be declared against Int[], as Int is a primitive type. Declare a semantic type (eg: type CustomerName inherits Int), use it in your models, and declare the policy against that type instead")
+      }
+
+      it("permits a policy against a semantic type that inherits a primitive") {
+         """
+         type Title inherits String
+         policy TitlePolicy against Title {
+            write { false }
+         }
+         """.compiled()
+            .policy("TitlePolicy")
+            .target.shouldBeInstanceOf<PolicyTarget.TypeTarget>()
+            .type.qualifiedName.shouldBe("Title")
+      }
+
+      it("permits a policy against an array of a model") {
+         """
+         model Film {}
+         policy FilmsPolicy against Film[] {
+            write { false }
+         }
+         """.compiled()
+            .policy("FilmsPolicy")
+            .target.shouldBeInstanceOf<PolicyTarget.TypeTarget>()
+            .type.qualifiedName.shouldBe("lang.taxi.Array")
+      }
+   }
+
+   describe("whether a policy applies to reads and writes") {
+      val schema = """
+         model Film {}
+         service FilmsService {
+            operation getFilms():Film[]
+            write operation saveFilm(Film):Film
+         }
+      """.trimIndent()
+
+      fun appliesTo(policy: String): Pair<Boolean, Boolean> {
+         val compiled = "$schema\n$policy".compiled().policies.single()
+         return compiled.appliesToReads to compiled.appliesToWrites
+      }
+
+      it("on a type policy, a rule with no keyword applies to reads only") {
+         appliesTo("policy P against Film { { Film } }").shouldBe(true to false)
+         appliesTo("policy P against Film { read { Film } }").shouldBe(true to false)
+      }
+
+      it("on a type policy, a write rule applies to writes only") {
+         appliesTo("policy P against Film { write { false } }").shouldBe(false to true)
+         appliesTo("policy P against Film { read { Film } write { false } }").shouldBe(true to true)
+      }
+
+      it("on a service policy, a rule with no keyword applies to reads and writes") {
+         appliesTo("policy P against FilmsService { { false } }").shouldBe(true to true)
+         appliesTo("policy P against FilmsService { read { false } }").shouldBe(true to false)
+         appliesTo("policy P against FilmsService { write { false } }").shouldBe(false to true)
+      }
+
+      it("on a member policy, a single expression applies to reads and writes") {
+         appliesTo("policy P against FilmsService::saveFilm { false }").shouldBe(true to true)
+         appliesTo("policy P against FilmsService::saveFilm { write { false } }").shouldBe(false to true)
+      }
+   }
 })

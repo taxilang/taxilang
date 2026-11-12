@@ -155,6 +155,23 @@ A write rule that returns something else is a compile error:
 Write rules decide whether a write is permitted, so they must return Boolean (true to permit, false to deny).
 ```
 
+### Policies against primitive types are not allowed
+
+A policy can't be declared against a primitive type such as `String` or `Int`, or an array of one (eg: `String[]`).
+This is a compile error. Instead, declare a semantic type, use it in your models, and declare the policy against it:
+
+```taxi
+type CustomerName inherits String
+
+model Customer {
+   name : CustomerName
+}
+
+policy CustomerNamePolicy against CustomerName {
+   write { false }
+}
+```
+
 ## Policies against a service
 
 A policy against a service decides whether the service's operations may be called.

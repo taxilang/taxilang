@@ -24,6 +24,31 @@ data class Policy(
    @Deprecated("Policies can target services and service members as well as types. Use target instead.")
    val targetType: Type?
       get() = (target as? PolicyTarget.TypeTarget)?.type
+
+   /**
+    * True if this policy has a rule that applies when data is read.
+    *
+    * That's a `read` rule, or a rule with no `read` or `write` keyword.
+    * (On a type policy, a rule with no keyword is a read rule. On a service or member policy,
+    * a rule with no keyword applies to both reads and writes.)
+    */
+   val appliesToReads: Boolean
+      get() = rules.any { it.operationScope == null || it.operationScope == OperationScope.READ_ONLY }
+
+   /**
+    * True if this policy has a rule that applies when data is written.
+    *
+    * That's a `write` rule, or - on a service or member policy only - a rule with no
+    * `read` or `write` keyword, as those apply to both reads and writes.
+    */
+   val appliesToWrites: Boolean
+      get() = rules.any { rule ->
+         when (rule.operationScope) {
+            OperationScope.MUTATION -> true
+            OperationScope.READ_ONLY -> false
+            null -> target !is PolicyTarget.TypeTarget
+         }
+      }
 }
 
 /**
