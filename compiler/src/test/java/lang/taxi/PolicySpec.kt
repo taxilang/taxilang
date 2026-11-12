@@ -4,6 +4,8 @@ import io.kotest.assertions.fail
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -14,6 +16,12 @@ import lang.taxi.expressions.LiteralExpression
 import lang.taxi.expressions.ProjectingExpression
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.policies.PolicyOperationScope
+import lang.taxi.policies.PolicyRuleKind
+import lang.taxi.policies.PolicyTarget
+import lang.taxi.services.Operation
+import lang.taxi.services.QueryOperation
+import lang.taxi.services.Stream
+import lang.taxi.services.Table
 import lang.taxi.services.OperationScope
 import lang.taxi.types.ObjectType
 import lang.taxi.types.WhenExpression
@@ -42,7 +50,8 @@ class PolicySpec : DescribeSpec({
          }
          """.compiled()
             .policy("AllAccessFilms")
-         policy.targetType.qualifiedName.shouldBe("Film")
+         policy.target.shouldBeInstanceOf<PolicyTarget.TypeTarget>()
+            .type.qualifiedName.shouldBe("Film")
          val rule = policy.rules.single()
          rule.policyScope.shouldBe(PolicyOperationScope.EXTERNAL)
          rule.operationScope.shouldBe(OperationScope.READ_ONLY)
@@ -175,6 +184,432 @@ class PolicySpec : DescribeSpec({
                }
             }
            """.compiled()
+      }
+   }
+
+   describe("rule kinds on type policies") {
+      it("compiles read rules, and rules with no keyword, as transforms") {
+         val policy = """
+         model Film {}
+         policy FilmsPolicy against Film {
+            read { Film }
+            { Film }
+         }
+         """.compiled()
+            .policy("FilmsPolicy")
+         policy.rules.shouldHaveSize(2)
+         policy.rules.forEach { rule ->
+            rule.kind.shouldBe(PolicyRuleKind.TRANSFORM)
+            rule.operationScope.shouldBe(OperationScope.READ_ONLY)
+         }
+      }
+
+      it("compiles write rules as guards, with this referring to the instance being written") {
+         val policy = """
+         type DeskId inherits String
+         model Trade {
+            desk : DeskId
+         }
+         model UserInfo {
+            desk : DeskId
+         }
+         policy TradePolicy against Trade (user: UserInfo) -> {
+            read { Trade }
+            write { user.desk == this.desk }
+         }
+         """.compiled()
+            .policy("TradePolicy")
+         val writeRule = policy.rules.single { it.operationScope == OperationScope.MUTATION }
+         writeRule.kind.shouldBe(PolicyRuleKind.GUARD)
+         writeRule.expression.returnType.qualifiedName.shouldBe("lang.taxi.Boolean")
+         policy.rules.single { it.operationScope == OperationScope.READ_ONLY }
+            .kind.shouldBe(PolicyRuleKind.TRANSFORM)
+      }
+
+      it("permits a write rule that throws an error") {
+         """
+         model Trade {}
+         policy TradePolicy against Trade {
+            write { throw("Trades are read only") }
+         }
+         """.compiled()
+            .policy("TradePolicy")
+            .rules.single().kind.shouldBe(PolicyRuleKind.GUARD)
+      }
+
+      it("exposes the target type through the deprecated targetType accessor") {
+         val policy = """
+         model Film {}
+         policy FilmsPolicy against Film {
+            read { Film }
+         }
+         """.compiled()
+            .policy("FilmsPolicy")
+         @Suppress("DEPRECATION")
+         policy.targetType.shouldNotBeNull().qualifiedName.shouldBe("Film")
+      }
+
+      it("is an error if a write rule does not return a Boolean") {
+         """
+         model Film {}
+         policy FilmsPolicy against Film {
+            write { Film }
+         }
+         """.validated()
+            .shouldContainMessage("Write rules decide whether a write is permitted, so they must return Boolean (true to permit, false to deny). This rule returns Film")
+      }
+
+      it("is an error to use internal or external on a write rule") {
+         """
+         model Film {}
+         policy FilmsPolicy against Film {
+            write external { true }
+         }
+         """.validated()
+            .shouldContainMessage("`external` can only be used on read rules. Write rules apply to every write, wherever it comes from")
+      }
+
+      it("is an error to use a single expression as the body of a type policy") {
+         """
+         model Film {}
+         policy FilmsPolicy against Film {
+            Film
+         }
+         """.validated()
+            .shouldContainMessage("Film is a type, so its rules must be declared in read { } or write { } blocks. A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation)")
+      }
+   }
+
+   describe("policies against services") {
+      val schema = """
+         type UserGroup inherits String
+         model UserInfo {
+            groups : UserGroup[]
+         }
+         model Customer {
+            id : CustomerId inherits String
+         }
+         service CustomerService {
+            operation findCustomer(CustomerId):Customer
+            write operation saveCustomer(Customer):Customer
+         }
+      """.trimIndent()
+
+      it("compiles a policy against a service, with every rule as a guard") {
+         val policy = """
+         $schema
+         policy CustomerServiceAccess against CustomerService (user: UserInfo) -> {
+            read { true }
+            write { user.groups.contains('ADMIN') }
+            { user.groups.contains('STAFF') }
+         }
+         """.compiled()
+            .policy("CustomerServiceAccess")
+         policy.target.shouldBeInstanceOf<PolicyTarget.ServiceTarget>()
+            .service.qualifiedName.shouldBe("CustomerService")
+         @Suppress("DEPRECATION")
+         policy.targetType.shouldBeNull()
+         policy.rules.shouldHaveSize(3)
+         policy.rules.forEach { it.kind.shouldBe(PolicyRuleKind.GUARD) }
+         policy.rules.map { it.operationScope }.shouldBe(listOf(OperationScope.READ_ONLY, OperationScope.MUTATION, null))
+      }
+
+      it("only has the declared inputs in scope, with no this") {
+         val policy = """
+         $schema
+         policy CustomerServiceAccess against CustomerService (user: UserInfo) -> {
+            read { user.groups.contains('ADMIN') }
+         }
+         """.compiled()
+            .policy("CustomerServiceAccess")
+         policy.inputs.map { it.name }.shouldBe(listOf("user"))
+      }
+
+      it("has no inputs when none are declared") {
+         """
+         $schema
+         policy CustomerServiceAccess against CustomerService {
+            write { false }
+         }
+         """.compiled()
+            .policy("CustomerServiceAccess")
+            .inputs.shouldBeEmpty()
+      }
+
+      it("is an error to reference this in a service policy") {
+         """
+         $schema
+         policy CustomerServiceAccess against CustomerService {
+            read { this.id == 'foo' }
+         }
+         """.validated()
+            .shouldNotBeEmpty()
+      }
+
+      it("compiles a policy declared before the service it targets") {
+         """
+         policy CustomerServiceAccess against CustomerService {
+            write { false }
+         }
+         $schema
+         """.compiled()
+            .policy("CustomerServiceAccess")
+            .target.shouldBeInstanceOf<PolicyTarget.ServiceTarget>()
+      }
+
+      it("resolves a service in another namespace") {
+         val policy = listOf(
+            """
+            namespace com.customers
+            $schema
+            """.trimIndent(),
+            """
+            import com.customers.CustomerService
+            namespace com.policies
+
+            policy CustomerServiceAccess against CustomerService {
+               write { false }
+            }
+            """.trimIndent()
+         ).compiled()
+            .policy("com.policies.CustomerServiceAccess")
+         policy.target.shouldBeInstanceOf<PolicyTarget.ServiceTarget>()
+            .service.qualifiedName.shouldBe("com.customers.CustomerService")
+      }
+
+      it("is an error if a rule does not return a Boolean") {
+         """
+         $schema
+         policy CustomerServiceAccess against CustomerService {
+            read { 'hello' }
+         }
+         """.validated()
+            .shouldContainMessage("CustomerService is a service, so policy rules must return Boolean (true to permit, false to deny). Type mismatch. Type of lang.taxi.String is not assignable to type lang.taxi.Boolean")
+      }
+
+      it("is an error if a rule returns a non-Boolean value from an input") {
+         """
+         $schema
+         policy CustomerServiceAccess against CustomerService (user: UserInfo) -> {
+            read { user.groups }
+         }
+         """.validated()
+            .shouldContainMessage("CustomerService is a service, so policy rules must return Boolean (true to permit, false to deny). Type mismatch. Type of lang.taxi.Array<UserGroup> is not assignable to type lang.taxi.Boolean")
+      }
+
+      it("permits a when expression that returns Boolean or throws") {
+         """
+         $schema
+         policy CustomerServiceAccess against CustomerService (user: UserInfo) -> {
+            write {
+               when {
+                  user.groups.contains('ADMIN') -> true
+                  else -> throw('Only admins can write customers')
+               }
+            }
+         }
+         """.compiled()
+            .policy("CustomerServiceAccess")
+            .rules.single().kind.shouldBe(PolicyRuleKind.GUARD)
+      }
+
+      it("is an error to use internal or external") {
+         """
+         $schema
+         policy CustomerServiceAccess against CustomerService {
+            read internal { true }
+         }
+         """.validated()
+            .shouldContainMessage("CustomerService is a service, so `internal` can't be used here. `internal` and `external` are only supported on read rules of policies against a type")
+      }
+
+      it("is an error to use a single expression as the body") {
+         """
+         $schema
+         policy CustomerServiceAccess against CustomerService {
+            true
+         }
+         """.validated()
+            .shouldContainMessage("CustomerService is a service, so its rules must be declared in read { } or write { } blocks. A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation)")
+      }
+
+      it("is an error if the target is neither a type nor a service") {
+         """
+         policy Foo against Unknown {
+            read { true }
+         }
+         """.validated()
+            .shouldContainMessage("Unknown is not a type or service")
+      }
+   }
+
+   describe("policies against service members") {
+      val schema = """
+         type UserGroup inherits String
+         model UserInfo {
+            groups : UserGroup[]
+         }
+         type TransferAmount inherits Decimal
+         type AccountId inherits String
+         type PaymentQuery inherits String
+         model Payment {
+            amount : TransferAmount
+         }
+         service PaymentService {
+            operation getBalance(AccountId):TransferAmount
+            write operation transfer(AccountId, TransferAmount):Payment
+            table payments : Payment[]
+            stream paymentEvents : Stream<Payment>
+            vyneQl query paymentQuery(body:PaymentQuery):Payment[] with capabilities {
+               filter(==,in,like),
+               sum,
+               count
+            }
+         }
+      """.trimIndent()
+
+      it("compiles a single expression body as a guard that applies to the member") {
+         val policy = """
+         $schema
+         policy TransferLimit against PaymentService::transfer (user: UserInfo, amount: TransferAmount) -> {
+            amount <= 10000 || user.groups.contains('SENIOR_TELLER')
+         }
+         """.compiled()
+            .policy("TransferLimit")
+         val target = policy.target.shouldBeInstanceOf<PolicyTarget.MemberTarget>()
+         target.service.qualifiedName.shouldBe("PaymentService")
+         target.member.shouldBeInstanceOf<Operation>().name.shouldBe("transfer")
+
+         val rule = policy.rules.single()
+         rule.kind.shouldBe(PolicyRuleKind.GUARD)
+         rule.operationScope.shouldBeNull()
+         rule.policyScope.shouldBeNull()
+         policy.inputs.map { it.name to it.type.qualifiedName }.shouldBe(
+            listOf("user" to "UserInfo", "amount" to "TransferAmount")
+         )
+      }
+
+      it("permits a rule whose keyword matches the operation's scope") {
+         val doc = """
+         $schema
+         policy TransferAccess against PaymentService::transfer {
+            write { true }
+         }
+         policy BalanceAccess against PaymentService::getBalance {
+            read { true }
+         }
+         """.compiled()
+         doc.policy("TransferAccess").rules.single().operationScope.shouldBe(OperationScope.MUTATION)
+         doc.policy("BalanceAccess").rules.single().operationScope.shouldBe(OperationScope.READ_ONLY)
+      }
+
+      it("permits either keyword on a table") {
+         val policy = """
+         $schema
+         policy PaymentsTable against PaymentService::payments {
+            read { true }
+            write { false }
+         }
+         """.compiled()
+            .policy("PaymentsTable")
+         policy.target.shouldBeInstanceOf<PolicyTarget.MemberTarget>()
+            .member.shouldBeInstanceOf<Table>()
+         policy.rules.map { it.operationScope }.shouldBe(listOf(OperationScope.READ_ONLY, OperationScope.MUTATION))
+      }
+
+      it("can target a stream and a query operation") {
+         val doc = """
+         $schema
+         policy EventsPolicy against PaymentService::paymentEvents {
+            true
+         }
+         policy QueryPolicy against PaymentService::paymentQuery {
+            false
+         }
+         """.compiled()
+         doc.policy("EventsPolicy").target.shouldBeInstanceOf<PolicyTarget.MemberTarget>()
+            .member.shouldBeInstanceOf<Stream>()
+         doc.policy("QueryPolicy").target.shouldBeInstanceOf<PolicyTarget.MemberTarget>()
+            .member.shouldBeInstanceOf<QueryOperation>()
+      }
+
+      it("is an error if a keyword contradicts the operation's scope") {
+         """
+         $schema
+         policy TransferAccess against PaymentService::transfer {
+            read { true }
+         }
+         """.validated()
+            .shouldContainMessage("PaymentService::transfer is a service member that writes, so it can't have a read rule")
+      }
+
+      it("is an error to use a write rule on a query operation") {
+         """
+         $schema
+         policy QueryPolicy against PaymentService::paymentQuery {
+            write { true }
+         }
+         """.validated()
+            .shouldContainMessage("PaymentService::paymentQuery is a service member that reads, so it can't have a write rule")
+      }
+
+      it("treats an operation with no scope keyword as a read") {
+         """
+         $schema
+         policy BalanceAccess against PaymentService::getBalance {
+            write { true }
+         }
+         """.validated()
+            .shouldContainMessage("PaymentService::getBalance is a service member that reads, so it can't have a write rule")
+      }
+
+      it("is an error if a rule does not return a Boolean") {
+         """
+         $schema
+         policy TransferLimit against PaymentService::transfer (amount: TransferAmount) -> {
+            amount
+         }
+         """.validated()
+            .shouldContainMessage("PaymentService::transfer is a service member, so policy rules must return Boolean (true to permit, false to deny). Type mismatch. Type of TransferAmount is not assignable to type lang.taxi.Boolean")
+      }
+
+      it("is an error to use internal or external") {
+         """
+         $schema
+         policy TransferAccess against PaymentService::transfer {
+            write external { true }
+         }
+         """.validated()
+            .shouldContainMessage("PaymentService::transfer is a service member, so `external` can't be used here. `internal` and `external` are only supported on read rules of policies against a type")
+      }
+
+      it("is an error if the service does not exist") {
+         """
+         policy Foo against UnknownService::transfer {
+            true
+         }
+         """.validated()
+            .shouldContainMessage("UnknownService is not a service. Only members of a service can be targeted using Name::member")
+      }
+
+      it("is an error to target a member of a type") {
+         """
+         $schema
+         policy Foo against Payment::amount {
+            true
+         }
+         """.validated()
+            .shouldContainMessage("Payment is not a service. Only members of a service can be targeted using Name::member")
+      }
+
+      it("is an error if the member does not exist") {
+         """
+         $schema
+         policy Foo against PaymentService::refund {
+            true
+         }
+         """.validated()
+            .shouldContainMessage("Service PaymentService does not have a member called refund")
       }
    }
 })

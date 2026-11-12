@@ -2,44 +2,78 @@ package lang.taxi.compiler
 
 import arrow.core.Either
 import arrow.core.flatMap
+import arrow.core.left
+import arrow.core.right
 import lang.taxi.CompilationError
+import lang.taxi.ErrorCodes
 import lang.taxi.TaxiParser
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.fields.FieldTypeSpec
+import lang.taxi.expressions.Expression
 import lang.taxi.policies.Policy
 import lang.taxi.policies.PolicyOperationScope
 import lang.taxi.policies.PolicyRule
+import lang.taxi.policies.PolicyRuleKind
+import lang.taxi.policies.PolicyTarget
+import lang.taxi.services.Operation
 import lang.taxi.services.OperationScope
+import lang.taxi.services.QueryOperation
+import lang.taxi.services.Service
+import lang.taxi.text
+import lang.taxi.toCompilationUnit
 import lang.taxi.toCompilationUnits
 import lang.taxi.types.PrimitiveType
-import lang.taxi.types.Type
 import lang.taxi.utils.flattenErrors
 import lang.taxi.utils.invertEitherList
+import org.antlr.v4.runtime.ParserRuleContext
 
+/**
+ * Compiles a policy declaration.
+ *
+ * A policy can target:
+ *  - a type (eg: `against Trade`). Read rules shape the data returned, and write rules
+ *    decide whether an instance may be written.
+ *  - a service (eg: `against CustomerService`). Every rule decides whether a member of the service may be called.
+ *  - a single service member (eg: `against PaymentService::transfer`). Every rule decides
+ *    whether that member may be called.
+ *
+ * Rules that decide whether something may happen ("guards") must return a Boolean.
+ */
 class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
-   fun compilerPolicy(
+
+   fun compilePolicy(
+      name: String,
+      namespace: String,
+      token: TaxiParser.PolicyDeclarationContext
+   ): Either<List<CompilationError>, Policy> {
+      // When the target is missing, the parser has already reported a syntax error.
+      val targetToken = token.policyTarget() ?: return emptyList<CompilationError>().left()
+      return resolveTarget(namespace, targetToken).flatMap { target ->
+         compilePolicy(name, token, target)
+      }
+   }
+
+   private fun compilePolicy(
       name: String,
       token: TaxiParser.PolicyDeclarationContext,
-      targetType: Type
+      target: PolicyTarget
    ): Either<List<CompilationError>, Policy> {
-
-      return compilePolicyInputs(token.expressionInputs(), targetType).flatMap { inputs ->
-         // When compiling a policy, "this" refers to the type the policy is enforced against
-         val thisToken = ProjectionFunctionScope.implicitThis(targetType)
-         val resolutionContext = ResolutionContext(activeScopes = inputs + thisToken)
-         val expressionCompiler = tokenProcessor.expressionCompiler(
-            scopedArguments = resolutionContext.argumentsInScope
-         )
+      return compilePolicyInputs(token.expressionInputs(), target).flatMap { declaredInputs ->
+         // On a type policy, "this" refers to the instance the policy is enforced against.
+         // Service and member policies have no "this".
+         val scopedInputs = when (target) {
+            is PolicyTarget.TypeTarget -> declaredInputs + ProjectionFunctionScope.implicitThis(target.type)
+            else -> declaredInputs
+         }
+         val expressionCompiler = tokenProcessor.expressionCompiler(scopedArguments = scopedInputs)
          val docs = tokenProcessor.parseTypeDoc(token.typeDoc())
          val annotations = tokenProcessor.collateAnnotations(token.annotation())
-         token.policyRuleSet().map { compilePolicyRule(it, expressionCompiler, targetType) }
-            .invertEitherList()
-            .flattenErrors()
+         compileRules(token.policyBody(), target, expressionCompiler)
             .map { rules ->
                Policy(
                   name,
-                  targetType,
-                  (inputs + thisToken).distinct(),
+                  target,
+                  scopedInputs.distinct(),
                   rules,
                   typeDoc = docs,
                   annotations,
@@ -49,106 +83,262 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
       }
    }
 
+   private fun resolveTarget(
+      namespace: String,
+      token: TaxiParser.PolicyTargetContext
+   ): Either<List<CompilationError>, PolicyTarget> {
+      val typeReference = token.typeReference()
+      return if (typeReference != null) {
+         resolveTypeOrServiceTarget(namespace, typeReference)
+      } else {
+         resolveMemberTarget(token.qualifiedName(), token.identifier(), token)
+      }
+   }
 
-//                val annotations = emptyList<Annotation>() // TODO
-//            val ruleSets = compilePolicyRulesets(namespace, token)
-//            Policy(
-//               name,
-//               targetType,
-//               ruleSets,
-//               annotations,
-//               compilationUnits = listOf(token.toCompilationUnit())
-//            )
+   /**
+    * Resolves a bare name as a type first, then as a service.
+    */
+   private fun resolveTypeOrServiceTarget(
+      namespace: String,
+      typeReference: TaxiParser.TypeReferenceContext
+   ): Either<List<CompilationError>, PolicyTarget> {
+      val typeErrors = when (val typeResult = tokenProcessor.parseType(namespace, typeReference)) {
+         is Either.Right -> return PolicyTarget.TypeTarget(typeResult.value).right()
+         is Either.Left -> typeResult.value
+      }
+      val name = typeReference.qualifiedName().identifier().text()
+      val service = tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.SERVICE)
+         .getOrNull() as? Service
+         ?: return if (typeErrors.all { it.errorCode == ErrorCodes.UNRESOLVED_TYPE.errorCode }) {
+            listOf(
+               CompilationError(
+                  typeReference.toCompilationUnit(),
+                  "$name is not a type or service",
+                  errorCode = ErrorCodes.UNRESOLVED_TYPE.errorCode
+               )
+            ).left()
+         } else {
+            // The name matched a type, but something else is wrong with it.
+            typeErrors.left()
+         }
+
+      if (typeReference.typeArguments() != null || typeReference.arrayMarker() != null) {
+         return listOf(
+            CompilationError(
+               typeReference.start,
+               "${service.qualifiedName} is a service, so it can't be used with type arguments or as an array"
+            )
+         ).left()
+      }
+      return PolicyTarget.ServiceTarget(service).right()
+   }
+
+   private fun resolveMemberTarget(
+      serviceName: TaxiParser.QualifiedNameContext,
+      memberName: TaxiParser.IdentifierContext?,
+      context: ParserRuleContext
+   ): Either<List<CompilationError>, PolicyTarget> {
+      val requestedServiceName = serviceName.identifier().text()
+      val resolved = tokenProcessor.resolveImportableToken(serviceName, context, SymbolKind.SERVICE)
+      val service = resolved.getOrNull() as? Service
+         ?: return listOf(
+            CompilationError(
+               serviceName.toCompilationUnit(),
+               "$requestedServiceName is not a service. Only members of a service can be targeted using Name::member",
+               // Only flag as unresolved when nothing matched the name, so tooling doesn't offer to import a type
+               errorCode = if (resolved.isLeft()) ErrorCodes.UNRESOLVED_TYPE.errorCode else null
+            )
+         ).left()
+
+      // When the member name is missing, the parser has already reported a syntax error.
+      if (memberName == null) return emptyList<CompilationError>().left()
+      val requestedMemberName = memberName.text.removeSurrounding("`")
+      if (!service.containsMember(requestedMemberName)) {
+         return listOf(
+            CompilationError(
+               memberName.start,
+               "Service ${service.qualifiedName} does not have a member called $requestedMemberName"
+            )
+         ).left()
+      }
+      return PolicyTarget.MemberTarget(service, service.member(requestedMemberName)).right()
+   }
 
    private fun compilePolicyInputs(
       expressionInputs: TaxiParser.ExpressionInputsContext?,
-      targetType: Type
+      target: PolicyTarget
    ): Either<List<CompilationError>, List<ProjectionFunctionScope>> {
-      return tokenProcessor.parseProjectionScope(expressionInputs, FieldTypeSpec.forType(targetType), emptyList())
+      return when {
+         target is PolicyTarget.TypeTarget -> tokenProcessor.parseProjectionScope(
+            expressionInputs,
+            FieldTypeSpec.forType(target.type),
+            emptyList()
+         )
+
+         // Service and member policies have no implicit "this", so with no declared inputs there are no inputs at all.
+         expressionInputs == null || expressionInputs.expressionInput().isEmpty() -> emptyList<ProjectionFunctionScope>().right()
+         else -> tokenProcessor.parseProjectionScope(expressionInputs, FieldTypeSpec.forType(PrimitiveType.ANY), emptyList())
+      }
+   }
+
+   private fun compileRules(
+      body: TaxiParser.PolicyBodyContext?,
+      target: PolicyTarget,
+      expressionCompiler: ExpressionCompiler
+   ): Either<List<CompilationError>, List<PolicyRule>> {
+      if (body == null) return emptyList<PolicyRule>().right()
+
+      val bareExpression = body.expressionGroup()
+      if (bareExpression != null) {
+         return compileBareExpressionRule(bareExpression, target, expressionCompiler).map { listOf(it) }
+      }
+      return body.policyRuleSet().map { compilePolicyRule(it, target, expressionCompiler) }
+         .invertEitherList()
+         .flattenErrors()
+   }
+
+   /**
+    * A policy body with a single expression, and no read { } or write { } block.
+    * Only allowed when the policy targets a service member, as the member is already either a read or a write.
+    */
+   private fun compileBareExpressionRule(
+      expressionGroup: TaxiParser.ExpressionGroupContext,
+      target: PolicyTarget,
+      expressionCompiler: ExpressionCompiler
+   ): Either<List<CompilationError>, PolicyRule> {
+      if (target !is PolicyTarget.MemberTarget) {
+         return listOf(
+            CompilationError(
+               expressionGroup.start,
+               "${describe(target)}, so its rules must be declared in read { } or write { } blocks. " +
+                  "A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation)"
+            )
+         ).left()
+      }
+      return compileGuard(expressionGroup, target, expressionCompiler).map { expression ->
+         PolicyRule(operationScope = null, policyScope = null, expression = expression, kind = PolicyRuleKind.GUARD)
+      }
    }
 
    private fun compilePolicyRule(
       policyRule: TaxiParser.PolicyRuleSetContext,
-      expressionCompiler: ExpressionCompiler,
-      targetType: Type
+      target: PolicyTarget,
+      expressionCompiler: ExpressionCompiler
    ): Either<List<CompilationError>, PolicyRule> {
       val policyScope = PolicyOperationScope.parse(policyRule.policyScope()?.text)
-      val operationScope = OperationScope.forToken(policyRule.operationScope()?.text)
-      return expressionCompiler.compile(policyRule.expressionGroup(), targetType = targetType).map { expression ->
-         PolicyRule(operationScope, policyScope, expression)
+      val declaredOperationScope = policyRule.operationScope()?.text?.let { OperationScope.forToken(it) }
+      val expressionGroup = policyRule.expressionGroup()
+
+      return when (target) {
+         is PolicyTarget.TypeTarget -> {
+            // On a type policy, a rule without a read or write keyword is a read rule.
+            when (declaredOperationScope ?: OperationScope.READ_ONLY) {
+               OperationScope.READ_ONLY -> {
+                  expressionCompiler.compile(expressionGroup, targetType = target.type).map { expression ->
+                     PolicyRule(OperationScope.READ_ONLY, policyScope, expression, PolicyRuleKind.TRANSFORM)
+                  }
+               }
+
+               OperationScope.MUTATION -> {
+                  if (policyScope != null) {
+                     return listOf(
+                        CompilationError(
+                           policyRule.policyScope().start,
+                           "`${policyScope.symbol}` can only be used on read rules. Write rules apply to every write, wherever it comes from"
+                        )
+                     ).left()
+                  }
+                  compileGuard(expressionGroup, target, expressionCompiler).map { expression ->
+                     PolicyRule(OperationScope.MUTATION, null, expression, PolicyRuleKind.GUARD)
+                  }
+               }
+            }
+         }
+
+         is PolicyTarget.ServiceTarget, is PolicyTarget.MemberTarget -> {
+            if (policyScope != null) {
+               return listOf(
+                  CompilationError(
+                     policyRule.policyScope().start,
+                     "${describe(target)}, so `${policyScope.symbol}` can't be used here. `internal` and `external` are only supported on read rules of policies against a type"
+                  )
+               ).left()
+            }
+            if (target is PolicyTarget.MemberTarget && declaredOperationScope != null) {
+               // Tables and streams can be read from and written to, so they accept either keyword
+               val memberScope = when (val member = target.member) {
+                  is Operation -> member.scope
+                  is QueryOperation -> OperationScope.READ_ONLY
+                  else -> null
+               }
+               if (memberScope != null && memberScope != declaredOperationScope) {
+                  return listOf(
+                     CompilationError(
+                        policyRule.operationScope().start,
+                        "${describe(target)} that ${describeScope(memberScope)}, so it can't have a ${declaredOperationScope.token} rule"
+                     )
+                  ).left()
+               }
+            }
+            compileGuard(expressionGroup, target, expressionCompiler).map { expression ->
+               PolicyRule(declaredOperationScope, null, expression, PolicyRuleKind.GUARD)
+            }
+         }
       }
    }
-   /*
 
-   private fun compilePolicyRulesets(namespace: String, token: PolicyDeclarationContext): List<RuleSet> {
-      return token.policyRuleSet().map {
-         compilePolicyRuleset(namespace, it)
-      }
-   }
-
-   private fun compilePolicyRuleset(namespace: String, token: PolicyRuleSetContext): RuleSet {
-      val operationType = token.policyOperationType().identifier()?.text
-      val operationScope = PolicyOperationScope.parse(token.policyScope()?.text)
-      val scope = PolicyScope.from(operationType, operationScope)
-      val statements = if (token.policyBody() != null) {
-         token.policyBody().policyStatement().map { compilePolicyStatement(namespace, it) }
-      } else {
-         listOf(
-            PolicyStatement(
-               ElseCondition(),
-               Instructions.parse(token.policyInstruction()),
-               token.toCompilationUnit()
-            )
-         )
-      }
-      return RuleSet(scope, statements)
-   }
-
-   private fun compilePolicyStatement(namespace: String, token: PolicyStatementContext): PolicyStatement {
-      val (condition, instruction) = compileCondition(namespace, token)
-      return PolicyStatement(condition, instruction, token.toCompilationUnit())
-   }
-
-   private fun compileCondition(
-      namespace: String,
-      token: PolicyStatementContext
-   ): Pair<Condition, Instruction> {
-      return when {
-         token.policyCase() != null -> compileCaseCondition(namespace, token.policyCase())
-         token.policyElse() != null -> ElseCondition() to Instructions.parse(token.policyElse().policyInstruction())
-         else -> error("Invalid condition is neither a case nor an else")
-      }
-   }
-
-   private fun compileCaseCondition(
-      namespace: String,
-      case: PolicyCaseContext
-   ): Pair<Condition, Instruction> {
-      val typeResolver = typeResolver(namespace)
-      val condition = CaseCondition(
-         Subjects.parse(case.policyExpression(0), typeResolver),
-         Operator.parse(case.policyOperator().text),
-         Subjects.parse(case.policyExpression(1), typeResolver)
-      )
-      val instruction = Instructions.parse(case.policyInstruction())
-      return condition to instruction
-   }
+   /**
+    * Compiles a rule that decides whether something may happen, and checks it returns a Boolean.
     */
-}
+   private fun compileGuard(
+      expressionGroup: TaxiParser.ExpressionGroupContext,
+      target: PolicyTarget,
+      expressionCompiler: ExpressionCompiler
+   ): Either<List<CompilationError>, Expression> {
+      val reason = when (target) {
+         is PolicyTarget.TypeTarget -> "Write rules decide whether a write is permitted, so they must return Boolean (true to permit, false to deny)."
+         else -> "${describe(target)}, so policy rules must return Boolean (true to permit, false to deny)."
+      }
+      // Passing Boolean as the expected type lets expressions such as `when` work out their return type
+      return expressionCompiler.compile(expressionGroup, targetType = PrimitiveType.BOOLEAN)
+         .mapLeft { errors ->
+            // Some expressions (eg: literals) are type checked against Boolean while compiling.
+            // Add the reason Boolean is required to those errors.
+            errors.map { error ->
+               if (isBooleanTypeMismatch(error)) error.copy(detailMessage = "$reason ${error.detailMessage}") else error
+            }
+         }
+         .flatMap { expression ->
+            if (expression.returnType.isAssignableTo(PrimitiveType.BOOLEAN)) {
+               expression.right()
+            } else {
+               listOf(
+                  CompilationError(
+                     expressionGroup.start,
+                     "$reason This rule returns ${expression.returnType.toQualifiedName().shortDisplayName}"
+                  )
+               ).left()
+            }
+         }
+   }
 
-/*
+   private fun isBooleanTypeMismatch(error: CompilationError): Boolean {
+      return error.detailMessage.startsWith("Type mismatch.") &&
+         error.detailMessage.endsWith("to type ${PrimitiveType.BOOLEAN.qualifiedName}")
+   }
 
-object Subjects {
-   fun parse(expression: TaxiParser.PolicyExpressionContext, typeResolver: NamespaceQualifiedTypeResolver): Subject {
-      return when {
-         expression.callerIdentifer() != null -> RelativeSubject(RelativeSubject.RelativeSubjectSource.CALLER, typeResolver.resolve(expression.callerIdentifer().typeReference()).orThrowCompilationException())
-         expression.thisIdentifier() != null -> RelativeSubject(RelativeSubject.RelativeSubjectSource.THIS, typeResolver.resolve(expression.thisIdentifier().typeReference()).orThrowCompilationException())
-         expression.literalArray() != null -> LiteralArraySubject(expression.literalArray().literal().map { it.value() })
-         expression.literal() != null -> LiteralSubject(expression.literal().valueOrNull())
-         else -> error("Unhandled subject : ${expression.text}")
+   private fun describe(target: PolicyTarget): String {
+      return when (target) {
+         is PolicyTarget.TypeTarget -> "${target.type.toQualifiedName().shortDisplayName} is a type"
+         is PolicyTarget.ServiceTarget -> "${target.service.toQualifiedName().typeName} is a service"
+         is PolicyTarget.MemberTarget -> "${target.service.toQualifiedName().typeName}::${target.member.name} is a service member"
+      }
+   }
+
+   private fun describeScope(scope: OperationScope): String {
+      return when (scope) {
+         OperationScope.READ_ONLY -> "reads"
+         OperationScope.MUTATION -> "writes"
       }
    }
 }
-
- */
-

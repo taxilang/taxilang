@@ -3,24 +3,70 @@ package lang.taxi.policies
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.expressions.Expression
 import lang.taxi.services.OperationScope
+import lang.taxi.services.Service
+import lang.taxi.services.ServiceMember
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
 
 data class Policy(
    override val qualifiedName: String,
-   val targetType: Type,
+   val target: PolicyTarget,
    val inputs: List<ProjectionFunctionScope>,
    val rules: List<PolicyRule>,
    override val typeDoc: String?,
    override val annotations: List<Annotation>,
    override val compilationUnits: List<CompilationUnit>
-) : Annotatable, Named, Compiled, Documented
+) : Annotatable, Named, Compiled, Documented {
+
+   /**
+    * The type this policy applies to, or null if the policy applies to a service or a service member.
+    */
+   @Deprecated("Policies can target services and service members as well as types. Use target instead.")
+   val targetType: Type?
+      get() = (target as? PolicyTarget.TypeTarget)?.type
+}
+
+/**
+ * What a policy applies to: a type, a whole service, or a single member of a service
+ * (an operation, query operation, table or stream).
+ */
+sealed interface PolicyTarget {
+   data class TypeTarget(val type: Type) : PolicyTarget
+   data class ServiceTarget(val service: Service) : PolicyTarget
+
+   /**
+    * A single member of a service.
+    * The service is held alongside the member, as a member does not know which service declares it.
+    */
+   data class MemberTarget(val service: Service, val member: ServiceMember) : PolicyTarget
+}
 
 data class PolicyRule(
+   /**
+    * Whether the rule applies to reads or writes.
+    *
+    * On a type policy, a rule with no read or write keyword applies to reads.
+    * On a service or member policy, null means the rule applies to every member, whether it reads or writes.
+    */
    val operationScope: OperationScope?,
    val policyScope: PolicyOperationScope?,
-   val expression: Expression
+   val expression: Expression,
+   val kind: PolicyRuleKind
 )
+
+enum class PolicyRuleKind {
+   /**
+    * Shapes data. The expression returns a value of the policy's target type
+    * (or null to remove it, or throws an error).
+    */
+   TRANSFORM,
+
+   /**
+    * Decides whether something may happen. The expression returns a Boolean:
+    * true permits, false denies, and throwing an error fails the query.
+    */
+   GUARD
+}
 
 
 /**

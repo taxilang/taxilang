@@ -580,7 +580,19 @@ comp_operator : GT
 
 
 policyDeclaration
-    :  typeDoc? annotation* 'policy' identifier 'against' typeReference expressionInputs? '{' policyRuleSet* '}';
+    :  typeDoc? annotation* 'policy' identifier 'against' policyTarget expressionInputs? '{' policyBody '}';
+
+// What a policy applies to.
+// Either a member of a service (eg: PaymentService::transfer), or a type or service name.
+// The member form must come first, otherwise the service name is matched as a type reference.
+policyTarget
+    : qualifiedName '::' identifier
+    | typeReference
+    ;
+
+// Either a set of rules (eg: read { ... } write { ... }), or a single expression.
+// A single expression is only valid when the policy targets a service member.
+policyBody : policyRuleSet* | expressionGroup;
 
 
 policyRuleSet : operationScope? policyScope? '{' expressionGroup '}';
