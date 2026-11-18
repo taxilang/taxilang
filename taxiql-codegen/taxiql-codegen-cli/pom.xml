@@ -79,6 +79,8 @@
                            -H:ResourceConfigurationFiles=${project.basedir}/src/main/resources/META-INF/native-image/resource-config.json
                         </buildArg>
                         <buildArg>-H:+ReportExceptionStackTraces</buildArg>
+                        <!-- taxi.conf dependencies are fetched over https (eg. github:) -->
+                        <buildArg>--enable-url-protocols=https</buildArg>
 
                      </buildArgs>
                   </configuration>

@@ -2,6 +2,9 @@
    "resources": {
       "includes": [
          {
+            "pattern": "\\Qlogback.xml\\E"
+         },
+         {
             "pattern": "META-INF/services/org.eclipse.aether.spi.connector.transport.TransporterFactory"
          },
          {

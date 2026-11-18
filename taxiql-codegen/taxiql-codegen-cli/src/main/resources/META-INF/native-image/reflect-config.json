@@ -7,5 +7,208 @@
       "allPublicMethods": true,
       "allDeclaredFields": true,
       "allPublicFields": true
+   },
+   {
+      "name": "ch.qos.logback.classic.encoder.PatternLayoutEncoder",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.filter.ThresholdFilter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         },
+         {
+            "name": "setLevel",
+            "parameterTypes": [
+               "java.lang.String"
+            ]
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.joran.SerializedModelConfigurator",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.DateConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.FileOfCallerConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.LevelConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.LineOfCallerConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.LineSeparatorConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.LoggerConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.MessageConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.ThreadConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.pattern.color.HighlightingCompositeConverter",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.classic.spi.LogbackServiceProvider"
+   },
+   {
+      "name": "ch.qos.logback.classic.util.DefaultJoranConfigurator",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.core.ConsoleAppender",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.core.FileAppender",
+      "methods": [
+         {
+            "name": "<init>",
+            "parameterTypes": []
+         },
+         {
+            "name": "setFile",
+            "parameterTypes": [
+               "java.lang.String"
+            ]
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.core.OutputStreamAppender",
+      "methods": [
+         {
+            "name": "setEncoder",
+            "parameterTypes": [
+               "ch.qos.logback.core.encoder.Encoder"
+            ]
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.core.UnsynchronizedAppenderBase",
+      "methods": [
+         {
+            "name": "addFilter",
+            "parameterTypes": [
+               "ch.qos.logback.core.filter.Filter"
+            ]
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.core.encoder.Encoder"
+   },
+   {
+      "name": "ch.qos.logback.core.encoder.LayoutWrappingEncoder",
+      "methods": [
+         {
+            "name": "setParent",
+            "parameterTypes": [
+               "ch.qos.logback.core.spi.ContextAware"
+            ]
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.core.filter.Filter"
+   },
+   {
+      "name": "ch.qos.logback.core.pattern.PatternLayoutEncoderBase",
+      "methods": [
+         {
+            "name": "setPattern",
+            "parameterTypes": [
+               "java.lang.String"
+            ]
+         }
+      ]
+   },
+   {
+      "name": "ch.qos.logback.core.spi.ContextAware"
    }
 ]

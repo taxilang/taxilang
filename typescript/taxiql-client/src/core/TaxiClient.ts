@@ -2,8 +2,14 @@ import {nanoid} from 'nanoid';
 import {TypedQuery} from '../types';
 
 export interface TaxiClientConfig {
-  orbitalServerUrl?: string,
-  wsOrbitalServerUrl?: string // WebSocket URL
+  /** Orbital's base URL, eg. http://localhost:9022. Requests go to `${orbitalServerUrl}/api/...` */
+  orbitalServerUrl: string,
+  /** Base URL for WebSocket queries. Defaults to orbitalServerUrl with http(s) swapped for ws(s) */
+  wsOrbitalServerUrl?: string,
+  /** The organisation that owns the workspace to query */
+  orgId: string,
+  /** The Orbital workspace to query */
+  workspaceId: string,
 }
 
 type QueryHandlers<T> = {
@@ -19,14 +25,21 @@ export type TransportMethod = 'WS' | 'SSE' | 'HTTP_MULTIPART'
 // TODO: TCacheShape, and a caching mechanism still needs to be implemented
 //       (see the ApolloClient for prior art)
 export class TaxiClient<TCacheShape = null> {
-  private readonly orbitalServerUrl?: string;
-  private readonly wsOrbitalServerUrl?: string;
+  private readonly orbitalServerUrl: string;
+  private readonly wsOrbitalServerUrl: string;
+  private readonly orgId: string;
+  private readonly workspaceId: string;
   private readonly eventSources: Map<string, EventSource> = new Map();
   // private cache: any;
 
   constructor(config: TaxiClientConfig) {
+    if (!config.orbitalServerUrl || !config.orgId || !config.workspaceId) {
+      throw new Error(`You need to provide an 'orbitalServerUrl', an 'orgId' and a 'workspaceId' in your TaxiClient config`)
+    }
     this.orbitalServerUrl = config.orbitalServerUrl;
-    this.wsOrbitalServerUrl = config.wsOrbitalServerUrl;
+    this.wsOrbitalServerUrl = config.wsOrbitalServerUrl ?? config.orbitalServerUrl.replace(/^http/, 'ws');
+    this.orgId = config.orgId;
+    this.workspaceId = config.workspaceId;
     // this.cache = cache
   }
 
@@ -71,6 +84,12 @@ export class TaxiClient<TCacheShape = null> {
     return this.streamTaxiQlQuery<T>(query, handlers, transportMethod)
   }
 
+  /** Builds `${baseUrl}/api/{orgId}/{workspaceId}/${path}` */
+  private apiUrl(baseUrl: string, path: string): string {
+    const workspacePath = `${encodeURIComponent(this.orgId)}/${encodeURIComponent(this.workspaceId)}`;
+    return `${baseUrl.replace(/\/+$/, '')}/api/${workspacePath}/${path}`;
+  }
+
   /**
    * One time execution of queries for 'find'
    */
@@ -78,17 +97,16 @@ export class TaxiClient<TCacheShape = null> {
     if (query === undefined) {
       throw Error('No query match found, make sure you have the codegen script running.')
     }
-    if (!this.orbitalServerUrl) {
-      throw new Error(`You need to provide a 'orbitalServerUrl' in your TaxiClient config`)
-    }
     const clientId = nanoid();
 
-    const url = new URL(`${this.orbitalServerUrl}/api/taxiql?clientQueryId=${clientId}`);
+    const url = new URL(`${this.apiUrl(this.orbitalServerUrl, 'taxiql')}?clientQueryId=${clientId}`);
 
     const response = await fetch(url, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        // The body is the raw TaxiQL source, not JSON
+        'Content-Type': 'text/plain',
+        'Accept': 'application/json',
       },
       body: query.taxiQl,
       signal
@@ -138,7 +156,7 @@ export class TaxiClient<TCacheShape = null> {
     handlers: QueryHandlers<T>
   ): { unsubscribe: () => void } {
     const clientQueryId = nanoid();  // Generate a unique ID for this subscription
-    const sseUrl = `${this.orbitalServerUrl}/api/taxiql?clientQueryId=${clientQueryId}&query=${encodeURIComponent(query.taxiQl)}`;
+    const sseUrl = `${this.apiUrl(this.orbitalServerUrl, 'taxiql')}?clientQueryId=${clientQueryId}&query=${encodeURIComponent(query.taxiQl)}`;
 
     // Check if we already have an EventSource for this clientQueryId
     if (!this.eventSources.has(clientQueryId)) {
@@ -199,11 +217,7 @@ export class TaxiClient<TCacheShape = null> {
     query: TypedQuery<T>,
     handlers: QueryHandlers<T>
   ): { unsubscribe: () => void } {
-    if (!this.wsOrbitalServerUrl) {
-      throw new Error(`You need to provide a 'wsOrbitalServerUrl' in your TaxiClient config`)
-    }
-
-    const websocket = new WebSocket(`ws://localhost:9022/api/query/taxiql`);
+    const websocket = new WebSocket(this.apiUrl(this.wsOrbitalServerUrl, 'query/taxiql'));
     const clientQueryId = nanoid();
 
     websocket.onopen = () => {
@@ -257,11 +271,8 @@ export class TaxiClient<TCacheShape = null> {
     const controller = new AbortController();
     const { signal } = controller;
 
-    if (!this.orbitalServerUrl) {
-      throw new Error(`You need to provide a 'orbitalServerUrl' in your TaxiClient config`)
-    }
 
-    fetch(this.orbitalServerUrl, {
+    fetch(this.apiUrl(this.orbitalServerUrl, 'taxiql'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -54,6 +54,7 @@ services:
       networks:
          - nebula_network
       environment:
+         NEBULA_HOST: nebula
          JAVA_OPTS: >-
             -XX:MaxRAMPercentage=75.0
             -XX:InitialRAMPercentage=50.0
@@ -117,7 +118,6 @@ services:
 
      volumes:
        - /var/run/docker.sock:/var/run/docker.sock  # Allow nebula to control Docker
-       - ./orbital/nebula:/nebula
      environment:
        - DOCKER_HOST=unix:///var/run/docker.sock
        - TESTCONTAINERS_RYUK_DISABLED=true

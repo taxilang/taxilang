@@ -1,10 +1,8 @@
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.orbitalhq.nebula.utils.duration
 import io.ktor.http.*
-import java.io.File
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.nio.file.Paths
 import kotlin.random.Random
 
 /*
@@ -15,25 +13,9 @@ import kotlin.random.Random
  */
 
 stack {
-   fun loadSqlSchema(filename: String): String {
-      return try {
-         // Attempt to load the file from the container path
-         File("/nebula/$filename").readText()
-      } catch (e: Exception) {
-         // If it fails, fall back to the local file path (used when running Nebula locally for dev)
-         val scriptPath = Paths.get("./orbital/nebula").toAbsolutePath().toFile()
-         println("scriptPath $scriptPath")
-         val localFile = File(scriptPath, filename)
-         if (!localFile.exists()) {
-            throw IllegalArgumentException("Schema file $filename not found in either /nebula/ or the local directory.")
-         }
-         localFile.readText()
-      }
-   }
-
    postgres(componentName = "demo-postgres") {
-      // Load SQL from external file
-      val schemaSql = loadSqlSchema("sql-import.sql")
+      // sql-import.sql is shipped to Nebula alongside this script (see the @orbital/nebula glob in taxi.conf)
+      val schemaSql = resources.readText("sql-import.sql")
       table(
          "table-import", schemaSql, emptyList()
       )

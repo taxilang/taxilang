@@ -34,7 +34,7 @@ function getBinaryPath() {
     try {
       return require.resolve(`../packages/${process.platform === 'freebsd' ? 'linux' : process.platform}/bin/${BINARY_NAME}`);
     } catch (e) {
-      console.warn('Ensure you allow optional dependencies to be installed to download the correct TaxiQL compiler binary for your environment')
+      console.warn('No TaxiQL codegen CLI found. Allow optional dependencies to be installed so the binary for your platform is downloaded')
     }
   }
 }

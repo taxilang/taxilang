@@ -79,7 +79,6 @@ Platform-specific CLI binaries:
 
 - `@orbitalhq/taxiql-codegen-cli-darwin` (macOS)
 - `@orbitalhq/taxiql-codegen-cli-linux` (Linux)
-- `@orbitalhq/taxiql-codegen-cli-win32` (Windows)
 
 ## TODO
 

@@ -86,9 +86,16 @@ class TypedQueryGenerator {
    }
 
    private fun convertToTsStringLiteral(string: String): String {
-      return replaceLineBreaks(string) // replace new lines with literal \n
-         .replace("\"", "\\") // replace quotes with escaped quote
-         .quoted()
+      // Backslashes first, so the escapes added after them aren't doubled
+      val escaped = string.replace("\\", "\\\\")
+         .replace("\"", "\\\"")
+      return replaceLineBreaks(escaped).quoted()
+   }
+
+   private fun escapeForTemplateLiteral(string: String): String {
+      return string.replace("\\", "\\\\")
+         .replace("`", "\\`")
+         .replace("\${", "\\\${")
    }
 
    @VisibleForTesting
@@ -105,7 +112,7 @@ class TypedQueryGenerator {
          else -> QueryType.RequestResponse to returnTypeTsName
       }
       val code = """export const $queryName = {
-   taxiQl: `${query.source}`
+   taxiQl: `${escapeForTemplateLiteral(query.source)}`
 } as ${queryType.typeName}<$returnType>;
 """.trimIndent()
 

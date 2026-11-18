@@ -52,7 +52,11 @@ query FindFilms {
    find { Film[] }
 }`)
 
-const client = new TaxiClient({ orbitalServerUrl: "https://your-orbitalServerUrl.com/api" });
+const client = new TaxiClient({
+  orbitalServerUrl: "https://your-orbital-server.com",
+  orgId: "your-org",
+  workspaceId: "your-workspace",
+});
 
 client.query(QUERY).then(response => console.log(response));
 ```
@@ -68,10 +72,23 @@ query StreamAnnouncement {
    stream { demo.petflix.NewFilmReleaseAnnouncement } }
 }`)
 
-const client = new TaxiClient({ orbitalServerUrl: "https://your-orbitalServerUrl.com/api" });
+const client = new TaxiClient({
+  orbitalServerUrl: "https://your-orbital-server.com",
+  orgId: "your-org",
+  workspaceId: "your-workspace",
+});
 
 client.subscribe(QUERY).then(response => console.log(response));
 ```
+
+### Configuration
+
+| Option | Required | Description |
+|---|---|---|
+| `orbitalServerUrl` | yes | Orbital's base URL. Queries go to `{orbitalServerUrl}/api/{orgId}/{workspaceId}/...` |
+| `orgId` | yes | The organisation that owns the workspace |
+| `workspaceId` | yes | The workspace to query |
+| `wsOrbitalServerUrl` | no | Base URL for WebSocket queries. Defaults to `orbitalServerUrl` with `http(s)` swapped for `ws(s)` |
 
 ## React
 
@@ -82,7 +99,11 @@ Ensure you wrap your root component in the `TaxiProvider` to ensure the hooks ha
 ```typescript jsx
 import { TaxiClient, TaxiProvider } from "@orbitalhq/taxiql-client";
 
-const client = new TaxiClient({ orbitalServerUrl: "https://your-orbitalServerUrl.com/api" });
+const client = new TaxiClient({
+  orbitalServerUrl: "https://your-orbital-server.com",
+  orgId: "your-org",
+  workspaceId: "your-workspace",
+});
 
 function App() {
   return (

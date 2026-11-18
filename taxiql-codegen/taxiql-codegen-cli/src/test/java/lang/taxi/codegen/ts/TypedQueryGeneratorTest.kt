@@ -100,6 +100,19 @@ export function taxiQl<T>(query: string): TypedQuery<T> {
 }""")
        }
 
+       it("escapes quotes and backslashes in the query lookup key") {
+          val querySrc = """query FindStarWars {
+   find { Film[]( Title == "Star \\ Wars" ) }
+}"""
+          val taxiQL = Compiler(querySrc, importSources = listOf(schema)).compile()
+             .queries.single()
+          val generated = TypedQueryGenerator().generate(mapOf(taxiQL to "Film")).content
+          val expectedKey = """"query FindStarWars {\n   find { Film[]( Title == \"Star \\\\ Wars\" ) }\n}""""
+          generated.contains("$expectedKey : FindStarWars").shouldBe(true)
+          generated.contains("export function taxiQl(query: $expectedKey): TypedQuery<Film[]>").shouldBe(true)
+          generated.contains("""find { Film[]( Title == "Star \\\\ Wars" ) }""").shouldBe(true)
+       }
+
        it("inline queries are written to query strings verbatim") {
           val generated = ReactCodegen()
              .generate(

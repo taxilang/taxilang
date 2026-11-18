@@ -25,7 +25,7 @@ export const QueryExample5 = () => {
     queryExample5,
     {
       onData(data: ExampleQuery5Result) {
-        setAccumulatedData((prev: [ExampleQuery5Result]) => [data, ...prev])
+        setAccumulatedData((prev) => [data, ...prev])
       }
     }
   );

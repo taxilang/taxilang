@@ -4,7 +4,7 @@ import {readFile, writeFile} from 'fs/promises';
 import minimist from 'minimist';
 import {resolve} from 'path';
 
-const DEFAULT_CONFIG_PATH = './taxi-codegen.config.ts'
+const DEFAULT_CONFIG_PATH = './codegen.config.ts'
 const DEFAULT_CONFIG: CodegenConfig = {
    "documents": [
       "./src/**/*.{js,jsx,ts,tsx}",
@@ -39,7 +39,7 @@ async function readOrCreateConfigFile(configPath: string): Promise<string> {
       return await readFile(configPath, 'utf-8');
    } catch (error: any) {
       if (error.message.startsWith('ENOENT: no such file or directory')) {
-         console.warn(`No taxi-codegen.config.ts file found at ${configPath} - generating a default one. You can specify a custom config file by passing --config`)
+         console.warn(`No codegen.config.ts file found at ${configPath} - generating a default one. You can specify a custom config file by passing --config`)
          await writeFile(configPath, DEFAULT_CONFIG_STRING);
          return DEFAULT_CONFIG_STRING;
       } else {
