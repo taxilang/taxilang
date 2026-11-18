@@ -6,27 +6,45 @@ const { XMLParser } = require('fast-xml-parser');
 const { Command } = require('commander');
 
 /**
- * Updates package.json version with the version from pom.xml
- * Can replace -SNAPSHOT with a semver beta version if buildNumber is provided
+ * Updates package.json version with the version from the nearest pom.xml
+ * (in the current directory, or the closest one above it).
+ * Can replace -SNAPSHOT with a semver beta version if buildNumber is provided,
+ * and can pin dependencies that are released alongside this package to the same version.
  *
  * Usage:
- *   node update-version.js
- *   node update-version.js --build 123
+ *   sync-pom-version
+ *   sync-pom-version --build 123
+ *   sync-pom-version --build 123 --pin @orbitalhq/taxiql-codegen-cli-darwin @orbitalhq/taxiql-codegen-cli-linux
  */
 
 // Parse command line arguments
 const program = new Command();
 program
    .option('-b, --build <number>', 'build number to replace -SNAPSHOT with a beta version')
+   .option('-p, --pin <packages...>', 'dependencies to set to exactly the same version')
    .parse(process.argv);
 
 const options = program.opts();
 const buildNumber = options.build;
+const pinnedPackages = options.pin ?? [];
+
+function findPom(dir) {
+   const candidate = path.join(dir, 'pom.xml');
+   if (fs.existsSync(candidate)) {
+      return candidate;
+   }
+   const parent = path.dirname(dir);
+   if (parent === dir) {
+      throw new Error(`No pom.xml found in ${process.cwd()} or any directory above it`);
+   }
+   return findPom(parent);
+}
 
 // Read POM file
 try {
    // Read pom.xml content
-   const pomPath = path.resolve(process.cwd(), 'pom.xml');
+   const pomPath = findPom(process.cwd());
+   console.log(`Reading version from ${pomPath}`);
    const pomContent = fs.readFileSync(pomPath, 'utf8');
 
    // Parse XML to extract version
@@ -67,6 +85,16 @@ try {
    // Update version
    const oldVersion = packageData.version;
    packageData.version = version;
+
+   const dependencyFields = ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies'];
+   pinnedPackages.forEach(name => {
+      const field = dependencyFields.find(field => packageData[field]?.[name] !== undefined);
+      if (!field) {
+         throw new Error(`Cannot pin ${name}: it isn't a dependency in package.json`);
+      }
+      packageData[field][name] = version;
+      console.log(`Pinned ${field}.${name} to ${version}`);
+   });
 
    // Write updated package.json
    fs.writeFileSync(

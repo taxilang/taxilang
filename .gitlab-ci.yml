@@ -482,44 +482,48 @@ build-typescript:
          - typescript/taxiql-client/dist
          - typescript/taxiql-codegen/dist
 
-# Release jobs triggered by tags
+# Released by the same version tag as the rest of Taxi, with the version taken from the pom.
+# The codegen pins its native binaries to that version, so it waits for them to be published.
 release-taxiql-client:
    extends: .npm-trusted-publish
    stage: typescript-release
    image: node:22
+   needs: []
    script:
       - *setup-nx
-      - cd typescript/taxiql-client
       - npx nx build taxiql-client
-      - npm install -g npm@^11.5.1
-      - npm publish
+      - *npm-install-sync-pom
+      - cd typescript/taxiql-client
+      - *npm-set-version-and-publish
    cache:
       key: ${CI_COMMIT_REF_SLUG}-typescript
       paths:
          - node_modules/
          - .nx/cache
-   rules:
-      - if: $CI_COMMIT_TAG =~ /^ts-client-v.*$/
-        when: always
+   only:
+      - tags
 
 release-taxiql-codegen:
    extends: .npm-trusted-publish
    stage: typescript-release
    image: node:22
+   needs:
+      - publish-codegen-node-linux
+      - publish-codegen-node-mac
    script:
       - *setup-nx
-      - cd typescript/taxiql-codegen
       - npx nx build taxiql-codegen
-      - npm install -g npm@^11.5.1
-      - npm publish
+      - *npm-install-sync-pom
+      - cd typescript/taxiql-codegen
+      - sync-pom-version -b $CI_PIPELINE_IID --pin @orbitalhq/taxiql-codegen-cli-darwin @orbitalhq/taxiql-codegen-cli-linux
+      - *npm-set-version-and-publish
    cache:
       key: ${CI_COMMIT_REF_SLUG}-typescript
       paths:
          - node_modules/
          - .nx/cache
-   rules:
-      - if: $CI_COMMIT_TAG =~ /^ts-codegen-v.*$/
-        when: always
+   only:
+      - tags
 
 
 ## Deploy the ADR to gitlab pages
