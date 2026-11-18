@@ -13,16 +13,9 @@ Npm picks the correct one for the users OS when doing an `npm install`.
 
 ## Versioning
 
-### TaxiQL Codegen tooling
-The codegen tooling is versioned / evoles with the rest of the Taxi package - meaning there's frequent
-small releases to codegen. This is a concious choice, so the entire Taxi toolchain of a specific version is
-compatible.
-
-
-### TaxiQL Client
-The TaxiQL client evolves more slowly, and is versioned independent from the rest of the toolchain.
-This is because we expect the TaxiQL typescript client to evolve at a different (slower) pace from the underlying langauge,
-and frequent releases (which do nothing) will be annoying.
+The client, the codegen and its native binaries are versioned and released with the rest of Taxi (see
+[Release Process](README.md#release-process)), so all of them at one version work together. The code
+the codegen generates imports from `@orbitalhq/taxiql-client`, so keep the two at the same version.
 
 ## Building / testing
 

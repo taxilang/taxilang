@@ -4,8 +4,9 @@ A Node.js utility that synchronizes version information between Maven's `pom.xml
 
 ## Features
 
-- Extracts version information from `pom.xml`
+- Extracts version information from the nearest `pom.xml` (the current directory, or the closest one above it)
 - Updates `package.json` with the extracted version
+- Optionally pins dependencies released alongside the package to the same version
 - Converts Maven `-SNAPSHOT` versions to semantic versioning pre-release formats
 - Command-line interface with named arguments
 
@@ -26,7 +27,7 @@ npm install -g .
 
 ## Usage
 
-Run the command from the directory containing both your `pom.xml` and `package.json` files:
+Run the command from the directory containing your `package.json`:
 
 ```bash
 # Basic usage - updates package.json with version from pom.xml
@@ -37,6 +38,9 @@ sync-pom-version --build 123
 
 # Short form
 sync-pom-version -b 123
+
+# Also set these dependencies to exactly the same version
+sync-pom-version -b 123 --pin @orbitalhq/taxiql-codegen-cli-darwin @orbitalhq/taxiql-codegen-cli-linux
 ```
 
 ## Version Conversion Rules
@@ -59,7 +63,7 @@ This handles both standalone projects and those that inherit their version from 
 ## Requirements
 
 - Node.js 14.0.0 or higher
-- A valid `pom.xml` file in the current working directory
+- A valid `pom.xml` file in the current working directory or a directory above it
 - A valid `package.json` file in the current working directory
 
 ## License

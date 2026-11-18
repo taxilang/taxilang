@@ -39,86 +39,14 @@ npx nx graph
 
 ## Release Process
 
-The TypeScript projects use independent versioning and can be released separately. The release process is partially automated through GitLab CI.
+`taxiql-client` and `taxiql-codegen` are released with the rest of Taxi, by the same version tag:
 
-### Release taxiql-client
+```bash
+./tag-release.sh -p 1.2.3
+```
 
-1. **Locally:**
-   ```bash
-   # Check out develop branch and pull latest changes
-   git checkout develop
-   git pull origin develop
-
-   # Create a release branch
-   git checkout -b release/client-1.2.3
-
-   # Update version in package.json manually
-   # Edit typescript/taxiql-client/package.json - update "version": "1.2.3"
-
-   # Test the build locally
-   npx nx build taxiql-client
-
-   # Commit the version change
-   git add typescript/taxiql-client/package.json
-   git commit -m "Release taxiql-client v1.2.3"
-
-   # Push the release branch
-   git push origin release/client-1.2.3
-   ```
-
-2. **In GitLab:**
-   - Create a merge request from the release branch to develop
-   - Once approved and merged, switch back to develop locally
-
-3. **Create the release tag:**
-   ```bash
-   git checkout develop
-   git pull origin develop
-   git tag client-v1.2.3
-   git push origin client-v1.2.3
-   ```
-
-4. **In GitLab:**
-   - The pipeline triggered by the tag will include a manual release job
-   - Find the manual release job and click "Play" to publish to npm
-
-### Release taxiql-codegen
-
-1. **Locally:**
-   ```bash
-   # Check out develop branch and pull latest changes
-   git checkout develop
-   git pull origin develop
-
-   # Create a release branch
-   git checkout -b release/codegen-1.2.3
-
-   # Update version in package.json manually
-   # Edit typescript/taxiql-codegen/package.json - update "version": "1.2.3"
-
-   # Test the build locally
-   npx nx build taxiql-codegen
-
-   # Commit the version change
-   git add typescript/taxiql-codegen/package.json
-   git commit -m "Release taxiql-codegen v1.2.3"
-
-   # Push the release branch
-   git push origin release/codegen-1.2.3
-   ```
-
-2. **In GitLab:**
-   - Create a merge request from the release branch to develop
-   - Once approved and merged, switch back to develop locally
-
-3. **Create the release tag:**
-   ```bash
-   git checkout develop
-   git pull origin develop
-   git tag codegen-v1.2.3
-   git push origin codegen-v1.2.3
-   ```
-
-4. **In GitLab:**
-   - The pipeline triggered by the tag will include a manual release job
-   - Find the manual release job and click "Play" to publish to npm
+The tag pipeline publishes `@orbitalhq/taxiql-client`, `@orbitalhq/taxiql-codegen` and the codegen's native
+binaries (`@orbitalhq/taxiql-codegen-cli-darwin` / `-linux`) to npm, all as `1.2.3`. CI takes the
+version from the pom (`sync-pom-version`), so the `version` in each `package.json` is a placeholder.
+`taxiql-codegen` depends on exactly that version of the binaries, so a codegen release always runs the
+compiler it was released with.
