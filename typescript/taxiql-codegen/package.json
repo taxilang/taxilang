@@ -29,9 +29,8 @@
     "vitest": "^3.0.4"
   },
   "optionalDependencies": {
-    "@orbitalhq/taxiql-codegen-cli-darwin": "^1.63.0-beta.2540",
-    "@orbitalhq/taxiql-codegen-cli-linux": "^1.63.0-beta.2540",
-    "@orbitalhq/taxiql-codegen-cli-win32": "^1.63.0-beta.2540"
+    "@orbitalhq/taxiql-codegen-cli-darwin": "^1.74.0",
+    "@orbitalhq/taxiql-codegen-cli-linux": "^1.74.0"
   },
   "files": [
     "dist/build.js",

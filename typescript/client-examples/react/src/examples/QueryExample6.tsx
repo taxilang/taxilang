@@ -5,7 +5,7 @@ import {QueryContainer} from '../QueryContainer.tsx';
 import {ResultsContainer} from '../ResultsContainer.tsx';
 
 const queryExample6 = taxiQl(`
-query ExampleQuery1 {
+query ExampleQuery6 {
   find { film.Film[] }
 }`)
 

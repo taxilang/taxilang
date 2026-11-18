@@ -29,9 +29,12 @@ export const examples: example[] = [
   { to: '/example6', label: 'Example 6', Component: QueryExample6 },
 ]
 
+// Requests go through the Vite dev server's proxy (see vite.config.ts).
+// The workspace to query comes from VITE_ORBITAL_ORG and VITE_ORBITAL_WORKSPACE (see .env).
 const client = new TaxiClient({
-  orbitalServerUrl: 'http://localhost:5173/api',
-  wsOrbitalServerUrl: 'http://localhost:9022'
+  orbitalServerUrl: window.location.origin,
+  orgId: import.meta.env.VITE_ORBITAL_ORG,
+  workspaceId: import.meta.env.VITE_ORBITAL_WORKSPACE,
 });
 
 createRoot(document.getElementById('root')!).render(

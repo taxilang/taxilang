@@ -12,8 +12,8 @@
     "codegen": "taxiql-codegen"
   },
   "dependencies": {
-    "@orbitalhq/taxiql-client": "^0.0.1",
-    "@orbitalhq/taxiql-codegen": "^0.0.13",
+    "@orbitalhq/taxiql-client": "file:../../taxiql-client",
+    "@orbitalhq/taxiql-codegen": "file:../../taxiql-codegen",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^9.0.3",
