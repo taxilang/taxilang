@@ -74,6 +74,7 @@ data class PolicyRule(
     * On a service or member policy, null means the rule applies to every member, whether it reads or writes.
     */
    val operationScope: OperationScope?,
+   @Deprecated("The internal and external keywords on policy rules have no effect and will be removed in a future release.")
    val policyScope: PolicyOperationScope?,
    val expression: Expression,
    val kind: PolicyRuleKind
@@ -95,12 +96,13 @@ enum class PolicyRuleKind {
 
 
 /**
- * Differentiates between data returned to a caller (External),
- * and data collected by Vyne as part of a query plan (Internal).
- * The idea being you can write more relaxed rules for Vyne to collect data,
- * and then strict rules about what is actually returned back out to the caller.
+ * The optional `internal` / `external` keyword on a policy rule.
+ *
+ * These were meant to separate data collected while running a query from
+ * data returned to the caller, but that was never implemented: both keywords
+ * apply to every call. They are kept only so existing schemas still compile.
  */
-
+@Deprecated("The internal and external keywords on policy rules have no effect and will be removed in a future release.")
 enum class PolicyOperationScope(val symbol: String) {
    INTERNAL_AND_EXTERNAL("internal"),
 
