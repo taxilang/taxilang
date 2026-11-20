@@ -1,0 +1,19 @@
+# `policy P against PaymentService::getBalance { <caret> }` - `getBalance` is an operation not declared as
+# `write`, so it is a read. Only `read` is offered, as `write` would be a compile error.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against PaymentService::getBalance {
+     <caret>
+  }
+expect:
+  contains:
+    - "read"
+  exact: true

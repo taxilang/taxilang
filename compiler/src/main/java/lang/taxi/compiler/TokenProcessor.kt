@@ -314,6 +314,7 @@ class TokenProcessor(
       compileTokens()
       compileTypeExtensions()
       compileServices()
+      // Policies can target services, so must be compiled after them
       compilePolicies()
 
       compileFunctions()
@@ -3102,9 +3103,7 @@ class TokenProcessor(
          .filterNot { (name, _, _) -> hasMissingTokenMarker(name) }
          .map { (name, namespace, token) ->
             runCatchingDeclarationErrorsEither(token, name) {
-               parseType(namespace, token.typeReference()).flatMap { targetType ->
-                  policyCompiler.compilerPolicy(name, token, targetType)
-               }
+               policyCompiler.compilePolicy(name, namespace, token)
             }
          }.invertEitherList().flattenErrors()
          .mapLeft { this.errors.addAll(it) }

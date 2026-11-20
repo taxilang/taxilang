@@ -1,0 +1,21 @@
+# After a complete rule, a partly typed keyword: `read { Trade } wr<caret>`. `read` and `write` are offered
+# (the client filters by `wr`).
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against Trade {
+     read { Trade }
+     wr<caret>
+  }
+expect:
+  contains:
+    - "read"
+    - "write"
+  exact: true

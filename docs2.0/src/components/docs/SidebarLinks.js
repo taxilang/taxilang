@@ -13,6 +13,7 @@ export const SidebarLinks = [
       {title: 'Semantic types', href: '/docs/language/semantic-types'},
       {title: 'Models', href: '/docs/language/models'},
       {title: 'Services', href: '/docs/language/services'},
+      {title: 'Policies', href: '/docs/language/policies'},
       {title: 'Annotations', href: '/docs/language/annotations'},
     ],
   },

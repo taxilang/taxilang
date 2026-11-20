@@ -185,7 +185,6 @@ class GrammarCoverageTripwireSpec : DescribeSpec({
          TaxiParser.ParameterDefaultValueContext::class.java,
          TaxiParser.ParameterNameContext::class.java,
          TaxiParser.PartialModelDeclarationContext::class.java,
-         TaxiParser.PolicyDeclarationContext::class.java,
          TaxiParser.PolicyRuleSetContext::class.java,
          TaxiParser.PolicyScopeContext::class.java,
          TaxiParser.PropertyFieldNameQualifierContext::class.java,

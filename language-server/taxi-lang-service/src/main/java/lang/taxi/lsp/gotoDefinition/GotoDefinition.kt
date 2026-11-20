@@ -8,6 +8,9 @@ import lang.taxi.TaxiParser.TypeReferenceContext
 import lang.taxi.lsp.CompilationResult
 import lang.taxi.lsp.completion.TypeCompletionBuilder
 import lang.taxi.lsp.completion.normalizedUriPath
+import lang.taxi.lsp.utils.compiledPolicyTarget
+import lang.taxi.lsp.utils.enclosingPolicyTarget
+import lang.taxi.policies.PolicyTarget
 import lang.taxi.types.CompilationUnit
 import org.antlr.v4.runtime.ParserRuleContext
 import org.eclipse.lsp4j.*
@@ -23,7 +26,7 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
       val compiler = compilationResult.compiler
       val context =
          getRuleContext(compiler, params)
-      val compilationUnit = when (context) {
+      val compilationUnit = policyTargetDeclaration(compilationResult, context) ?: when (context) {
          is TaxiParser.FieldTypeDeclarationContext -> compiler.getDeclarationSource(context.typeExpression().nullableTypeReference().typeReference())
          is QualifiedNameContext -> {
             if (context.parent is TypeReferenceContext) {
@@ -59,6 +62,28 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
       }.toMutableList()
       val either = Either.forLeft<MutableList<out Location>, MutableList<out LocationLink>>(location)
       return CompletableFuture.completedFuture(either)
+   }
+
+   /**
+    * Where the service or member named in a policy target is declared. For example, in
+    * `against PaymentService::transfer`, `PaymentService` goes to the service, and `transfer` to the operation.
+    *
+    * Returns null for a type target (which the type lookups handle), or when the policy did not compile.
+    */
+   private fun policyTargetDeclaration(compilationResult: CompilationResult, context: ParserRuleContext?): CompilationUnit? {
+      val policyTarget = enclosingPolicyTarget(context) ?: return null
+      val declaration = policyTarget.parent as? TaxiParser.PolicyDeclarationContext ?: return null
+      return when (val target = compiledPolicyTarget(declaration, listOfNotNull(compilationResult.document))) {
+         is PolicyTarget.ServiceTarget -> target.service.compilationUnits.firstOrNull()
+         // The member name sits directly in the policy target. The service name sits in a qualified name below it.
+         is PolicyTarget.MemberTarget -> if (context === policyTarget) {
+            target.member.compilationUnits.firstOrNull()
+         } else {
+            target.service.compilationUnits.firstOrNull()
+         }
+
+         is PolicyTarget.TypeTarget, null -> null
+      }
    }
 
    private fun getRuleContext(

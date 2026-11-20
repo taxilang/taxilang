@@ -1,0 +1,22 @@
+# `policy P against <caret>` - choosing what the policy applies to. Types and services are offered.
+# Stdlib functions are not, as a policy can't target a function.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against <caret>
+expect:
+  contains:
+    - "Trade"
+    - "TransferAmount"
+    - "PaymentService"
+    - "String"
+  absent:
+    - "concat"
+    - "getBalance"

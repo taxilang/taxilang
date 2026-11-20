@@ -1,0 +1,19 @@
+# `policy P against Trade { <caret> }` - the start of a rule. `read` and `write` are offered.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against Trade {
+     <caret>
+  }
+expect:
+  contains:
+    - "read"
+    - "write"
+  exact: true

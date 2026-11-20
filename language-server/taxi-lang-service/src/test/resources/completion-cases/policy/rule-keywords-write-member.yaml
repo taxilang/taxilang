@@ -1,0 +1,18 @@
+# `policy P against PaymentService::transfer { <caret> }` - `transfer` is a write operation, so only `write` is offered.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against PaymentService::transfer {
+     <caret>
+  }
+expect:
+  contains:
+    - "write"
+  exact: true
