@@ -1,0 +1,18 @@
+# `policy P against Trade <caret>` - the target is complete and a space has been typed. The next thing is
+# the inputs or the body, so the type list is not offered.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against Trade <caret>
+expect:
+  contains: []
+  absent:
+    - "Trade"
+    - "PaymentService"

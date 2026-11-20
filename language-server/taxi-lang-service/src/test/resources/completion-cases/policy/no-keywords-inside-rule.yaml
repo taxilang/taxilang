@@ -1,0 +1,20 @@
+# `policy P against Trade { read { <caret> } }` - inside a rule's braces is an expression, not the start of a
+# rule, so the rule keywords are not offered.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against Trade {
+     read { <caret> }
+  }
+expect:
+  contains: []
+  absent:
+    - "read"
+    - "write"

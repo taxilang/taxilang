@@ -1,0 +1,20 @@
+# `policy P against PaymentService::<caret> { true }` - choosing a member when the body is already written.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against PaymentService::<caret> {
+     true
+  }
+expect:
+  contains:
+    - "getBalance"
+    - "transfer"
+    - "payments"
+  exact: true

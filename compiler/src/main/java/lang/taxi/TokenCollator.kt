@@ -186,7 +186,8 @@ data class Tokens(
 
    fun hasUnparsedImportableToken(qualifiedName: String): Boolean {
       return this.unparsedTypesByName.containsKey(qualifiedName) ||
-             this.unparsedFunctions.any { (name, _, _) -> name == qualifiedName }
+             this.unparsedFunctions.any { (name, _, _) -> name == qualifiedName } ||
+             containsUnparsedService(qualifiedName)
    }
 
    fun containsUnparsedType(qualifiedTypeName: String, symbolKind: SymbolKind): Boolean {

@@ -1,0 +1,16 @@
+# `policy P against Unknown::<caret>` - the name before `::` is not a service, so nothing is offered
+# (rather than the full type list).
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against Unknown::<caret>
+expect:
+  contains: []
+  exact: true

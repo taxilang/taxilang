@@ -1,0 +1,19 @@
+# `policy P against PaymentService { <caret> }` - a service has read and write members, so both keywords are offered.
+source: |
+  model Trade {
+     desk : String
+  }
+  type TransferAmount inherits Decimal
+  service PaymentService {
+     operation getBalance() : TransferAmount
+     write operation transfer(TransferAmount) : TransferAmount
+     table payments : Trade[]
+  }
+  policy P against PaymentService {
+     <caret>
+  }
+expect:
+  contains:
+    - "read"
+    - "write"
+  exact: true

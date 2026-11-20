@@ -110,6 +110,7 @@ Every page is available as markdown: append `.md` to its URL, or request the pag
 - [Semantic types](https://taxilang.org/docs/language/semantic-types.md): Describing what data means; types vs models; creating and organising semantic types
 - [Models](https://taxilang.org/docs/language/models.md): Defining data structures; closed, parameter and partial models; field types
 - [Services](https://taxilang.org/docs/language/services.md): Describing REST APIs, database tables and event streams as services and operations; operation contracts; write operations
+- [Policies](https://taxilang.org/docs/language/policies.md): Controlling who can read and write data, and who can call services and operations; read and write rules; policies against types, services and service members
 - [Annotations](https://taxilang.org/docs/language/annotations.md): Defining annotations, inheritance, default values
 
 ### Working with data (TaxiQL)
