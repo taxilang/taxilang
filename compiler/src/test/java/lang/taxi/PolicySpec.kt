@@ -15,6 +15,7 @@ import lang.taxi.expressions.ExtensionFunctionExpression
 import lang.taxi.expressions.LiteralExpression
 import lang.taxi.expressions.ProjectingExpression
 import lang.taxi.expressions.TypeExpression
+import lang.taxi.messages.Severity
 import lang.taxi.policies.PolicyOperationScope
 import lang.taxi.policies.PolicyRuleKind
 import lang.taxi.policies.PolicyTarget
@@ -259,14 +260,14 @@ class PolicySpec : DescribeSpec({
             .shouldContainMessage("Write rules decide whether a write is permitted, so they must return Boolean (true to permit, false to deny). This rule returns Film")
       }
 
-      it("is an error to use internal or external on a write rule") {
+      it("warns when internal or external is used on a write rule") {
          """
          model Film {}
          policy FilmsPolicy against Film {
             write external { true }
          }
          """.validated()
-            .shouldContainMessage("`external` can only be used on read rules. Write rules apply to every write, wherever it comes from")
+            .shouldContainMessageStartingWith("The 'external' keyword on policy rules is deprecated")
       }
 
       it("is an error to use a single expression as the body of a type policy") {
@@ -413,14 +414,14 @@ class PolicySpec : DescribeSpec({
             .rules.single().kind.shouldBe(PolicyRuleKind.GUARD)
       }
 
-      it("is an error to use internal or external") {
+      it("warns when internal or external is used") {
          """
          $schema
          policy CustomerServiceAccess against CustomerService {
             read internal { true }
          }
          """.validated()
-            .shouldContainMessage("CustomerService is a service, so `internal` can't be used here. `internal` and `external` are only supported on read rules of policies against a type")
+            .shouldContainMessageStartingWith("The 'internal' keyword on policy rules is deprecated")
       }
 
       it("is an error to use a single expression as the body") {
@@ -573,14 +574,14 @@ class PolicySpec : DescribeSpec({
             .shouldContainMessage("PaymentService::transfer is a service member, so policy rules must return Boolean (true to permit, false to deny). Type mismatch. Type of TransferAmount is not assignable to type lang.taxi.Boolean")
       }
 
-      it("is an error to use internal or external") {
+      it("warns when internal or external is used") {
          """
          $schema
          policy TransferAccess against PaymentService::transfer {
             write external { true }
          }
          """.validated()
-            .shouldContainMessage("PaymentService::transfer is a service member, so `external` can't be used here. `internal` and `external` are only supported on read rules of policies against a type")
+            .shouldContainMessageStartingWith("The 'external' keyword on policy rules is deprecated")
       }
 
       it("is an error if the service does not exist") {
@@ -690,6 +691,211 @@ class PolicySpec : DescribeSpec({
       it("on a member policy, a single expression applies to reads and writes") {
          appliesTo("policy P against FilmsService::saveFilm { false }").shouldBe(true to true)
          appliesTo("policy P against FilmsService::saveFilm { write { false } }").shouldBe(false to true)
+      }
+   }
+
+   describe("deprecated internal and external keywords") {
+      fun compileWithMessages(src: String): Pair<List<CompilationError>, TaxiDocument> =
+         Compiler(src, config = TestCompilerOptions.config).compileWithMessages()
+
+      fun List<CompilationError>.keywordWarnings(keyword: String) =
+         this.warnings().filter { it.detailMessage.startsWith("The '$keyword' keyword on policy rules is deprecated") }
+
+      fun List<CompilationError>.neverAppliedWarnings() =
+         this.warnings().filter { it.detailMessage.startsWith("This rule is never applied") }
+
+      fun TaxiDocument.ruleValues(policyName: String): List<Pair<OperationScope?, Any?>> =
+         this.policy(policyName).rules.map { rule ->
+            rule.operationScope to rule.expression.shouldBeInstanceOf<LiteralExpression>().value
+         }
+
+      it("warns when the external keyword is used, and still compiles") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read external { "a" }
+            }
+            """
+         )
+         messages.errors().shouldBeEmpty()
+         val warning = messages.keywordWarnings("external").single()
+         warning.severity.shouldBe(Severity.WARNING)
+         warning.line.shouldBe(4)
+         doc.policy("TestPolicy").rules.shouldHaveSize(1)
+      }
+
+      it("warns when the internal keyword is used, and still compiles") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               write internal { true }
+            }
+            """
+         )
+         messages.errors().shouldBeEmpty()
+         messages.keywordWarnings("internal").shouldHaveSize(1)
+         doc.policy("TestPolicy").rules.shouldHaveSize(1)
+      }
+
+      it("does not throw from compile() when only keyword warnings are present") {
+         val doc = """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read internal { "a" }
+               read external { "b" }
+            }
+            """.compiled()
+         doc.policy("TestPolicy").rules.shouldHaveSize(1)
+      }
+
+      it("keeps only the external rule when it is declared after an internal rule in the same scope") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read internal { "internal" }
+               read external { "external" }
+               write { true }
+            }
+            """
+         )
+         messages.errors().shouldBeEmpty()
+         doc.ruleValues("TestPolicy").shouldBe(
+            listOf(
+               OperationScope.READ_ONLY to "external",
+               OperationScope.MUTATION to true
+            )
+         )
+         val dropped = messages.neverAppliedWarnings().single()
+         dropped.line.shouldBe(4)
+      }
+
+      it("keeps only the external rule when it is declared before an internal rule in the same scope") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read external { "external" }
+               read internal { "internal" }
+               read { "noKeyword" }
+            }
+            """
+         )
+         messages.errors().shouldBeEmpty()
+         doc.ruleValues("TestPolicy").shouldBe(listOf(OperationScope.READ_ONLY to "external"))
+         messages.neverAppliedWarnings().map { it.line }.shouldBe(listOf(5, 6))
+      }
+
+      it("keeps only the first external rule when a scope has several") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read external { "first" }
+               read external { "second" }
+            }
+            """
+         )
+         doc.ruleValues("TestPolicy").shouldBe(listOf(OperationScope.READ_ONLY to "first"))
+         messages.neverAppliedWarnings().map { it.line }.shouldBe(listOf(5))
+      }
+
+      it("keeps every write rule, as all write rules are checked") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read internal { "readInternal" }
+               write internal { true }
+               write external { false }
+               read { "readNoKeyword" }
+            }
+            """
+         )
+         doc.ruleValues("TestPolicy").shouldBe(
+            listOf(
+               OperationScope.READ_ONLY to "readInternal",
+               OperationScope.MUTATION to true,
+               OperationScope.MUTATION to false,
+               OperationScope.READ_ONLY to "readNoKeyword"
+            )
+         )
+         messages.neverAppliedWarnings().shouldBeEmpty()
+         doc.policy("TestPolicy").rules.filter { it.operationScope == OperationScope.MUTATION }
+            .forEach { it.policyScope.shouldBeNull() }
+      }
+
+      it("keeps write rules when a read rule is marked external") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read { "hidden" }
+               read external { "external" }
+               write { true }
+            }
+            """
+         )
+         doc.ruleValues("TestPolicy").shouldBe(
+            listOf(OperationScope.READ_ONLY to "external", OperationScope.MUTATION to true)
+         )
+         messages.neverAppliedWarnings().map { it.line }.shouldBe(listOf(4))
+      }
+
+      it("leaves rules unchanged when only internal is used") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read internal { "first" }
+               read internal { "second" }
+            }
+            """
+         )
+         doc.ruleValues("TestPolicy").shouldBe(
+            listOf(OperationScope.READ_ONLY to "first", OperationScope.READ_ONLY to "second")
+         )
+         messages.neverAppliedWarnings().shouldBeEmpty()
+         messages.keywordWarnings("internal").shouldHaveSize(2)
+      }
+
+      it("leaves a single external rule unchanged") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read external { "first" }
+               write { true }
+            }
+            """
+         )
+         doc.ruleValues("TestPolicy").shouldBe(
+            listOf(OperationScope.READ_ONLY to "first", OperationScope.MUTATION to true)
+         )
+         messages.neverAppliedWarnings().shouldBeEmpty()
+      }
+
+      it("leaves rules unchanged and produces no warnings when no keywords are used") {
+         val (messages, doc) = compileWithMessages(
+            """
+            type Title inherits String
+            policy TestPolicy against Title {
+               read { "first" }
+               read { "second" }
+               write { true }
+            }
+            """
+         )
+         messages.warnings().shouldBeEmpty()
+         doc.ruleValues("TestPolicy").shouldBe(
+            listOf(
+               OperationScope.READ_ONLY to "first",
+               OperationScope.READ_ONLY to "second",
+               OperationScope.MUTATION to true
+            )
+         )
       }
    }
 })
