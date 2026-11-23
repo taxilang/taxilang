@@ -1,8 +1,40 @@
 # RDF/OWL import: what we can build now
 
-**Status:** Analysis and decisions, 2026-11-20. Branch `rdf-import`, which is based on `feature/ontology-primitives`.
+**Status:** Analysis and decisions, 2026-11-20. Built, 2026-11-23 (see [What was built](#what-was-built)). Branch `rdf-import`, which is based on `feature/ontology-primitives`.
 **Design:** [rdf-to-taxi-by-example.html](rdf-to-taxi-by-example.html) (copied from the original design session).
 **Builds on:** [../ontology-primitives/spec.md](../ontology-primitives/spec.md) (`concept`, `relationship`, `satisfies`).
+**Docs:** [Importing an RDF / OWL ontology](../../docs2.0/src/pages/docs/other-api-specs/rdf-owl.mdx).
+
+## What was built
+
+All of it is in the `rdf-to-taxi` module, plus the `taxi import rdf` command in `taxi-cli`. Ticket ORBI-73.
+No grammar or language changes were needed. Tests are named after the spec IDs.
+
+| Spec | Built | Differences from the design |
+|---|---|---|
+| C-01 | Yes | A concept always has a body: `concept Bond {}`. |
+| C-02 | Yes | `SchemaWriter` now keeps blank lines in docs. Multi-line docs put `[[` and `]]` on their own lines. |
+| C-03 | Yes | No `Thing` root. Also drops parents already inherited through another parent (`REDUNDANT_SUPERCLASS`), and breaks subclass cycles (`SUBCLASS_CYCLE`). |
+| C-04 | Yes | Default package name is `imported/<last part of the ontology IRI>`. The `@Iri` / `@Synthesized` / `@Deprecated` declarations go in a shared `taxi/rdf-annotations` package that every package depends on (declaring them in each package would be a duplicate-declaration error). Packages that depend on each other are reported (`PACKAGE_CYCLE`). |
+| V-01 | Yes | The XSD table also covers int, long, double, float, time and the other integer types. |
+| V-02 | Yes | Members are written in IRI order of their property, as the rule says (the design's example lists them in another order). A functional property caps any restriction at one. |
+| V-03 | Yes | |
+| V-04 | Yes | "Unrelated" means the classes at the top of each line of inheritance that use the property: their descendants reuse that subtype. A class inheriting two subtypes that restates the property is reported (`GENERIC_PROPERTY_AMBIGUOUS`). The profile renames a subtype with the key `"<class IRI> <property IRI>"`. |
+| V-05 | Yes | `COLLAPSE_CANDIDATE` looks for classes that are the stated range of an object property. A value property something else still uses keeps its declaration. |
+| L-01 | Yes | Relationships use the same `unstatedCardinality` switch as members. |
+| L-02 | Changed | Not emitted without a domain or range (`DOMAIN_MISSING` / `RANGE_MISSING`), unless the profile names `missingDomain` / `missingRange`. |
+| L-03 | Built in full | `allValuesFrom` alone keeps the relationship's cardinality (so the design's example comes out `BondIssuer?`). C12–C15 are checked first; failures are `RELATIONSHIP_REFINEMENT_CONFLICT`. |
+| L-04, L-05 | First version | As planned: flattened / independent, and counted. |
+| S-01 | Yes | Constants keep `@Iri` and label docs. A property pointing at an enum becomes a member (`LINK_AS_MEMBER`). |
+| S-02 | First version | Domain unions split with an `Of` suffix; the shared `@Iri` is reported by the importer (`IRI_DUPLICATE`), not the compiler. A range union isn't emitted (`UNION_RANGE_DROPPED`, needs a decision) unless `missingRange` is set. |
+| S-03 | Yes | One count per kind of axiom. Every statement no rule used is counted as `UNHANDLED_STATEMENT`. |
+| N-01 | Yes | Primitive type names are reserved too (`String_`). `Type` isn't a Taxi keyword, so `fi:type` as a datatype property stays `Type`. |
+| N-02 | Yes | When the namespace suffix still clashes, names are numbered. |
+| N-03 | Yes | Settings added beyond the sketch: `packages`, `version`, `missingDomain`, `missingRange`, `lockFile`, `allowBreakingChanges`. |
+| N-04 | Yes | Text and JSON. A baseline report makes CI fail when the needs-a-decision count rises. |
+| N-05 | Yes | The lock file is JSON (`ontology-import.lock.json`). An explicit name in the profile still beats the lock. Enum constants aren't locked: they keep their local names. Replacements are read from `dcterms:isReplacedBy` and OBO's `IAO_0100001`. |
+| B-01 | Already works | |
+| B-02, R-01 to R-03 | Not here | Orbital. |
 
 ## Scope
 
