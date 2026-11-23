@@ -5,6 +5,7 @@ import org.eclipse.rdf4j.model.IRI
 import org.eclipse.rdf4j.model.Literal
 import org.eclipse.rdf4j.model.Model
 import org.eclipse.rdf4j.model.Resource
+import org.eclipse.rdf4j.model.Statement
 import org.eclipse.rdf4j.model.Value
 import org.eclipse.rdf4j.model.impl.LinkedHashModel
 import org.eclipse.rdf4j.model.vocabulary.OWL
@@ -41,8 +42,26 @@ data class RdfSource(val name: String, val content: String, val format: RDFForma
 }
 
 /**
+ * A class written without a name, such as `[ owl:unionOf ( fi:Bond fi:Loan ) ]`.
+ * [node] is the blank node that holds it.
+ */
+internal sealed class ClassExpression {
+   abstract val node: Resource
+
+   data class Restriction(override val node: Resource) : ClassExpression()
+   data class Union(override val node: Resource, val members: List<Value>) : ClassExpression()
+   data class Intersection(override val node: Resource, val members: List<Value>) : ClassExpression()
+   data class Complement(override val node: Resource) : ClassExpression()
+   data class OneOf(override val node: Resource, val members: List<Value>) : ClassExpression()
+   data class Other(override val node: Resource) : ClassExpression()
+}
+
+/**
  * Read-only queries over the statements loaded from one or more RDF documents.
  * Every query that returns several terms returns them in IRI order, so output doesn't depend on the order of the input.
+ *
+ * The graph keeps track of the statements the importer has used.  [unusedStatements] lists the rest,
+ * so the import report can count them, and nothing is lost without a trace.
  */
 internal class OntologyGraph(val model: Model) {
    companion object {
@@ -60,18 +79,47 @@ internal class OntologyGraph(val model: Model) {
       private val BUILT_IN_CLASSES = setOf(OWL.THING, OWL.NOTHING, RDFS.RESOURCE, RDFS.LITERAL, OWL.CLASS, RDFS.CLASS)
    }
 
-   fun objects(subject: Resource, predicate: IRI): List<Value> = model.filter(subject, predicate, null).objects().toList()
+   private val used = mutableSetOf<Statement>()
+
+   private fun <T : Iterable<Statement>> T.markUsed(): T = also { statements -> used.addAll(statements) }
+
+   fun objects(subject: Resource, predicate: IRI): List<Value> =
+      model.filter(subject, predicate, null).markUsed().map { it.`object` }
 
    fun iriObjects(subject: Resource, predicate: IRI): List<IRI> =
       objects(subject, predicate).filterIsInstance<IRI>().sortedBy { it.stringValue() }
 
    fun subjectsOfType(type: IRI): List<IRI> =
-      model.filter(null, RDF.TYPE, type).subjects().filterIsInstance<IRI>().distinct().sortedBy { it.stringValue() }
+      model.filter(null, RDF.TYPE, type).filter { it.subject is IRI }.markUsed()
+         .map { it.subject as IRI }.distinct().sortedBy { it.stringValue() }
 
+   /**
+    * The subjects of statements with this predicate.  The statements aren't marked as used:
+    * this only finds terms, and the statements are read again when each term is.
+    */
    fun subjectsWith(predicate: IRI): List<IRI> =
       model.filter(null, predicate, null).subjects().filterIsInstance<IRI>().distinct().sortedBy { it.stringValue() }
 
-   fun hasType(subject: Resource, type: IRI): Boolean = model.contains(subject, RDF.TYPE, type)
+   /**
+    * Every statement with this predicate, marked as used.
+    */
+   fun statementsWith(predicate: IRI): List<Statement> = model.filter(null, predicate, null).toList().markUsed()
+
+   /**
+    * Every `rdf:type` statement whose subject is an IRI.  They aren't marked as used.
+    */
+   fun typeStatements(): List<Statement> = model.filter(null, RDF.TYPE, null).filter { it.subject is IRI }
+
+   fun hasType(subject: Resource, type: IRI): Boolean {
+      val statements = model.filter(subject, RDF.TYPE, type).toList().markUsed()
+      return statements.isNotEmpty()
+   }
+
+   /**
+    * True when the IRI appears anywhere in the loaded statements.
+    */
+   fun mentions(iri: IRI): Boolean =
+      model.contains(iri, null, null) || model.contains(null, null, iri) || model.contains(null, iri, null)
 
    fun isBuiltInClass(iri: IRI): Boolean = iri in BUILT_IN_CLASSES
 
@@ -80,20 +128,63 @@ internal class OntologyGraph(val model: Model) {
     */
    fun isDatatype(iri: IRI): Boolean {
       return iri.namespace == XSD.NAMESPACE || iri == RDFS.LITERAL || iri == RDF.LANGSTRING ||
-         iri == RDFS.DATATYPE || hasType(iri, RDFS.DATATYPE)
+         iri == RDFS.DATATYPE || model.contains(iri, RDF.TYPE, RDFS.DATATYPE)
    }
 
    /**
-    * The anonymous restrictions a class lists as superclasses, eg: `[ a owl:Restriction ; owl:onProperty ... ]`
+    * What kind of anonymous class a blank node describes.
     */
-   fun restrictionsOn(classIri: IRI): List<Resource> =
-      objects(classIri, RDFS.SUBCLASSOF).filterIsInstance<BNode>().filter { model.contains(it, OWL.ONPROPERTY, null) }
+   fun classExpression(node: Resource): ClassExpression = when {
+      model.contains(node, OWL.ONPROPERTY, null) -> ClassExpression.Restriction(node)
+      model.contains(node, OWL.UNIONOF, null) -> ClassExpression.Union(node, list(objects(node, OWL.UNIONOF).first()))
+      model.contains(node, OWL.INTERSECTIONOF, null) ->
+         ClassExpression.Intersection(node, list(objects(node, OWL.INTERSECTIONOF).first()))
+      model.contains(node, OWL.COMPLEMENTOF, null) -> ClassExpression.Complement(node)
+      model.contains(node, OWL.ONEOF, null) -> ClassExpression.OneOf(node, list(objects(node, OWL.ONEOF).first()))
+      else -> ClassExpression.Other(node)
+   }
 
    /**
-    * The anonymous superclasses of a class that aren't restrictions, such as unions and intersections.
+    * The items of an RDF list, eg: `( fi:Bond fi:Loan )`.
     */
-   fun otherClassExpressionsOn(classIri: IRI): List<Resource> =
-      objects(classIri, RDFS.SUBCLASSOF).filterIsInstance<BNode>().filterNot { model.contains(it, OWL.ONPROPERTY, null) }
+   fun list(head: Value): List<Value> {
+      val items = mutableListOf<Value>()
+      var current: Value = head
+      val visited = mutableSetOf<Value>()
+      while (current is Resource && current != RDF.NIL && visited.add(current)) {
+         objects(current, RDF.FIRST).firstOrNull()?.let { items.add(it) }
+         current = objects(current, RDF.REST).firstOrNull() ?: break
+      }
+      return items
+   }
+
+   /**
+    * Marks every statement about a term as used, along with those about the blank nodes it refers to
+    * (such as the members of a list, or a nested restriction).
+    * Used when a term or axiom is reported as a whole, so its parts aren't counted again.
+    */
+   fun markUsed(subject: Resource) {
+      val pending = ArrayDeque<Resource>().apply { add(subject) }
+      val visited = mutableSetOf<Resource>()
+      while (pending.isNotEmpty()) {
+         val next = pending.removeFirst()
+         if (!visited.add(next)) continue
+         model.filter(next, null, null).forEach { statement ->
+            used.add(statement)
+            (statement.`object` as? BNode)?.let { pending.add(it) }
+         }
+      }
+   }
+
+   fun markUsed(statement: Statement) {
+      used.add(statement)
+      (statement.`object` as? BNode)?.let { markUsed(it) }
+   }
+
+   /**
+    * The statements no part of the importer has used.
+    */
+   fun unusedStatements(): List<Statement> = model.filterNot { it in used }
 
    fun integer(subject: Resource, predicate: IRI): Int? =
       objects(subject, predicate).filterIsInstance<Literal>().firstOrNull()?.let { literal ->

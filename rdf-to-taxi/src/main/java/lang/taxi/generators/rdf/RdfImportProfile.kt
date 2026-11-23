@@ -24,7 +24,13 @@ import java.nio.file.Path
  * }
  * opaqueLocalName: "^[A-Za-z]+_[0-9]+$"
  * unstatedCardinality: "many"
+ * enums: ["https://ontology.acme.example/fi/Currency"]
+ * collapse: ["https://ontology.acme.example/fi/Identifier"]
+ * keepGeneric: ["https://ontology.acme.example/fi/hasName"]
  * ```
+ *
+ * An entry in [enums], [collapse] or [keepGeneric] that names an IRI the ontology doesn't mention is an error,
+ * so entries that have gone stale are noticed.
  */
 data class RdfImportProfile(
    val source: SourceSettings = SourceSettings(),
@@ -41,6 +47,10 @@ data class RdfImportProfile(
    /**
     * Explicit Taxi names for specific terms, keyed by the term's full IRI.
     * These always win over the names the importer derives.
+    *
+    * A synthesized subtype (made when a datatype property is used by unrelated classes) is keyed by
+    * the class IRI and the property IRI, separated by a space, eg:
+    * `"https://ontology.acme.example/fi/Person https://ontology.acme.example/fi/hasName": "PersonFullName"`
     */
    val names: Map<String, String> = emptyMap(),
    /**
@@ -53,6 +63,21 @@ data class RdfImportProfile(
     * (eg: through `rdfs:domain`), but says nothing about how many values it has.
     */
    val unstatedCardinality: UnstatedCardinality = UnstatedCardinality.MANY,
+   /**
+    * Classes whose named individuals are a closed set, imported as enums.
+    * Classes defined with `owl:oneOf` are imported as enums without being listed here.
+    */
+   val enums: List<String> = emptyList(),
+   /**
+    * Classes that only wrap a value (such as an identifier class holding the identifier's text).
+    * Each, and every class that inherits from it, is imported as a semantic type rather than a concept.
+    */
+   val collapse: List<String> = emptyList(),
+   /**
+    * Datatype properties to import as a single type, even though unrelated classes use them.
+    * Without an entry here, each class gets a synthesized subtype of its own.
+    */
+   val keepGeneric: List<String> = emptyList(),
    /**
     * The directory that relative paths in [SourceSettings.files] are resolved against.
     * When loaded from a file, this is the file's directory.
@@ -93,11 +118,16 @@ data class RdfImportProfile(
             unstatedCardinality = config.stringOrNull("unstatedCardinality")
                ?.let { UnstatedCardinality.parse(it) }
                ?: defaults.unstatedCardinality,
+            enums = config.stringListOrEmpty("enums"),
+            collapse = config.stringListOrEmpty("collapse"),
+            keepGeneric = config.stringListOrEmpty("keepGeneric"),
             baseDirectory = baseDirectory
          )
       }
 
       private fun Config.stringOrNull(path: String): String? = if (hasPath(path)) getString(path) else null
+
+      private fun Config.stringListOrEmpty(path: String): List<String> = if (hasPath(path)) getStringList(path) else emptyList()
 
       /**
        * Reads an object whose keys are IRIs.  IRIs contain dots and colons, so they're read as
@@ -130,12 +160,18 @@ data class RdfImportProfile(
    /**
     * The Taxi namespace for a term, from the longest entry in [namespaces] that its IRI starts with.
     */
-   fun namespaceFor(iri: String): String {
+   fun namespaceFor(iri: String): String = namespaceEntryFor(iri)?.value ?: defaultNamespace
+
+   /**
+    * The ontology namespace IRI a term belongs to: the longest entry in [namespaces] that its IRI starts with,
+    * or null if none does.
+    */
+   fun namespaceIriFor(iri: String): String? = namespaceEntryFor(iri)?.key
+
+   private fun namespaceEntryFor(iri: String): Map.Entry<String, String>? {
       return namespaces.entries
          .filter { (namespaceIri, _) -> iri.startsWith(namespaceIri) }
          .maxByOrNull { (namespaceIri, _) -> namespaceIri.length }
-         ?.value
-         ?: defaultNamespace
    }
 }
 
@@ -170,3 +206,8 @@ enum class UnstatedCardinality(val cardinality: Cardinality) {
       }
    }
 }
+
+/**
+ * The profile and the ontology don't agree, eg: the profile names a class the ontology doesn't contain.
+ */
+class RdfImportException(message: String) : RuntimeException(message)
