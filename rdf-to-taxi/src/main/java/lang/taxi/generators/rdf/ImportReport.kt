@@ -139,8 +139,9 @@ data class ImportReport(
    fun toText(expand: Boolean = false): String = buildString {
       if (sources.isNotEmpty()) {
          appendLine("from ${sources.joinToString(", ")}")
-         appendLine()
       }
+      appendLine(ReportBucket.entries.joinToString(", ") { "${it.heading.lowercase()} ${entries(it).size}" })
+      appendLine()
       ReportBucket.entries.forEach { bucket ->
          val bucketEntries = entries(bucket)
          if (bucketEntries.isEmpty()) {
