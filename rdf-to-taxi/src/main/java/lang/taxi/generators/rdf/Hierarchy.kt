@@ -79,6 +79,29 @@ internal class Hierarchy private constructor(
 
    private val ancestorsCache = mutableMapOf<IRI, Set<IRI>>()
 
+   operator fun contains(term: IRI): Boolean = term in parents
+
+   /**
+    * The same hierarchy, with [extraTerms] added as terms with no parents.
+    */
+   fun withTerms(extraTerms: Collection<IRI>): Hierarchy {
+      val newTerms = extraTerms.filterNot { it in parents }
+      return Hierarchy(
+         (terms + newTerms).distinct().sortedBy { it.stringValue() },
+         parents + newTerms.associateWith { emptyList() }
+      )
+   }
+
+   /**
+    * Only the terms in [kept], and the links between them.
+    */
+   fun restrictedTo(kept: Set<IRI>): Hierarchy {
+      return Hierarchy(
+         terms.filter { it in kept },
+         parents.filterKeys { it in kept }.mapValues { (_, termParents) -> termParents.filter { it in kept } }
+      )
+   }
+
    fun parentsOf(term: IRI): List<IRI> = parents[term].orEmpty()
 
    fun ancestors(term: IRI): Set<IRI> = ancestorsCache.getOrPut(term) {

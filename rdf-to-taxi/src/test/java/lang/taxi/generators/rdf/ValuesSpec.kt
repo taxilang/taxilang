@@ -219,7 +219,9 @@ class ValuesSpec : DescribeSpec({
             fi:DebtInstrument rdfs:subClassOf
                 [ a owl:Restriction ; owl:onProperty fi:hasIsin ; owl:maxCardinality 1 ] .
             fi:Bond rdfs:subClassOf fi:DebtInstrument , fi:Security .
-            """
+            """,
+            // Security and DebtInstrument are unrelated, so without this each would get its own subtype (V-04)
+            acmeProfile.copy(keepGeneric = listOf(fi("hasIsin")))
          ) shouldGenerate """
             $types
             @Iri("https://ontology.acme.example/fi/Security")

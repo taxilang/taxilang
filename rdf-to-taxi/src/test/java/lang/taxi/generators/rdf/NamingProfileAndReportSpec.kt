@@ -128,12 +128,38 @@ class NamingProfileAndReportSpec : DescribeSpec({
             type IsinValue inherits String
          """
          result.report.entries(ReportCode.NAME_COLLISION).single().let { entry ->
-            entry.iris shouldBe listOf(fi("hasIsin"), fi("Isin"))
-            entry.taxiName shouldBe "IsinValue"
+            entry.iris shouldBe listOf(fi("Isin"), fi("hasIsin"))
+            entry.taxiNames shouldBe listOf("Isin", "IsinValue")
          }
       }
 
-      it("N-02 two terms of the same kind that want the same name are numbered, and reported") {
+      it("N-02 two terms of the same kind that want the same name both get a suffix from their namespace, and are reported") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class .
+            party:Bond a owl:Class .
+            fi:hasIssuer a owl:ObjectProperty ; rdfs:domain fi:Bond ; rdfs:range party:Bond .
+            party:hasIssuer a owl:ObjectProperty ; rdfs:domain party:Bond ; rdfs:range fi:Bond .
+            """,
+            acmeProfile.copy(namespaces = acmeProfile.namespaces + ("https://ontology.acme.example/party/" to "acme.fi"))
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept BondFi {}
+            @Iri("https://ontology.acme.example/party/Bond")
+            concept BondParty {}
+            @Iri("https://ontology.acme.example/fi/hasIssuer")
+            relationship hasIssuerFi: BondFi -> BondParty[]
+            @Iri("https://ontology.acme.example/party/hasIssuer")
+            relationship hasIssuerParty: BondParty -> BondFi[]
+         """
+         result.report.entries(ReportCode.NAME_COLLISION).map { it.iris to it.taxiNames }.shouldContainExactly(
+            listOf(fi("Bond"), "https://ontology.acme.example/party/Bond") to listOf("BondFi", "BondParty"),
+            listOf(fi("hasIssuer"), "https://ontology.acme.example/party/hasIssuer") to listOf("hasIssuerFi", "hasIssuerParty")
+         )
+      }
+
+      it("N-02 when the namespace suffix still clashes, the names are numbered") {
          val result = importTurtle(
             """
             fi:Bond a owl:Class .
@@ -142,8 +168,20 @@ class NamingProfileAndReportSpec : DescribeSpec({
             acmeProfile.copy(names = mapOf(fi("bond") to "Bond"))
          )
          result.shouldCompileWithoutErrors()
-         result.document.types.map { it.qualifiedName }.toSet() shouldBe setOf("acme.fi.Bond", "acme.fi.Bond2")
-         result.report.count(ReportCode.NAME_COLLISION) shouldBe 1
+         result.document.types.map { it.qualifiedName }.toSet() shouldBe setOf("acme.fi.BondFi", "acme.fi.BondFi2")
+         result.report.entries(ReportCode.NAME_COLLISION).first().taxiNames shouldBe listOf("BondFi", "BondFi2")
+      }
+
+      it("N-02 a relationship that clashes with a type gets a suffix from its namespace") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class .
+            fi:Bond_ a owl:ObjectProperty ; rdfs:domain fi:Bond ; rdfs:range fi:Bond .
+            """,
+            acmeProfile.copy(names = mapOf(fi("Bond_") to "Bond"))
+         )
+         result.shouldCompileWithoutErrors()
+         result.document.relationships.single().qualifiedName shouldBe "acme.fi.BondFi"
       }
    }
 

@@ -7,11 +7,12 @@ import lang.taxi.types.QualifiedName
 import org.eclipse.rdf4j.model.IRI
 
 /**
- * The kinds of ontology term that get a Taxi name.  Each is named slightly differently.
+ * The kinds of declaration that get a Taxi name.  Each is named slightly differently.
  */
 internal enum class TermKind {
    /**
-    * Becomes a concept.  The name starts with an upper case letter.
+    * A class, which becomes a concept, an enum or (when collapsed) a semantic type.
+    * The name starts with an upper case letter.
     */
    CLASS,
 
@@ -21,13 +22,34 @@ internal enum class TermKind {
    DATATYPE_PROPERTY,
 
    /**
+    * A semantic type the importer creates, with no term of its own in the ontology.
+    */
+   SYNTHESIZED,
+
+   /**
     * Becomes a relationship.  The local name is kept as it is, as it reads as a verb (eg: `hasIssuer`).
     */
    OBJECT_PROPERTY
 }
 
 /**
- * Gives each ontology term a Taxi name, and makes sure no two terms get the same one.
+ * A declaration that needs a name.
+ *
+ * [key] identifies the declaration: the term's IRI, or for a declaration the importer creates, a key made from the IRIs it comes from.
+ * [iris] are the ontology terms it comes from, used in the report.
+ * [name] is the name it wants.  [namespaceSuffix] is added to the name if it clashes with a declaration of the same kind.
+ */
+internal data class NameRequest(
+   val key: String,
+   val iris: List<String>,
+   val namespace: String,
+   val name: String,
+   val kind: TermKind,
+   val namespaceSuffix: String
+)
+
+/**
+ * Gives each declaration a Taxi name, and makes sure no two get the same one.
  *
  * Names come from the first of these that applies:
  * 1. an explicit name in the profile
@@ -36,6 +58,12 @@ internal enum class TermKind {
  *
  * Characters that can't appear in a Taxi name become `_`, and names that are Taxi keywords
  * or built-in types get a `_` suffix.
+ *
+ * Names are given out in batches: classes first, then datatype properties, then synthesized types, then relationships.
+ * A name taken in an earlier batch is kept.  When names clash:
+ * - a datatype property that clashes with a class gets a `Value` suffix (eg: `IsinValue`)
+ * - otherwise, every declaration that wants the name gets a suffix from its namespace (eg: `BondFi` and `BondParty`)
+ * - if that still clashes, they're numbered
  */
 internal class TermNames(
    private val profile: RdfImportProfile,
@@ -52,28 +80,103 @@ internal class TermNames(
        * `hasMaturityDate` becomes `MaturityDate`, but `hash` is left alone.
        */
       private val leadingHas = Regex("^has(?=[A-Z0-9_])")
+
+      fun qualify(namespace: String, name: String) = if (namespace.isEmpty()) name else "$namespace.$name"
    }
 
-   private val qualifiedNamesByIri = mutableMapOf<String, String>()
-   private val irisByQualifiedName = mutableMapOf<String, String>()
+   private val qualifiedNamesByKey = mutableMapOf<String, String>()
+   private val requestsByQualifiedName = mutableMapOf<String, NameRequest>()
+
+   fun requestFor(iri: IRI, kind: TermKind): NameRequest = NameRequest(
+      key = iri.stringValue(),
+      iris = listOf(iri.stringValue()),
+      namespace = profile.namespaceFor(iri.stringValue()),
+      name = deriveName(iri, kind),
+      kind = kind,
+      namespaceSuffix = namespaceSuffixFor(iri)
+   )
+
+   fun qualifiedName(iri: IRI): String = qualifiedName(iri.stringValue())
+
+   fun qualifiedName(key: String): String =
+      qualifiedNamesByKey[key] ?: error("No name has been assigned to $key")
+
+   fun typeName(key: String): String = QualifiedName.from(qualifiedName(key)).typeName
 
    /**
-    * Names the term, if it hasn't been named already, and returns its qualified name.
+    * Names a batch of declarations.  Names given in earlier batches are kept.
     */
-   fun assign(iri: IRI, kind: TermKind): String {
-      qualifiedNamesByIri[iri.stringValue()]?.let { return it }
-      val namespace = profile.namespaceFor(iri.stringValue())
-      val name = deriveName(iri, kind)
-      val qualifiedName = withoutCollision(iri, namespace, name, kind)
-      qualifiedNamesByIri[iri.stringValue()] = qualifiedName
-      irisByQualifiedName[qualifiedName] = iri.stringValue()
-      return qualifiedName
+   fun assign(requests: List<NameRequest>) {
+      val pending = requests.filter { it.key !in qualifiedNamesByKey }.distinctBy { it.key }
+      val current = pending.associateTo(LinkedHashMap()) { it.key to it.name }
+      val valueSuffixed = mutableSetOf<String>()
+      val namespaceSuffixed = mutableSetOf<String>()
+      val clashes = LinkedHashMap<Set<String>, Pair<String, List<NameRequest>>>()
+
+      fun qualifiedNameOf(request: NameRequest) = qualify(request.namespace, current.getValue(request.key))
+      fun isTaken(qualifiedName: String, exceptKey: String) =
+         qualifiedName in requestsByQualifiedName || pending.any { it.key != exceptKey && qualifiedNameOf(it) == qualifiedName }
+
+      while (true) {
+         val clashing = pending.groupBy { qualifiedNameOf(it) }
+            .filter { (qualifiedName, requests) -> requests.size > 1 || qualifiedName in requestsByQualifiedName }
+         if (clashing.isEmpty()) break
+
+         clashing.forEach { (qualifiedName, requests) ->
+            val holder = requestsByQualifiedName[qualifiedName]
+            val participants = listOfNotNull(holder) + requests
+            clashes.putIfAbsent(participants.map { it.key }.toSet(), QualifiedName.from(qualifiedName).typeName to participants)
+
+            fun canTakeValueSuffix(request: NameRequest) =
+               holder?.kind == TermKind.CLASS && request.kind == TermKind.DATATYPE_PROPERTY && request.key !in valueSuffixed
+
+            val movable = requests.filter { canTakeValueSuffix(it) || it.key !in namespaceSuffixed }
+            if (movable.isNotEmpty()) {
+               movable.forEach { request ->
+                  if (canTakeValueSuffix(request)) {
+                     current[request.key] = current.getValue(request.key) + "Value"
+                     valueSuffixed.add(request.key)
+                  } else {
+                     current[request.key] = current.getValue(request.key) + request.namespaceSuffix
+                     namespaceSuffixed.add(request.key)
+                  }
+               }
+            } else {
+               // Suffixes haven't separated them, so number them.  The first keeps its name, unless an earlier batch has it.
+               val toNumber = if (holder == null) requests.drop(1) else requests
+               toNumber.forEach { request ->
+                  val base = current.getValue(request.key)
+                  val number = generateSequence(2) { it + 1 }
+                     .first { !isTaken(qualify(request.namespace, "$base$it"), request.key) }
+                  current[request.key] = "$base$number"
+               }
+            }
+         }
+      }
+
+      pending.forEach { request ->
+         val qualifiedName = qualifiedNameOf(request)
+         qualifiedNamesByKey[request.key] = qualifiedName
+         requestsByQualifiedName[qualifiedName] = request
+      }
+      clashes.values.forEach { (wanted, participants) ->
+         report.addWithNames(
+            ReportCode.NAME_COLLISION,
+            participants.map { it.iris.first() },
+            participants.map { typeName(it.key) },
+            detail = "all wanted $wanted"
+         )
+      }
    }
 
-   fun qualifiedName(iri: IRI): String =
-      qualifiedNamesByIri[iri.stringValue()] ?: error("No name has been assigned to ${iri.stringValue()}")
+   /**
+    * The name a term wants, before clashes are resolved.
+    */
+   fun deriveName(iri: IRI, kind: TermKind): String = derivedNames.getOrPut(iri to kind) { derive(iri, kind) }
 
-   private fun deriveName(iri: IRI, kind: TermKind): String {
+   private val derivedNames = mutableMapOf<Pair<IRI, TermKind>, String>()
+
+   private fun derive(iri: IRI, kind: TermKind): String {
       profile.names[iri.stringValue()]?.let { return it }
 
       val localName = localName(iri)
@@ -90,8 +193,7 @@ internal class TermNames(
       } else {
          nameFromLocalName(localName, kind)
       }
-      val legalName = name.replace(illegalCharacters, "_")
-         .let { if (it.isEmpty() || it.first().isDigit()) "_$it" else it }
+      val legalName = legalName(name)
       return if (legalName in reservedNames) {
          "${legalName}_".also { report.add(ReportCode.NAME_RESERVED, iri.stringValue(), taxiName = it) }
       } else {
@@ -99,16 +201,34 @@ internal class TermNames(
       }
    }
 
-   private fun localName(iri: IRI): String {
+   /**
+    * Replaces characters that can't appear in a Taxi name with `_`.
+    */
+   fun legalName(name: String): String = name.replace(illegalCharacters, "_")
+      .let { if (it.isEmpty() || it.first().isDigit()) "_$it" else it }
+
+   fun isReserved(name: String): Boolean = name in reservedNames
+
+   fun localName(iri: IRI): String {
       return iri.localName.ifEmpty {
          iri.stringValue().trimEnd('/', '#').substringAfterLast('/').substringAfterLast('#')
       }
    }
 
+   /**
+    * The suffix that separates a term from one of the same kind in another namespace: the last part of
+    * its ontology namespace IRI, in upper camel case.  eg: `https://ontology.acme.example/fi/` gives `Fi`.
+    */
+   fun namespaceSuffixFor(iri: IRI): String {
+      val namespaceIri = profile.namespaceIriFor(iri.stringValue()) ?: iri.namespace
+      val lastSegment = namespaceIri.trimEnd('/', '#', ':').split('/', '#', ':').lastOrNull { it.isNotEmpty() } ?: ""
+      return lastSegment.split(illegalCharacters).filter { it.isNotEmpty() }.joinToString("") { it.capitalised() }
+   }
+
    private fun nameFromLocalName(localName: String, kind: TermKind): String = when (kind) {
-      TermKind.CLASS -> localName.capitalised()
       TermKind.DATATYPE_PROPERTY -> localName.replace(leadingHas, "").trimStart('_').ifEmpty { localName }.capitalised()
       TermKind.OBJECT_PROPERTY -> localName
+      TermKind.CLASS, TermKind.SYNTHESIZED -> localName.capitalised()
    }
 
    /**
@@ -123,27 +243,6 @@ internal class TermNames(
       }
       val upperCamel = words.joinToString("") { it.capitalised() }
       return if (kind == TermKind.OBJECT_PROPERTY) upperCamel.replaceFirstChar { it.lowercase() } else upperCamel
-   }
-
-   /**
-    * Classes are named first, so they keep their names.  A semantic type that clashes gets a `Value` suffix.
-    * Anything else that clashes gets a number.
-    */
-   private fun withoutCollision(iri: IRI, namespace: String, name: String, kind: TermKind): String {
-      fun qualify(candidate: String) = if (namespace.isEmpty()) candidate else "$namespace.$candidate"
-      val wanted = qualify(name)
-      val holder = irisByQualifiedName[wanted] ?: return wanted
-
-      val preferred = if (kind == TermKind.DATATYPE_PROPERTY) listOf("${name}Value") else emptyList()
-      val candidates = preferred.asSequence() + generateSequence(2) { it + 1 }.map { "${preferred.firstOrNull() ?: name}$it" }
-      val chosen = candidates.map { qualify(it) }.first { it !in irisByQualifiedName }
-      report.add(
-         ReportCode.NAME_COLLISION,
-         listOf(iri.stringValue(), holder),
-         detail = "$name is already used by $holder",
-         taxiName = QualifiedName.from(chosen).typeName
-      )
-      return chosen
    }
 
    private fun String.capitalised(): String = replaceFirstChar { it.uppercaseChar() }
