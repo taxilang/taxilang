@@ -504,6 +504,68 @@ annotation GeneratedSource {
       generated.shouldCompileTheSameAs(source)
    }
 
+   @Test
+   fun `keeps blank lines inside docs that span several lines`() {
+      val source = """
+         namespace acme {
+            [[
+            bond
+
+            A tradable debt instrument.
+
+            Also known as: fixed income security
+            ]]
+            concept Bond {
+               [[
+               The coupon.
+
+               Paid annually.
+               ]]
+               CouponRate
+            }
+
+            [[
+            A rate.
+
+            As a decimal.
+            ]]
+            type CouponRate inherits Decimal
+
+            [[
+            Currencies.
+
+            ISO 4217.
+            ]]
+            enum Currency {
+               [[
+               Pound sterling.
+
+               The UK's currency.
+               ]]
+               GBP
+            }
+
+            [[
+            The issuer.
+
+            Optional.
+            ]]
+            relationship hasIssuer: Bond -> Bond?
+         }
+      """.trimIndent()
+      val schema = Compiler(source).compile()
+      schema.concept("acme.Bond").typeDoc.should.equal("bond\n\nA tradable debt instrument.\n\nAlso known as: fixed income security")
+
+      val generated = SchemaWriter().generateSchemas(listOf(schema))[0]
+      val regenerated = Compiler(generated).compile()
+      regenerated.concept("acme.Bond").typeDoc.should.equal(schema.concept("acme.Bond").typeDoc)
+      regenerated.concept("acme.Bond").members.single().typeDoc.should.equal("The coupon.\n\nPaid annually.")
+      regenerated.objectType("acme.CouponRate").typeDoc.should.equal("A rate.\n\nAs a decimal.")
+      regenerated.enumType("acme.Currency").ofName("GBP").typeDoc.should.equal("Pound sterling.\n\nThe UK's currency.")
+      regenerated.relationship("acme.hasIssuer").typeDoc.should.equal("The issuer.\n\nOptional.")
+      generated.shouldCompileTheSameAs(source)
+   }
+
 }
 
 

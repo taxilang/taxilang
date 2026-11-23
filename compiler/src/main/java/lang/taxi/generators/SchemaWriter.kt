@@ -10,7 +10,6 @@ import lang.taxi.services.*
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
-import lang.taxi.utils.trimEmptyLines
 import org.http4k.appendIfNotBlank
 
 typealias AnnotationFilter = (Annotatable, Annotation) -> Boolean
@@ -260,7 +259,7 @@ $operations
 $annotations
 ${scope}operation $signature$satisfies""".trimIndent()
          .trim()
-         .trimEmptyLines()
+         .trimEmptyLinesOutsideDocs()
    }
 
    /**
@@ -273,7 +272,7 @@ ${scope}operation $signature$satisfies""".trimIndent()
       return """${intent.typeDoc.asTypeDocBlock()}
 ${generateAnnotations(intent)}
 ${scope}intent $signature""".trim()
-         .trimEmptyLines()
+         .trimEmptyLinesOutsideDocs()
    }
 
    /**
@@ -285,7 +284,7 @@ ${scope}intent $signature""".trim()
       return """${relationship.typeDoc.asTypeDocBlock()}
 ${generateAnnotations(relationship)}
 relationship ${relationship.toQualifiedName().typeName} : $source -> $target""".trim()
-         .trimEmptyLines()
+         .trimEmptyLinesOutsideDocs()
    }
 
    /**
@@ -383,7 +382,7 @@ ${generateAnnotations(type)}
 concept ${type.toQualifiedName().typeName.reservedWordEscaped()}${getInheritanceString(type, currentNamespace)} {
 $body
 }""".trim()
-         .trimEmptyLines()
+         .trimEmptyLinesOutsideDocs()
    }
 
    private fun generateEnumDeclaration(type: EnumType, currentNamespace: String): String {
@@ -395,7 +394,7 @@ $body
          return buildString {
             appendLine(enumDocs)
             appendLine("""${generateAnnotations(type).appendNewlineIfNotEmpty()} enum ${type.toQualifiedName().typeName}${getInheritanceString(type, currentNamespace)}""")
-         }.trimEmptyLines()
+         }.trimEmptyLinesOutsideDocs()
       }
 
       val enumValueDeclarations = type.values.map { enumValue ->
@@ -410,13 +409,13 @@ $body
          }
 
          """$enumValueTypedoc
-${generateAnnotations(enumValue)} ${enumValue.name.reservedWordEscaped()}$enumValueDeclaration${synonymDeclaration}""".trim().trimEmptyLines()
+${generateAnnotations(enumValue)} ${enumValue.name.reservedWordEscaped()}$enumValueDeclaration${synonymDeclaration}""".trim().trimEmptyLinesOutsideDocs()
       }.joinToString(",\n").prependIndent()
       return """$enumDocs
 ${generateAnnotations(type).appendNewlineIfNotEmpty()} enum ${type.toQualifiedName().typeName} {
 $enumValueDeclarations
 }
-        """.trimEmptyLines()
+        """.trimEmptyLinesOutsideDocs()
    }
 
    private fun generateTypeAliasDeclaration(type: TypeAlias, currentNamespace: String): String {
@@ -458,7 +457,7 @@ $enumValueDeclarations
          |$annotations
          |$modifiers $typeKind ${type.toQualifiedName().typeName.reservedWordEscaped()}$inheritanceString$satisfiesString $body"""
          .trimMargin()
-         .trimEmptyLines()
+         .trimEmptyLinesOutsideDocs()
    }
 
    private fun getInheritanceString(type: Type, currentNamespace: String): String {
@@ -547,12 +546,37 @@ private fun String.appendNewlineIfNotEmpty(): String {
    }
 }
 
+/**
+ * Writes the docs as a `[[ ]]` block.
+ * Docs that span several lines put the brackets on lines of their own, so that when the docs
+ * are read back, every line has the same indentation and none is lost.
+ */
 private fun String?.asTypeDocBlock(): String {
-   return if (this.isNullOrEmpty()) {
-      ""
-   } else {
-      "[[ ${this.trim()} ]]\n"
+   return when {
+      this.isNullOrBlank() -> ""
+      this.trim().contains("\n") -> "[[\n${this.trim()}\n]]\n"
+      else -> "[[ ${this.trim()} ]]\n"
    }
+}
+
+/**
+ * Removes blank lines between declarations, and trims each line.
+ * Blank lines inside a `[[ ]]` docs block are part of the docs, so are kept.
+ */
+private fun String.trimEmptyLinesOutsideDocs(): String {
+   var insideDocs = false
+   return this.lineSequence()
+      .map { it.trim() }
+      .filter { line ->
+         val keep = insideDocs || line.isNotEmpty()
+         if (insideDocs) {
+            insideDocs = !line.endsWith("]]")
+         } else if (line.startsWith("[[")) {
+            insideDocs = line == "[[" || !line.endsWith("]]")
+         }
+         keep
+      }
+      .joinToString("\n")
 }
 
 private fun Any.inQuotesIfNeeded(): String {
