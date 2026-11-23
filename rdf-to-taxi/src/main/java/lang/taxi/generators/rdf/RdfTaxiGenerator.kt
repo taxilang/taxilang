@@ -32,8 +32,20 @@ import org.eclipse.rdf4j.model.Resource
 data class RdfImportResult(
    val code: GeneratedTaxiCode,
    val report: ImportReport,
-   val document: TaxiDocument
+   val document: TaxiDocument,
+   /**
+    * The generated declarations, split into packages.
+    */
+   val packages: List<GeneratedPackage> = emptyList(),
+   /**
+    * The package holding the annotation declarations every generated package depends on.
+    */
+   val annotationsPackage: GeneratedPackage? = null,
+   val ontologies: List<OntologyHeader> = emptyList()
 ) {
+   /**
+    * Every generated source, as one schema (one source per namespace).
+    */
    val taxi: List<String>
       get() = code.taxi
 }
@@ -81,6 +93,7 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
 
    fun run(sourceNames: List<String>, schemaWriter: SchemaWriter): RdfImportResult {
       val terms = OntologyReading(graph, profile, report, unstated).read()
+      val packaging = Packaging(graph, text, profile, report)
       assignNames(terms)
 
       val conceptBodies = ConceptBodies(
@@ -93,6 +106,7 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
       ).compute(report)
       val document = buildDocument(terms, conceptBodies)
       val taxi = schemaWriter.generateSchemas(listOf(document))
+      val packages = packaging.buildPackages(document, sourceIris, schemaWriter)
       reportUnusedStatements()
 
       val importReport = report.build(sourceNames)
@@ -100,7 +114,14 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
       importReport.entries(ReportBucket.NEEDS_DECISION).forEach { entry ->
          logger.warn("${entry.code}: ${entry.iris.joinToString(", ")}${entry.detail?.let { " ($it)" } ?: ""}")
       }
-      return RdfImportResult(GeneratedTaxiCode(taxi, logger.messages), importReport, document)
+      return RdfImportResult(
+         GeneratedTaxiCode(taxi, logger.messages),
+         importReport,
+         document,
+         packages,
+         packaging.annotationsPackage(),
+         packaging.headers
+      )
    }
 
    /**
@@ -139,6 +160,11 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
          }
       })
    }
+
+   /**
+    * The IRI each generated declaration was imported from, keyed by its qualified name.  Used to choose its package.
+    */
+   private val sourceIris = mutableMapOf<String, String>()
 
    private fun buildDocument(terms: OntologyTerms, conceptBodies: Map<IRI, ConceptBody>): TaxiDocument {
       // Concepts refer to each other, and to relationships that refer back to them, so they're created empty and defined last
@@ -229,6 +255,14 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
          )
          report.add(ReportCode.CONCEPT, classIri.stringValue(), taxiName = concept.qualifiedName)
       }
+
+      concepts.forEach { (iri, concept) -> sourceIris[concept.qualifiedName] = iri.stringValue() }
+      enums.forEach { (iri, enum) -> sourceIris[enum.qualifiedName] = iri.stringValue() }
+      collapsed.forEach { (iri, type) -> sourceIris[type.qualifiedName] = iri.stringValue() }
+      semanticTypes.forEach { (iri, type) -> sourceIris[type.qualifiedName] = iri.stringValue() }
+      // A synthesized type goes with the class it was made for
+      synthesizedTypes.forEach { (owner, type) -> sourceIris[type.qualifiedName] = owner.first.stringValue() }
+      relationships.forEach { (key, relationship) -> sourceIris[relationship.qualifiedName] = key.property.stringValue() }
 
       val types: Set<Type> = LinkedHashSet<Type>(
          concepts.values + enums.values + collapsed.values + semanticTypes.values.sortedBy { it.qualifiedName } + synthesizedTypes.values
