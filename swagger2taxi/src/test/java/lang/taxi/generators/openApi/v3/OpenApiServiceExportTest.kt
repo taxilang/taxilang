@@ -56,7 +56,7 @@ class OpenApiServiceExportTest {
       val operation = compiledService.operation("findPets")
       operation.typeDoc.should.equal("""
          Returns all pets from the system that the user has access to
-              Nam sed condimentum est. Maecenas tempor sagittis sapien, nec rhoncus sem sagittis sit amet.
+         Nam sed condimentum est. Maecenas tempor sagittis sapien, nec rhoncus sem sagittis sit amet.
          """.trimIndent())
    }
 
