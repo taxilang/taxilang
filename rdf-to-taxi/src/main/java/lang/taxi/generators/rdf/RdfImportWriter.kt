@@ -36,6 +36,19 @@ object RdfImportWriter {
       return listOf(taxiConf) + sources
    }
 
+   const val REPORT_TEXT_FILE = "import-report.txt"
+   const val REPORT_JSON_FILE = "import-report.json"
+
+   /**
+    * Writes the import report, as text and as JSON, to the output directory.
+    */
+   fun writeReport(result: RdfImportResult, outputDirectory: Path): List<Path> {
+      return listOf(
+         writeFile(outputDirectory.resolve(REPORT_TEXT_FILE), result.report.toText(expand = true) + "\n"),
+         writeFile(outputDirectory.resolve(REPORT_JSON_FILE), result.report.toJson())
+      )
+   }
+
    internal fun writeFile(path: Path, content: String): Path {
       path.parent?.let { Files.createDirectories(it) }
       path.writeText(content)

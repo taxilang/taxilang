@@ -300,5 +300,31 @@ class NamingProfileAndReportSpec : DescribeSpec({
       it("N-04 lines that need a decision are also logged as warnings") {
          result.code.warningCount shouldBe result.report.entries(ReportBucket.NEEDS_DECISION).size
       }
+
+      it("N-04 the report is also written as JSON, with counts per bucket and per code, and every line's IRIs and names") {
+         val json = RdfImportJson.mapper.readTree(result.report.toJson())
+         json["summary"]["NEEDS_DECISION"].asInt() shouldBe 2
+         json["summary"]["EMITTED"].asInt() shouldBe result.report.entries(ReportBucket.EMITTED).size
+         json["codes"]["CONCEPT"].asInt() shouldBe 4
+         val undeclared = json["entries"].first { it["code"].asText() == "UNDECLARED_TERM" }
+         undeclared["bucket"].asText() shouldBe "NEEDS_DECISION"
+         undeclared["iris"].map { it.asText() } shouldBe listOf(fi("EquityLinkedInstrument"))
+         val concept = json["entries"].first { it["code"].asText() == "CONCEPT" }
+         concept["taxiNames"].map { it.asText() } shouldBe listOf("acme.fi.ConvertibleBond")
+      }
+
+      it("N-04 a report read back from JSON is the same report") {
+         importReportFromJson(result.report.toJson()) shouldBe result.report
+      }
+
+      it("N-04 comparing with an earlier report shows when the number of lines needing a decision has gone up") {
+         val earlier = importTurtle("fi:FinancialInstrument a owl:Class .").report
+         val comparison = result.report.compareNeedsDecision(importReportFromJson(earlier.toJson()))
+         comparison.before shouldBe 0
+         comparison.after shouldBe 2
+         comparison.increased shouldBe true
+         comparison.increasedCodes shouldBe mapOf(ReportCode.DOMAIN_MISSING to (0 to 1), ReportCode.UNDECLARED_TERM to (0 to 1))
+         result.report.compareNeedsDecision(result.report).increased shouldBe false
+      }
    }
 })
