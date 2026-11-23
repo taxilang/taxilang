@@ -10,6 +10,11 @@ import lang.taxi.types.Annotation
  */
 object RdfAnnotations {
    const val NAMESPACE = "lang.taxi.formats.rdf"
+
+   /**
+    * The version of the package that holds these declarations.  Change it whenever [taxi] changes.
+    */
+   const val VERSION = "1.0.0"
    const val IRI = "$NAMESPACE.Iri"
    const val SYNTHESIZED = "$NAMESPACE.Synthesized"
    const val DEPRECATED = "$NAMESPACE.Deprecated"

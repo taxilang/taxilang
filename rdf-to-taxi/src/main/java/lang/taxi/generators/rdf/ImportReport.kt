@@ -35,6 +35,7 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    RELATIONSHIP(ReportBucket.EMITTED, "relationships"),
    CONCEPT_MEMBER(ReportBucket.EMITTED, "concept members"),
    RELATIONSHIP_NARROWING(ReportBucket.EMITTED, "relationship narrowings"),
+   PACKAGE(ReportBucket.EMITTED, "packages"),
    ENUM(ReportBucket.EMITTED, "enums"),
    ENUM_CONSTANT(ReportBucket.EMITTED, "enum constants"),
    SYNTHESIZED_TYPE(ReportBucket.EMITTED, "synthesized semantic types"),
@@ -67,6 +68,8 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    UNHANDLED_STATEMENT(ReportBucket.DROPPED, "A statement no rule used. Counted so nothing is lost silently"),
 
    UNDECLARED_TERM(ReportBucket.NEEDS_DECISION, "Referenced, but not declared in the loaded files"),
+   PACKAGE_UNASSIGNED(ReportBucket.NEEDS_DECISION, "Terms no loaded ontology defines, put in the default package"),
+   PACKAGE_CYCLE(ReportBucket.NEEDS_DECISION, "Packages that depend on each other"),
    UNION_RANGE_DROPPED(ReportBucket.NEEDS_DECISION, "An object property whose range is a union. There's no root concept to point to, so no relationship was written"),
    IRI_DUPLICATE(ReportBucket.NEEDS_DECISION, "Several declarations that carry the same @Iri"),
    DOMAIN_NOT_A_CONCEPT(ReportBucket.NEEDS_DECISION, "An object property whose domain became an enum or a semantic type, so no relationship was written"),
