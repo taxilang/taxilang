@@ -37,6 +37,7 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    RELATIONSHIP_NARROWING(ReportBucket.EMITTED, "relationship narrowings"),
    PACKAGE(ReportBucket.EMITTED, "packages"),
    ENUM(ReportBucket.EMITTED, "enums"),
+   DEPRECATED(ReportBucket.EMITTED, "deprecated terms, still written with @Deprecated"),
    ENUM_CONSTANT(ReportBucket.EMITTED, "enum constants"),
    SYNTHESIZED_TYPE(ReportBucket.EMITTED, "synthesized semantic types"),
    LINK_AS_MEMBER(ReportBucket.EMITTED, "object properties pointing at an enum, written as concept members"),
@@ -124,7 +125,11 @@ data class ReportEntry(
  */
 data class ImportReport(
    val sources: List<String>,
-   val entries: List<ReportEntry>
+   val entries: List<ReportEntry>,
+   /**
+    * What changed since the previous import, when there was one.
+    */
+   val changes: ChangeSummary? = null
 ) {
    fun entries(code: ReportCode): List<ReportEntry> = entries.filter { it.code == code }
 
@@ -158,6 +163,7 @@ data class ImportReport(
          }
          appendLine()
       }
+      changes?.let { appendLine(it.toText()) }
    }.trimEnd()
 
    private fun describe(entry: ReportEntry, codeWidth: Int): String {
@@ -188,5 +194,5 @@ internal class ImportReportBuilder {
       entries.addAll(other.entries)
    }
 
-   fun build(sources: List<String>): ImportReport = ImportReport(sources, entries.toList())
+   fun build(sources: List<String>, changes: ChangeSummary? = null): ImportReport = ImportReport(sources, entries.toList(), changes)
 }
