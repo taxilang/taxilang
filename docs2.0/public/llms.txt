@@ -131,6 +131,7 @@ Every page is available as markdown: append `.md` to its URL, or request the pag
 - [SOAP](https://taxilang.org/docs/other-api-specs/soap.md): Embedding semantic types in WSDL
 - [CSV](https://taxilang.org/docs/other-api-specs/csv.md): Declaring CSV formats and column mappings
 - [XML](https://taxilang.org/docs/other-api-specs/xml.md): Describing XML in Taxi and generating Taxi from XSD
+- [RDF / OWL](https://taxilang.org/docs/other-api-specs/rdf-owl.md): Importing an OWL or RDF ontology as concepts, semantic types and relationships; the profile, report and lock file; `taxi import rdf`
 
 ### Packages
 
