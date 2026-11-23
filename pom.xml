@@ -67,6 +67,7 @@
       <module>sample-compiled-taxonomy</module>
       <module>xsd2taxi</module>
       <module>jsonSchema-to-taxi</module>
+      <module>rdf-to-taxi</module>
       <module>protobuf-to-taxi</module>
       <module>java-spring-taxi</module>
       <module>typescript</module>
