@@ -27,6 +27,8 @@ import java.nio.file.Path
  * enums: ["https://ontology.acme.example/fi/Currency"]
  * collapse: ["https://ontology.acme.example/fi/Identifier"]
  * keepGeneric: ["https://ontology.acme.example/fi/hasName"]
+ * missingDomain: "https://ontology.acme.example/fi/Party"
+ * missingRange: "https://ontology.acme.example/fi/Party"
  * ```
  *
  * An entry in [enums], [collapse] or [keepGeneric] that names an IRI the ontology doesn't mention is an error,
@@ -79,6 +81,16 @@ data class RdfImportProfile(
     */
    val keepGeneric: List<String> = emptyList(),
    /**
+    * The class to use as a relationship's source when an object property has no usable domain.
+    * Without it, such a property isn't imported.
+    */
+   val missingDomain: String? = null,
+   /**
+    * The class to use as a relationship's target when an object property has no usable range, or its range is a union.
+    * Without it, such a property isn't imported.
+    */
+   val missingRange: String? = null,
+   /**
     * The directory that relative paths in [SourceSettings.files] are resolved against.
     * When loaded from a file, this is the file's directory.
     */
@@ -121,6 +133,8 @@ data class RdfImportProfile(
             enums = config.stringListOrEmpty("enums"),
             collapse = config.stringListOrEmpty("collapse"),
             keepGeneric = config.stringListOrEmpty("keepGeneric"),
+            missingDomain = config.stringOrNull("missingDomain"),
+            missingRange = config.stringOrNull("missingRange"),
             baseDirectory = baseDirectory
          )
       }
