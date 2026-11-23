@@ -1,0 +1,1572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RDF to Taxi by Example</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a fixed contents rail on the left, one long column of numbered
+   specs on the right. Every spec is the same card: input pane (RDF, blue edge)
+   beside expected-output pane (Taxi, cab-yellow edge), then rules, then what
+   gets reported. */
+:root {
+  --bg: #f3f4f7;
+  --surface: #ffffff;
+  --code-bg: #f8f9fb;
+  --ink: #15181e;
+  --muted: #586070;
+  --rule: #d8dce4;
+  --rdf: #3b5ba5;
+  --taxi: #e2a900;
+  --link: #2a4f9e;
+  --st-designed: #1c7a3e;
+  --st-proposed: #6d43bd;
+  --st-open: #b25700;
+  --st-deferred: #586070;
+  --c-k: #6d43bd;
+  --c-s: #1c7a3e;
+  --c-c: #7a8394;
+  --c-i: #b25700;
+  --c-t: #2a4f9e;
+  --c-v: #0b7285;
+  --c-e: #15181e;
+  --c-p: #2a4f9e;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #12141a;
+    --surface: #1a1d25;
+    --code-bg: #14161c;
+    --ink: #e7e9ee;
+    --muted: #9aa3b3;
+    --rule: #2e333f;
+    --rdf: #7f9be0;
+    --taxi: #f0bd1c;
+    --link: #9db5f0;
+    --st-designed: #5cc887;
+    --st-proposed: #b196f0;
+    --st-open: #f0a35a;
+    --st-deferred: #9aa3b3;
+    --c-k: #b196f0;
+    --c-s: #7fd3a0;
+    --c-c: #727b8c;
+    --c-i: #f0a35a;
+    --c-t: #9db5f0;
+    --c-v: #63c7d8;
+    --c-e: #e7e9ee;
+    --c-p: #9db5f0;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #12141a;
+  --surface: #1a1d25;
+  --code-bg: #14161c;
+  --ink: #e7e9ee;
+  --muted: #9aa3b3;
+  --rule: #2e333f;
+  --rdf: #7f9be0;
+  --taxi: #f0bd1c;
+  --link: #9db5f0;
+  --st-designed: #5cc887;
+  --st-proposed: #b196f0;
+  --st-open: #f0a35a;
+  --st-deferred: #9aa3b3;
+  --c-k: #b196f0;
+  --c-s: #7fd3a0;
+  --c-c: #727b8c;
+  --c-i: #f0a35a;
+  --c-t: #9db5f0;
+  --c-v: #63c7d8;
+  --c-e: #e7e9ee;
+  --c-p: #9db5f0;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+}
+a { color: var(--link); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--taxi); outline-offset: 2px; }
+code, pre { font-family: var(--font-mono); }
+p code, li code, td code {
+  font-size: 0.86em;
+  background: var(--code-bg);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.05em 0.3em;
+  white-space: nowrap;
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 40px;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 28px 24px 80px;
+}
+
+/* contents rail */
+nav.rail {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  font-size: 14px;
+  padding-right: 6px;
+}
+nav.rail .brand {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1.2;
+  margin: 0 0 14px;
+}
+nav.rail .brand span { color: var(--muted); font-weight: 500; }
+nav.rail h2 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 18px 0 6px;
+}
+nav.rail ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+nav.rail a {
+  display: flex;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  color: var(--ink);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+}
+nav.rail a:hover { background: var(--surface); }
+nav.rail a.on { border-left-color: var(--taxi); background: var(--surface); font-weight: 500; }
+nav.rail a .id { font-family: var(--font-mono); font-size: 12px; color: var(--muted); min-width: 34px; padding-top: 2px; }
+
+main { min-width: 0; display: flex; flex-direction: column; gap: 28px; }
+
+/* header */
+.top h1 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(30px, 4.4vw, 46px);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  margin: 0 0 14px;
+  text-wrap: balance;
+}
+.top p { max-width: 66ch; margin: 0 0 12px; }
+.top .lede { font-size: 18px; }
+.notice {
+  max-width: 78ch;
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--st-open);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 12px 16px;
+  font-size: 15px;
+}
+.notice p { margin: 0 0 6px; max-width: none; }
+.notice p:last-child { margin-bottom: 0; }
+
+h2.part {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 1.15;
+  margin: 28px 0 0;
+  padding-top: 20px;
+  border-top: 2px solid var(--ink);
+  text-wrap: balance;
+}
+h2.part small {
+  display: block;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.partintro { max-width: 68ch; margin: -14px 0 0; color: var(--ink); }
+
+/* status pills */
+.st {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  white-space: nowrap;
+}
+.st.designed { color: var(--st-designed); }
+.st.proposed { color: var(--st-proposed); }
+.st.open { color: var(--st-open); }
+.st.deferred { color: var(--st-deferred); }
+
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.legend div { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; font-size: 14px; }
+.legend .st { margin-bottom: 6px; }
+
+/* tables */
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 600; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.id a { font-family: var(--font-mono); font-size: 13px; white-space: nowrap; }
+
+/* spec card */
+.spec {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 20px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.spec > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.spec .sid {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.spec h3 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 21px;
+  line-height: 1.2;
+  margin: 0;
+  flex: 1 1 260px;
+  text-wrap: balance;
+}
+.spec p { margin: 0; max-width: 70ch; }
+.panes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.panes.one { grid-template-columns: minmax(0, 1fr); }
+.pane { margin: 0; border: 1px solid var(--rule); border-radius: 7px; overflow: hidden; background: var(--code-bg); min-width: 0; border-top: 3px solid var(--muted); }
+.pane.rdf { border-top-color: var(--rdf); }
+.pane.taxi { border-top-color: var(--taxi); }
+.pane figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+.pane figcaption .what { flex: 1; }
+.pane figcaption .dir { color: var(--ink); }
+button.copy {
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+button.copy:hover { color: var(--ink); border-color: var(--muted); }
+.pane pre { margin: 0; padding: 12px 14px; overflow-x: auto; font-size: 13px; line-height: 1.55; tab-size: 3; }
+.pane code { color: var(--c-e); }
+.k { color: var(--c-k); font-weight: 600; }
+.s { color: var(--c-s); }
+.c, .d { color: var(--c-c); font-style: italic; }
+.i { color: var(--c-i); }
+.t { color: var(--c-t); }
+.v { color: var(--c-v); }
+.p { color: var(--c-p); }
+
+.rules h4, .rep h4 {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+.rules ol, .rules ul { margin: 0; padding-left: 22px; max-width: 76ch; display: flex; flex-direction: column; gap: 4px; }
+.rep { border-top: 1px dashed var(--rule); padding-top: 10px; }
+.rep p { font-size: 15px; }
+.inner { margin-top: 2px; }
+
+.qs { margin: 0; padding-left: 22px; max-width: 76ch; display: flex; flex-direction: column; gap: 10px; }
+footer { color: var(--muted); font-size: 14px; max-width: 70ch; }
+
+@media (max-width: 960px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 20px 16px 60px; }
+  nav.rail { position: static; max-height: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 14px; }
+  .panes { grid-template-columns: minmax(0, 1fr); }
+  .spec { padding: 16px 14px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+
+<nav class="rail" aria-label="Contents">
+  <p class="brand">RDF to Taxi <span>by example</span></p>
+  <ul>
+    <li><a href="#start"><span class="id">0</span>Start here</a></li>
+    <li><a href="#coverage"><span class="id"></span>Coverage at a glance</a></li>
+  </ul>
+  <h2>1. Classes</h2>
+  <ul>
+    <li><a href="#c-01"><span class="id">C-01</span>Class to concept</a></li>
+    <li><a href="#c-02"><span class="id">C-02</span>Labels to docs</a></li>
+    <li><a href="#c-03"><span class="id">C-03</span>Subclasses</a></li>
+    <li><a href="#c-04"><span class="id">C-04</span>Ontology to package</a></li>
+  </ul>
+  <h2>2. Values</h2>
+  <ul>
+    <li><a href="#v-01"><span class="id">V-01</span>Property to type</a></li>
+    <li><a href="#v-02"><span class="id">V-02</span>Members and cardinality</a></li>
+    <li><a href="#v-03"><span class="id">V-03</span>Value hierarchies</a></li>
+    <li><a href="#v-04"><span class="id">V-04</span>Generic properties</a></li>
+    <li><a href="#v-05"><span class="id">V-05</span>Value-object classes</a></li>
+  </ul>
+  <h2>3. Links</h2>
+  <ul>
+    <li><a href="#l-01"><span class="id">L-01</span>Object property</a></li>
+    <li><a href="#l-02"><span class="id">L-02</span>No domain</a></li>
+    <li><a href="#l-03"><span class="id">L-03</span>Narrowing</a></li>
+    <li><a href="#l-04"><span class="id">L-04</span>Sub-properties</a></li>
+    <li><a href="#l-05"><span class="id">L-05</span>Inverses</a></li>
+  </ul>
+  <h2>4. Sets and leftovers</h2>
+  <ul>
+    <li><a href="#s-01"><span class="id">S-01</span>Individuals to enums</a></li>
+    <li><a href="#s-02"><span class="id">S-02</span>Unions</a></li>
+    <li><a href="#s-03"><span class="id">S-03</span>Dropped and counted</a></li>
+  </ul>
+  <h2>5. Naming and stability</h2>
+  <ul>
+    <li><a href="#n-01"><span class="id">N-01</span>Deriving names</a></li>
+    <li><a href="#n-02"><span class="id">N-02</span>Collisions</a></li>
+    <li><a href="#n-03"><span class="id">N-03</span>The profile file</a></li>
+    <li><a href="#n-04"><span class="id">N-04</span>The import report</a></li>
+    <li><a href="#n-05"><span class="id">N-05</span>Regeneration</a></li>
+  </ul>
+  <h2>6. Binding real systems</h2>
+  <ul>
+    <li><a href="#b-01"><span class="id">B-01</span>Models and services</a></li>
+    <li><a href="#b-02"><span class="id">B-02</span>Querying</a></li>
+  </ul>
+  <h2>7. The return leg</h2>
+  <ul>
+    <li><a href="#r-01"><span class="id">R-01</span>Generated context</a></li>
+    <li><a href="#r-02"><span class="id">R-02</span>Results as JSON-LD</a></li>
+    <li><a href="#r-03"><span class="id">R-03</span>What the graph sees</a></li>
+  </ul>
+  <h2>Decisions</h2>
+  <ul>
+    <li><a href="#questions"><span class="id"></span>Open questions</a></li>
+  </ul>
+</nav>
+
+<main>
+
+<section class="top" id="start">
+  <h1>RDF to Taxi by Example</h1>
+  <p class="lede">A worked specification for bringing an existing OWL/RDF ontology into Taxi, binding real systems to it, and sending live data back as RDF.</p>
+  <p>The ontology stays the source of truth and its owners change nothing. Each example shows a piece of ontology as its authors would write it, the Taxi the importer should produce from it, and the rules that connect the two. The examples start with one class and build up.</p>
+  <div class="notice">
+    <p><strong>Nothing on this page is implemented.</strong> There is no importer yet. Every example is written so it can be lifted into a test: the left pane is the fixture, the right pane is the expected output, and the spec ID is the test name.</p>
+    <p>Taxi syntax for <code>concept</code>, <code>relationship</code> and <code>@Iri</code> follows the September design specs. Where the compiler as built differs, the compiler wins: change the syntax here and keep the mapping.</p>
+  </div>
+</section>
+
+<section aria-label="How to read the examples">
+  <div class="legend">
+    <div><span class="st designed">Designed</span><br>Settled in earlier design sessions. The page restates it as an example.</div>
+    <div><span class="st proposed">Proposed</span><br>New on this page. A reasonable rule that still needs a decision.</div>
+    <div><span class="st open">Open</span><br>No agreed answer. The example shows the question and one candidate.</div>
+    <div><span class="st deferred">Deferred</span><br>Deliberately not converted in the first version. Dropped and counted.</div>
+  </div>
+</section>
+
+<section class="spec" id="conventions">
+  <header><span class="sid">Setup</span><h3>The running example</h3></header>
+  <p>Acme has a financial instruments ontology at <code>https://ontology.acme.example/fi/</code>. Every Turtle example assumes the prefixes on the left. Every Taxi example assumes the generated namespace on the right, which the profile maps from the ontology's namespace IRI (<a href="#n-03">N-03</a>).</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">Assumed in</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">@prefix fi:   &lt;https://ontology.acme.example/fi/&gt; .
+@prefix owl:  &lt;http://www.w3.org/2002/07/owl#&gt; .
+@prefix rdf:  &lt;http://www.w3.org/1999/02/22-rdf-syntax-ns#&gt; .
+@prefix rdfs: &lt;http://www.w3.org/2000/01/rdf-schema#&gt; .
+@prefix skos: &lt;http://www.w3.org/2004/02/skos/core#&gt; .
+@prefix xsd:  &lt;http://www.w3.org/2001/XMLSchema#&gt; .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Assumed out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">// generated package: acme/ontology-fi
+// never edited by hand, regenerated in CI
+namespace acme.fi</code></pre></figure>
+  </div>
+</section>
+
+<section id="coverage">
+  <h2 class="part"><small>Summary</small>Coverage at a glance</h2>
+  <p class="partintro" style="margin-top:10px">What each OWL construct becomes, and how firm that answer is.</p>
+  <div class="tablewrap" style="margin-top:14px">
+  <table>
+    <thead><tr><th>Spec</th><th>In the ontology</th><th>In Taxi</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td class="id"><a href="#c-01">C-01</a></td><td><code>owl:Class</code></td><td><code>concept</code> with <code>@Iri</code></td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#c-02">C-02</a></td><td>Labels and definitions</td><td>Type docs</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#c-03">C-03</a></td><td><code>rdfs:subClassOf</code> a named class</td><td><code>inherits</code>, several allowed</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#c-04">C-04</a></td><td><code>owl:Ontology</code>, <code>owl:imports</code></td><td>Package and dependencies</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#v-01">V-01</a></td><td><code>owl:DatatypeProperty</code></td><td>Semantic type</td><td><span class="st proposed">Proposed</span></td></tr>
+      <tr><td class="id"><a href="#v-02">V-02</a></td><td>Restriction on a datatype property</td><td>Concept member with cardinality</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#v-03">V-03</a></td><td><code>rdfs:subPropertyOf</code> between datatype properties</td><td>Type inheritance</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#v-04">V-04</a></td><td>One generic property shared by unrelated classes</td><td>A synthesised subtype per class</td><td><span class="st proposed">Proposed</span></td></tr>
+      <tr><td class="id"><a href="#v-05">V-05</a></td><td>A class that only wraps a value</td><td>Semantic type, by profile pin</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#l-01">L-01</a></td><td><code>owl:ObjectProperty</code></td><td><code>relationship</code></td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#l-02">L-02</a></td><td>Property with no domain</td><td>Relationship from <code>Thing</code></td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#l-03">L-03</a></td><td><code>allValuesFrom</code> / <code>someValuesFrom</code> on a subclass</td><td>Narrowing line in the concept body</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#l-04">L-04</a></td><td><code>rdfs:subPropertyOf</code> between object properties</td><td>Flat today, hierarchy wanted</td><td><span class="st open">Open</span></td></tr>
+      <tr><td class="id"><a href="#l-05">L-05</a></td><td><code>owl:inverseOf</code></td><td>Two independent relationships</td><td><span class="st deferred">Deferred</span></td></tr>
+      <tr><td class="id"><a href="#s-01">S-01</a></td><td>Named individuals of a closed class</td><td><code>enum</code>, by profile pin</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#s-02">S-02</a></td><td><code>owl:unionOf</code> in a domain or range</td><td>Split or dropped</td><td><span class="st open">Open</span></td></tr>
+      <tr><td class="id"><a href="#s-03">S-03</a></td><td>Disjointness, defined classes, chains, <code>sameAs</code></td><td>Nothing, counted in the report</td><td><span class="st deferred">Deferred</span></td></tr>
+      <tr><td class="id"><a href="#n-01">N-01</a></td><td>IRI local names and labels</td><td>Taxi names</td><td><span class="st proposed">Proposed</span></td></tr>
+      <tr><td class="id"><a href="#n-05">N-05</a></td><td>A new ontology release</td><td>Stable names, flagged breaks</td><td><span class="st proposed">Proposed</span></td></tr>
+      <tr><td class="id"><a href="#b-01">B-01</a></td><td>(none: this is the part the ontology lacks)</td><td>Models and services that satisfy concepts</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td class="id"><a href="#r-02">R-02</a></td><td>Instance data in their terms</td><td>TaxiQL results as JSON-LD</td><td><span class="st proposed">Proposed</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ================= PART 1 ================= -->
+<h2 class="part" id="part-1"><small>Part 1</small>Classes become concepts</h2>
+<p class="partintro">The simplest thing an ontology says is that a kind of thing exists. This part covers the kind, its description, its parents and the file it lives in.</p>
+
+<article class="spec" id="c-01">
+  <header><span class="sid">C-01</span><h3>A class becomes a concept</h3><span class="st designed">Designed</span></header>
+  <p>One named class in, one concept out. The concept carries the class's full IRI, so the Taxi name is only a local alias and the ontology's identifier remains the identity.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:Bond a owl:Class .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/Bond")
+concept Bond</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Every <code>owl:Class</code> or <code>rdfs:Class</code> that has an IRI produces exactly one concept.</li>
+    <li>The concept's name is derived from the IRI (<a href="#n-01">N-01</a>). Its <code>@Iri</code> is the full IRI, never a prefixed form.</li>
+    <li>Anonymous classes (the square-bracket blocks in Turtle) never produce a declaration of their own. They only contribute lines to a named concept.</li>
+    <li><code>@Iri</code> is inert. Removing every <code>@Iri</code> from the output must not change how it compiles or how queries are planned.</li>
+  </ol></div>
+</article>
+
+<article class="spec" id="c-02">
+  <header><span class="sid">C-02</span><h3>Labels and definitions become docs</h3><span class="st designed">Designed</span></header>
+  <p>Much of a mature ontology's value is its curated wording. It has to survive the trip, because it is what developers see on hover and what an agent reads when choosing a term.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:Bond a owl:Class ;
+    rdfs:label "bond"@en ;
+    skos:definition "A tradable debt instrument issued by a legal entity."@en ;
+    skos:altLabel "fixed income security"@en ;
+    rdfs:label "obligation"@fr .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">[[
+bond
+
+A tradable debt instrument issued by a legal entity.
+
+Also known as: fixed income security
+]]
+@Iri("https://ontology.acme.example/fi/Bond")
+concept Bond</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>The doc block is, in order: <code>rdfs:label</code>, a blank line, <code>skos:definition</code> (or <code>rdfs:comment</code> if there is none), then alternative labels on one line.</li>
+    <li>The profile names one language, defaulting to <code>en</code>. Text in other languages is left out. Untagged text counts as the chosen language.</li>
+    <li>The profile may list further annotation properties to include, such as an ontology's own explanatory-note property. Anything not listed is ignored without a report line.</li>
+    <li>The same rule applies to every declaration kind on this page, including enum constants.</li>
+  </ol></div>
+</article>
+
+<article class="spec" id="c-03">
+  <header><span class="sid">C-03</span><h3>Subclasses become inheritance</h3><span class="st designed">Designed</span></header>
+  <p>The class hierarchy is the bulk of most ontologies and it maps directly. A class may have several parents, and so may a concept.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:FinancialInstrument a owl:Class .
+
+fi:DebtInstrument a owl:Class ;
+    rdfs:subClassOf fi:FinancialInstrument .
+
+fi:Bond a owl:Class ;
+    rdfs:subClassOf fi:DebtInstrument .
+
+fi:ConvertibleBond a owl:Class ;
+    rdfs:subClassOf fi:Bond , fi:EquityLinkedInstrument .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("http://www.w3.org/2002/07/owl#Thing")
+concept Thing
+
+@Iri("https://ontology.acme.example/fi/FinancialInstrument")
+concept FinancialInstrument inherits Thing
+
+@Iri("https://ontology.acme.example/fi/DebtInstrument")
+concept DebtInstrument inherits FinancialInstrument
+
+@Iri("https://ontology.acme.example/fi/Bond")
+concept Bond inherits DebtInstrument
+
+@Iri("https://ontology.acme.example/fi/ConvertibleBond")
+concept ConvertibleBond inherits Bond, EquityLinkedInstrument</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li><code>rdfs:subClassOf</code> pointing at a named class becomes <code>inherits</code>. Several named parents become a comma-separated list, in IRI order so output is deterministic.</li>
+    <li><code>rdfs:subClassOf</code> pointing at an anonymous restriction is not inheritance. It adds a member or a narrowing line (<a href="#v-02">V-02</a>, <a href="#l-03">L-03</a>).</li>
+    <li>A class with no named parent inherits a generated root, <code>Thing</code>, which carries the IRI of <code>owl:Thing</code>. The root is emitted once, in a shared package.</li>
+    <li>A parent that is referenced but never declared (here <code>EquityLinkedInstrument</code>) is still emitted as an empty concept and listed in the report.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>UNDECLARED_TERM</code> for each class referenced but not declared in the loaded files.</p></div>
+</article>
+
+<article class="spec" id="c-04">
+  <header><span class="sid">C-04</span><h3>An ontology becomes a package</h3><span class="st designed">Designed</span></header>
+  <p>Ontologies are split into modules that import each other. Taxi packages already have versioned, transitive dependencies, so the module graph maps onto the package graph.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">&lt;https://ontology.acme.example/fi/&gt; a owl:Ontology ;
+    rdfs:label "Acme financial instruments"@en ;
+    owl:versionInfo "2026.3" ;
+    owl:imports &lt;https://ontology.acme.example/party/&gt; .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · taxi.conf</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="conf">name: "acme/ontology-fi"
+version: 2026.3.0
+sourceRoot: src/
+dependencies: {
+   "acme/ontology-party": "2026.3.0"
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>One namespace IRI becomes one Taxi namespace. The profile holds the mapping, for example <code>https://ontology.acme.example/fi/</code> to <code>acme.fi</code>.</li>
+    <li>The profile groups ontology modules into packages. The default is one package per <code>owl:Ontology</code>. Very modular ontologies should be grouped by domain, because one package per module can mean hundreds of packages.</li>
+    <li><code>owl:imports</code> that crosses a package boundary becomes a dependency. Inside a package it becomes an ordinary Taxi import.</li>
+    <li>IRIs are unversioned. The package version changes with each ontology release and the term IRIs do not.</li>
+    <li><span class="st proposed">Proposed</span> The package version comes from <code>owl:versionInfo</code> when it can be read as a version number, and from the profile otherwise.</li>
+  </ol></div>
+</article>
+
+<!-- ================= PART 2 ================= -->
+<h2 class="part" id="part-2"><small>Part 2</small>Values become semantic types</h2>
+<p class="partintro">This is the part that matters most. RDF puts meaning on the property that points at a value. Taxi puts meaning on the value's type. Every field in a real system is bound to the ontology through one of these types, so without this part there is nothing to bind with.</p>
+
+<article class="spec" id="v-01">
+  <header><span class="sid">V-01</span><h3>A datatype property becomes a semantic type</h3><span class="st proposed">Proposed</span></header>
+  <p>A datatype property says "this is the ISIN of something". A semantic type says "this value is an ISIN". They carry the same meaning, so the property's IRI becomes the type's IRI.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:hasIsin a owl:DatatypeProperty ;
+    rdfs:label "has ISIN"@en ;
+    rdfs:range xsd:string .
+
+fi:hasMaturityDate a owl:DatatypeProperty ;
+    rdfs:range xsd:date .
+
+fi:hasCouponRate a owl:DatatypeProperty ;
+    rdfs:range xsd:decimal .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">[[ has ISIN ]]
+@Iri("https://ontology.acme.example/fi/hasIsin")
+type Isin inherits String
+
+@Iri("https://ontology.acme.example/fi/hasMaturityDate")
+type MaturityDate inherits Date
+
+@Iri("https://ontology.acme.example/fi/hasCouponRate")
+type CouponRate inherits Decimal</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Every <code>owl:DatatypeProperty</code> produces one semantic type, unless <a href="#v-05">V-05</a> removes it.</li>
+    <li>The name drops a leading <code>has</code> and is capitalised (<a href="#n-01">N-01</a>).</li>
+    <li>The base type comes from <code>rdfs:range</code> using the table below.</li>
+    <li>A property with no range, or a range not in the table, inherits <code>String</code> and is reported.</li>
+  </ol></div>
+  <div class="tablewrap inner">
+  <table>
+    <thead><tr><th>XSD range</th><th>Taxi base type</th></tr></thead>
+    <tbody>
+      <tr><td><code>xsd:string</code>, <code>xsd:anyURI</code></td><td><code>String</code></td></tr>
+      <tr><td><code>xsd:decimal</code></td><td><code>Decimal</code></td></tr>
+      <tr><td><code>xsd:integer</code></td><td><code>Int</code></td></tr>
+      <tr><td><code>xsd:boolean</code></td><td><code>Boolean</code></td></tr>
+      <tr><td><code>xsd:date</code></td><td><code>Date</code></td></tr>
+      <tr><td><code>xsd:dateTime</code></td><td><code>Instant</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="rep"><h4>Reported</h4><p><code>RANGE_MISSING</code> and <code>RANGE_UNMAPPED</code>, each with the property IRI.</p></div>
+</article>
+
+<article class="spec" id="v-02">
+  <header><span class="sid">V-02</span><h3>Restrictions make values members of a concept</h3><span class="st designed">Designed</span></header>
+  <p>Mature ontologies keep properties general and say which class uses them by putting a restriction on the class. Each restriction on a datatype property becomes a member of the concept, and the cardinality axiom decides whether it is required, optional or repeated.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:Bond rdfs:subClassOf fi:DebtInstrument ,
+    [ a owl:Restriction ;
+      owl:onProperty fi:hasIsin ;
+      owl:cardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ;
+      owl:onProperty fi:hasMaturityDate ;
+      owl:maxCardinality "1"^^xsd:nonNegativeInteger ] ,
+    [ a owl:Restriction ;
+      owl:onProperty fi:hasCallDate ;
+      owl:someValuesFrom xsd:date ] .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/Bond")
+concept Bond inherits DebtInstrument {
+   Isin,
+   MaturityDate?,
+   CallDate[]
+}</code></pre></figure>
+  </div>
+  <div class="tablewrap inner">
+  <table>
+    <thead><tr><th>What the ontology states</th><th>Member</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Exactly one (<code>owl:cardinality 1</code>, or min 1 with max 1)</td><td><code>Isin</code></td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td>At most one (<code>owl:maxCardinality 1</code>)</td><td><code>Isin?</code></td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td>At least one (<code>owl:minCardinality 1</code>, <code>owl:someValuesFrom</code>)</td><td><code>Isin[]</code></td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td>The property is an <code>owl:FunctionalProperty</code></td><td><code>Isin?</code></td><td><span class="st proposed">Proposed</span></td></tr>
+      <tr><td>Only <code>rdfs:domain</code>, no cardinality anywhere</td><td><code>Isin[]</code></td><td><span class="st open">Open</span></td></tr>
+      <tr><td>Any other number ("exactly 2", "at least 3")</td><td><code>Isin[]</code>, reported</td><td><span class="st designed">Designed</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Members are emitted in IRI order of their source property.</li>
+    <li>A member stated on a parent concept is not repeated on its children.</li>
+    <li>Several restrictions on the same property within one class are combined before the table is applied.</li>
+    <li><code>rdfs:domain</code> on a datatype property adds the member to the domain class, as if a restriction had been written there.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>CARDINALITY_ROUNDED</code> when a number other than 0 or 1 was reduced to <code>[]</code>.</p></div>
+</article>
+
+<article class="spec" id="v-03">
+  <header><span class="sid">V-03</span><h3>Sub-properties of values become type inheritance</h3><span class="st designed">Designed</span></header>
+  <p>The ontology says every ISIN is also an instrument identifier. Taxi already expresses that with type inheritance, so nothing new is needed. A query asking for an <code>InstrumentIdentifier</code> can be answered by a system that only knows about <code>Isin</code>.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:hasInstrumentIdentifier a owl:DatatypeProperty ;
+    rdfs:range xsd:string .
+
+fi:hasIsin a owl:DatatypeProperty ;
+    rdfs:subPropertyOf fi:hasInstrumentIdentifier .
+
+fi:hasCusip a owl:DatatypeProperty ;
+    rdfs:subPropertyOf fi:hasInstrumentIdentifier .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/hasInstrumentIdentifier")
+type InstrumentIdentifier inherits String
+
+@Iri("https://ontology.acme.example/fi/hasIsin")
+type Isin inherits InstrumentIdentifier
+
+@Iri("https://ontology.acme.example/fi/hasCusip")
+type Cusip inherits InstrumentIdentifier</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A datatype property with a parent property inherits from the parent's type and not from a primitive.</li>
+    <li>The range is inherited. A sub-property that restates a different range is reported and the parent's range wins.</li>
+    <li>A datatype property with two parent properties inherits from the first in IRI order, and the second is reported.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>RANGE_CONFLICT</code>, <code>MULTIPLE_SUPER_PROPERTIES</code>.</p></div>
+</article>
+
+<article class="spec" id="v-04">
+  <header><span class="sid">V-04</span><h3>Generic properties get a subtype per class</h3><span class="st proposed">Proposed</span></header>
+  <p>Some properties are deliberately vague. <code>hasName</code> is used for people and for companies. Turning it into a single <code>Name</code> type would make a person's name and a company's name interchangeable in Taxi, and the query planner would treat one as an answer for the other. The meaning lives in the class and the property together, so the output needs a type for each pairing.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:hasName a owl:DatatypeProperty ;
+    rdfs:range xsd:string .
+
+fi:Person rdfs:subClassOf
+    [ a owl:Restriction ;
+      owl:onProperty fi:hasName ;
+      owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+
+fi:LegalEntity rdfs:subClassOf
+    [ a owl:Restriction ;
+      owl:onProperty fi:hasName ;
+      owl:cardinality "1"^^xsd:nonNegativeInteger ] .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/hasName")
+type Name inherits String
+
+@Synthesised
+type PersonName inherits Name
+
+@Synthesised
+type LegalEntityName inherits Name
+
+@Iri("https://ontology.acme.example/fi/Person")
+concept Person inherits Thing {
+   PersonName
+}
+
+@Iri("https://ontology.acme.example/fi/LegalEntity")
+concept LegalEntity inherits Thing {
+   LegalEntityName
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A datatype property is generic when restrictions on two or more classes use it and none of those classes is an ancestor of another.</li>
+    <li>For each such class, emit a subtype named class name plus type name. It is marked <code>@Synthesised</code> because no term in the ontology corresponds to it.</li>
+    <li>A synthesised type has no explicit <code>@Iri</code>. Its IRI is derived from the package base, as for any hand-written Taxi type.</li>
+    <li>When data goes back out as RDF, a synthesised type is written using the IRI of its nearest ancestor that has an explicit one. <code>PersonName</code> is written as <code>fi:hasName</code>.</li>
+    <li>The profile can turn this off for a property, or rename the result.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>GENERIC_PROPERTY_SPLIT</code> with the property and the classes it was split across, so someone can confirm the split is wanted.</p></div>
+</article>
+
+<article class="spec" id="v-05">
+  <header><span class="sid">V-05</span><h3>Classes that only wrap a value collapse into types</h3><span class="st designed">Designed</span></header>
+  <p>Heavier ontologies, FIBO among them, model an identifier as a thing in its own right: a bond is linked to an identifier object, and that object holds the text. An estate uses either this style or the one in V-01, not both. Imported literally it gives a useless <code>Tag</code> type and an empty concept. Collapsing the wrapper class turns the ontology's identifier hierarchy into a Taxi type hierarchy.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:hasTag a owl:DatatypeProperty ;
+    rdfs:range xsd:string .
+
+fi:Identifier a owl:Class ;
+    rdfs:subClassOf
+        [ a owl:Restriction ;
+          owl:onProperty fi:hasTag ;
+          owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+
+fi:Isin a owl:Class ; rdfs:subClassOf fi:Identifier .
+fi:Lei  a owl:Class ; rdfs:subClassOf fi:Identifier .
+
+fi:isIdentifiedBy a owl:ObjectProperty ;
+    rdfs:range fi:Identifier .
+
+fi:Bond rdfs:subClassOf
+    [ a owl:Restriction ;
+      owl:onProperty fi:isIdentifiedBy ;
+      owl:onClass fi:Isin ;
+      owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ] .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/Identifier")
+type Identifier inherits String
+
+@Iri("https://ontology.acme.example/fi/Isin")
+type Isin inherits Identifier
+
+@Iri("https://ontology.acme.example/fi/Lei")
+type Lei inherits Identifier
+
+@Iri("https://ontology.acme.example/fi/Bond")
+concept Bond inherits DebtInstrument {
+   Isin
+}
+
+// nothing is emitted for fi:hasTag or fi:isIdentifiedBy</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>The profile lists the classes to collapse. The first version uses that explicit list and no heuristic.</li>
+    <li>A collapsed class becomes a semantic type whose base comes from the range of its one value-carrying property. Its <code>@Iri</code> is the class IRI.</li>
+    <li>Every subclass of a collapsed class collapses too, and inherits from its parent's type.</li>
+    <li>An object property whose range has collapsed is no longer a link between two things. A restriction on it becomes a member, using the table in <a href="#v-02">V-02</a>.</li>
+    <li>The value-carrying property and the linking property produce no declarations.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>COLLAPSED</code> counts per pinned class, and <code>COLLAPSE_CANDIDATE</code> for unpinned classes that have the same shape, so the pin list can grow from evidence.</p></div>
+</article>
+
+<!-- ================= PART 3 ================= -->
+<h2 class="part" id="part-3"><small>Part 3</small>Links become relationships</h2>
+<p class="partintro">Object properties connect one thing to another. They keep their names exactly as the ontology wrote them, and they are where most of the unfinished design sits.</p>
+
+<article class="spec" id="l-01">
+  <header><span class="sid">L-01</span><h3>An object property becomes a relationship</h3><span class="st designed">Designed</span></header>
+  <p>A property with a domain and a range is a named edge from one concept to another.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:hasIssuer a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "has issuer"@en ;
+    rdfs:domain fi:FinancialInstrument ;
+    rdfs:range  fi:LegalEntity .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">[[ has issuer ]]
+@Iri("https://ontology.acme.example/fi/hasIssuer")
+relationship hasIssuer: FinancialInstrument -&gt; LegalEntity?</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Every <code>owl:ObjectProperty</code> produces one relationship, unless its range collapsed (<a href="#v-05">V-05</a>) or became an enum (<a href="#s-01">S-01</a>).</li>
+    <li>The name is the IRI's local name, unchanged. Prefixes such as <code>has</code> and <code>is</code> are kept, because the name reads as a verb.</li>
+    <li>The source is the domain and the target is the range.</li>
+    <li>The target's cardinality follows the same table as <a href="#v-02">V-02</a>. Here the property is functional, so the target is optional and single.</li>
+  </ol></div>
+</article>
+
+<article class="spec" id="l-02">
+  <header><span class="sid">L-02</span><h3>A property with no domain starts from Thing</h3><span class="st designed">Designed</span></header>
+  <p>General-purpose properties are often left without a domain so they can apply to anything. A Taxi relationship needs a source, so it gets the root.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:hasParty a owl:ObjectProperty ;
+    skos:definition "Relates an agreement or instrument to any entity that plays a role in it."@en ;
+    rdfs:range fi:LegalEntity .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">[[ Relates an agreement or instrument to any entity that plays a role in it. ]]
+@Iri("https://ontology.acme.example/fi/hasParty")
+relationship hasParty: Thing -&gt; LegalEntity[]</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A missing domain becomes <code>Thing</code>. A missing range becomes <code>Thing</code>.</li>
+    <li>A property with several <code>rdfs:domain</code> statements means the intersection in OWL. The importer uses the first in IRI order and reports the rest.</li>
+    <li>Classes that use the property through a restriction get a narrowing line (<a href="#l-03">L-03</a>).</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>DOMAIN_MISSING</code>, <code>RANGE_MISSING</code>, <code>MULTIPLE_DOMAINS</code>. A high count of the first is normal and is not a problem.</p></div>
+</article>
+
+<article class="spec" id="l-03">
+  <header><span class="sid">L-03</span><h3>A restriction narrows a relationship inside a concept</h3><span class="st designed">Designed</span></header>
+  <p>The ontology declares <code>hasIssuer</code> once with a broad target, then says that for bonds the issuer must be a bond issuer. Taxi expresses this as a line in the concept body that narrows the inherited relationship.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:BondIssuer a owl:Class ;
+    rdfs:subClassOf fi:LegalEntity .
+
+fi:Bond rdfs:subClassOf fi:DebtInstrument ,
+    [ a owl:Restriction ;
+      owl:onProperty fi:hasIssuer ;
+      owl:allValuesFrom fi:BondIssuer ] .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/BondIssuer")
+concept BondIssuer inherits LegalEntity
+
+@Iri("https://ontology.acme.example/fi/Bond")
+concept Bond inherits DebtInstrument {
+   hasIssuer -&gt; BondIssuer
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A restriction on a class, over a property whose source is that class or one of its ancestors, becomes a narrowing line.</li>
+    <li>The new target must be the declared target or a descendant of it. Otherwise the line is not emitted and the case is reported.</li>
+    <li><code>owl:allValuesFrom</code> ("only") and <code>owl:someValuesFrom</code> ("at least one") both become "the target is this". They mean different things in OWL. The difference is deliberately lost.</li>
+    <li>When two parents narrow the same relationship to unrelated targets, the child concept is an error unless one target descends from the other.</li>
+    <li>First version: narrowing is dropped and counted, so a real import shows how often it occurs before the compiler work is done. The output above is the target for the version after.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>NARROWING_DROPPED</code> (first version only), <code>RELATIONSHIP_REFINEMENT_CONFLICT</code>.</p></div>
+</article>
+
+<article class="spec" id="l-04">
+  <header><span class="sid">L-04</span><h3>Sub-properties of links have nowhere to go yet</h3><span class="st open">Open</span></header>
+  <p>The ontology says every issuer is also a party. A query for all parties to a bond should therefore find its issuer and its guarantor. Taxi relationships have no hierarchy today, so the import flattens it and that query finds nothing.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:hasParty a owl:ObjectProperty ;
+    rdfs:range fi:LegalEntity .
+
+fi:hasIssuer a owl:ObjectProperty ;
+    rdfs:subPropertyOf fi:hasParty ;
+    rdfs:domain fi:FinancialInstrument .
+
+fi:hasGuarantor a owl:ObjectProperty ;
+    rdfs:subPropertyOf fi:hasParty ;
+    rdfs:domain fi:FinancialInstrument .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out, first version</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/hasParty")
+relationship hasParty: Thing -&gt; LegalEntity[]
+
+@Iri("https://ontology.acme.example/fi/hasIssuer")
+relationship hasIssuer: FinancialInstrument -&gt; LegalEntity[]
+
+@Iri("https://ontology.acme.example/fi/hasGuarantor")
+relationship hasGuarantor: FinancialInstrument -&gt; LegalEntity[]</code></pre></figure>
+  </div>
+  <div class="panes one">
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Wanted later</span> · Taxi, keyword not decided</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">// Illustrative only. The relationship body is reserved for this,
+// but the keyword has not been chosen.
+@Iri("https://ontology.acme.example/fi/hasIssuer")
+relationship hasIssuer: FinancialInstrument -&gt; LegalEntity[] {
+   specialises hasParty
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules that hold either way</h4><ol>
+    <li>A sub-property with no range of its own takes its parent's range. That is why <code>hasIssuer</code> points at <code>LegalEntity</code> above.</li>
+    <li>A sub-property with no domain of its own takes its parent's domain.</li>
+    <li>Once hierarchy exists: a model that realises <code>hasIssuer</code> must be found by a query that asks for <code>hasParty</code>.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>OBJECT_SUBPROPERTY_DROPPED</code>, with a count. This is the number that decides how urgent the language work is.</p></div>
+</article>
+
+<article class="spec" id="l-05">
+  <header><span class="sid">L-05</span><h3>Inverses become two separate relationships</h3><span class="st deferred">Deferred</span></header>
+  <p>The ontology says <code>isIssuerOf</code> is <code>hasIssuer</code> read backwards. In the first version each direction is imported on its own and the connection between them is lost.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:isIssuerOf a owl:ObjectProperty ;
+    owl:inverseOf fi:hasIssuer .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/hasIssuer")
+relationship hasIssuer: FinancialInstrument -&gt; LegalEntity?
+
+@Iri("https://ontology.acme.example/fi/isIssuerOf")
+relationship isIssuerOf: LegalEntity -&gt; FinancialInstrument[]</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Both directions are emitted as independent relationships.</li>
+    <li><span class="st proposed">Proposed</span> An inverse with no domain or range of its own takes them from the other side, swapped. Its cardinality is not inferred and defaults to many.</li>
+    <li>The planned syntax, <code>{ inverse isIssuerOf }</code> in the relationship body, replaces this once it exists.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>INVERSE_DROPPED</code>, with a count.</p></div>
+</article>
+
+<!-- ================= PART 4 ================= -->
+<h2 class="part" id="part-4"><small>Part 4</small>Closed sets and what gets left behind</h2>
+<p class="partintro">Some of an ontology is reference data. Some of it is logic that only a reasoner can use. This part says which is kept and makes sure nothing disappears silently.</p>
+
+<article class="spec" id="s-01">
+  <header><span class="sid">S-01</span><h3>A closed set of individuals becomes an enum</h3><span class="st designed">Designed</span></header>
+  <p>Currencies and countries are usually modelled as a class with one named individual per member. In Taxi that is an enum, and each constant keeps its IRI.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:Currency a owl:Class .
+
+fi:GBP a fi:Currency ; rdfs:label "Pound sterling"@en .
+fi:USD a fi:Currency ; rdfs:label "US dollar"@en .
+fi:EUR a fi:Currency ; rdfs:label "Euro"@en .
+
+fi:isDenominatedIn a owl:ObjectProperty ;
+    rdfs:range fi:Currency .
+
+fi:Bond rdfs:subClassOf
+    [ a owl:Restriction ;
+      owl:onProperty fi:isDenominatedIn ;
+      owl:onClass fi:Currency ;
+      owl:qualifiedCardinality "1"^^xsd:nonNegativeInteger ] .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/Currency")
+enum Currency {
+   [[ Euro ]]
+   @Iri("https://ontology.acme.example/fi/EUR")
+   EUR,
+
+   [[ Pound sterling ]]
+   @Iri("https://ontology.acme.example/fi/GBP")
+   GBP,
+
+   [[ US dollar ]]
+   @Iri("https://ontology.acme.example/fi/USD")
+   USD
+}
+
+@Iri("https://ontology.acme.example/fi/Bond")
+concept Bond inherits DebtInstrument {
+   Currency
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A class becomes an enum only when the profile lists it. All other named individuals are instance data and are dropped and counted.</li>
+    <li><span class="st proposed">Proposed</span> A class defined with <code>owl:oneOf</code> qualifies without a pin, because the ontology itself has said the set is closed.</li>
+    <li>Constants are named from the individual's local name and emitted in IRI order.</li>
+    <li>As in <a href="#v-05">V-05</a>, a property that points at an enum becomes a member and produces no relationship.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>INDIVIDUALS_DROPPED</code> per class, which doubles as a list of enum candidates.</p></div>
+</article>
+
+<article class="spec" id="s-02">
+  <header><span class="sid">S-02</span><h3>Unions are split or dropped</h3><span class="st open">Open</span></header>
+  <p>A property can say its source is "a bond or a loan". A relationship has one source. The first-version rule is mechanical and loses information, and Taxi's own union types may be a better home.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:hasObligor a owl:ObjectProperty ;
+    rdfs:domain [ owl:unionOf ( fi:Bond fi:Loan ) ] ;
+    rdfs:range fi:LegalEntity .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out, first version</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/hasObligor")
+relationship hasObligorOfBond: Bond -&gt; LegalEntity[]
+
+@Iri("https://ontology.acme.example/fi/hasObligor")
+relationship hasObligorOfLoan: Loan -&gt; LegalEntity[]</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A union in the domain produces one relationship per member, named with an <code>Of</code> suffix. All of them carry the same <code>@Iri</code>, which the compiler reports as a warning and not an error.</li>
+    <li>A union in the range is dropped and the target becomes <code>Thing</code>.</li>
+    <li>Intersections and complements in a domain or range are dropped.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>UNION_DOMAIN_SPLIT</code>, <code>UNION_RANGE_DROPPED</code>, and the compiler's own <code>IRI_DUPLICATE</code> warning.</p></div>
+</article>
+
+<article class="spec" id="s-03">
+  <header><span class="sid">S-03</span><h3>Logic for reasoners is dropped and counted</h3><span class="st deferred">Deferred</span></header>
+  <p>These axioms tell a reasoner what it may conclude from instance data. Taxi describes systems and does not run a reasoner, so they have no equivalent. The importer keeps whatever plain structure they contain and counts the rest.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:Bond owl:disjointWith fi:Equity .
+
+fi:CoveredBond a owl:Class ;
+    owl:equivalentClass [
+        owl:intersectionOf (
+            fi:Bond
+            [ a owl:Restriction ;
+              owl:onProperty fi:hasCollateralPool ;
+              owl:someValuesFrom fi:CoverPool ] ) ] .
+
+fi:controls a owl:ObjectProperty , owl:TransitiveProperty ;
+    rdfs:domain fi:LegalEntity ;
+    rdfs:range  fi:LegalEntity .
+
+fi:hasUltimateParent owl:propertyChainAxiom
+    ( fi:hasParent fi:hasParent ) .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/CoveredBond")
+concept CoveredBond inherits Bond {
+   hasCollateralPool -&gt; CoverPool
+}
+
+@Iri("https://ontology.acme.example/fi/controls")
+relationship controls: LegalEntity -&gt; LegalEntity[]</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A defined class (<code>owl:equivalentClass</code> with an intersection) is imported as if it were written with <code>rdfs:subClassOf</code>. The concept gets the parents and restrictions. Nothing is ever classified into it automatically.</li>
+    <li><code>owl:equivalentClass</code> between two named classes is dropped. An alignment annotation is a candidate for later.</li>
+    <li>Transitive, symmetric and reflexive markers are dropped. The relationship itself is still emitted.</li>
+    <li><code>owl:disjointWith</code>, <code>owl:propertyChainAxiom</code>, <code>owl:hasValue</code>, <code>owl:sameAs</code> and <code>owl:complementOf</code> are dropped.</li>
+    <li>If applications depend on what a reasoner infers, run the importer over the ontology after reasoning. The inferred class hierarchy then arrives as plain <code>rdfs:subClassOf</code> and is covered by <a href="#c-03">C-03</a>.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p>One count per dropped axiom type. See the sample in <a href="#n-04">N-04</a>.</p></div>
+</article>
+
+<!-- ================= PART 5 ================= -->
+<h2 class="part" id="part-5"><small>Part 5</small>Naming and stability</h2>
+<p class="partintro">Generated code is only usable if its names read well and stay put. The opinions that make that happen live in a profile file on the Taxi side, so the ontology team never has to hold them.</p>
+
+<article class="spec" id="n-01">
+  <header><span class="sid">N-01</span><h3>Names are derived from the IRI, then the label</h3><span class="st proposed">Proposed</span></header>
+  <p>Nothing in RDF gives meaning to how an IRI is spelled. <code>hasIsin</code> is a convention. The importer applies the first rule that produces a usable name.</p>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Source term</th><th>Kind</th><th>Taxi name</th><th>Rule applied</th></tr></thead>
+    <tbody>
+      <tr><td><code>fi:FI_0000417</code>, pinned in the profile</td><td>Datatype property</td><td><code>CouponRate</code></td><td>1. Profile override always wins</td></tr>
+      <tr><td><code>fi:Bond</code></td><td>Class</td><td><code>Bond</code></td><td>2. Local name, first letter upper case</td></tr>
+      <tr><td><code>fi:hasMaturityDate</code></td><td>Datatype property</td><td><code>MaturityDate</code></td><td>3. Drop leading <code>has</code>, upper-case the rest</td></tr>
+      <tr><td><code>fi:isin</code></td><td>Datatype property</td><td><code>Isin</code></td><td>2. Local name, first letter upper case</td></tr>
+      <tr><td><code>fi:isCallable</code> (boolean)</td><td>Datatype property</td><td><code>IsCallable</code></td><td>2. A leading <code>is</code> is kept</td></tr>
+      <tr><td><code>fi:hasIssuer</code></td><td>Object property</td><td><code>hasIssuer</code></td><td>Relationships keep the local name unchanged</td></tr>
+      <tr><td><code>fi:FI_0000522</code>, label "day count convention"</td><td>Datatype property</td><td><code>DayCountConvention</code></td><td>4. Opaque local name, so build from <code>rdfs:label</code></td></tr>
+      <tr><td><code>fi:type</code></td><td>Datatype property</td><td><code>Type_</code>, reported</td><td>5. Reserved word, so suffix and report</td></tr>
+      <tr><td><code>fi:FI_0000900</code>, no label</td><td>Class</td><td><code>FI_0000900</code>, reported</td><td>5. Nothing better available</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A local name counts as opaque when the profile's pattern matches it. The default pattern is letters, an underscore, then digits.</li>
+    <li>Labels are turned into names by removing punctuation and joining words in upper camel case.</li>
+    <li>Characters that are not legal in a Taxi identifier are replaced with an underscore.</li>
+    <li>Whatever name results is written to the lock file (<a href="#n-05">N-05</a>) and reused on every later run.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>NAME_FROM_LABEL</code>, <code>NAME_RESERVED</code>, <code>NAME_OPAQUE</code>. The last one is a to-do list for profile overrides.</p></div>
+</article>
+
+<article class="spec" id="n-02">
+  <header><span class="sid">N-02</span><h3>Two terms that want the same name</h3><span class="st proposed">Proposed</span></header>
+  <p>Ontologies often contain both a property <code>hasIsin</code> and a class <code>Isin</code>. After the <code>has</code> is dropped both want to be called <code>Isin</code>. The import must still produce compiling output and must make the clash visible.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">fi:Isin a owl:Class .
+
+fi:hasIsin a owl:DatatypeProperty ;
+    rdfs:range xsd:string .</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Expected out, before anyone decides</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">@Iri("https://ontology.acme.example/fi/Isin")
+concept Isin inherits Thing
+
+@Iri("https://ontology.acme.example/fi/hasIsin")
+type IsinValue inherits String</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>When a class and a datatype property derive the same name, the class keeps it and the type gets a <code>Value</code> suffix.</li>
+    <li>When two terms of the same kind clash, both get a suffix taken from their namespace, and both are reported.</li>
+    <li>The clash stays in the report until the profile resolves it. The usual fix here is to pin <code>fi:Isin</code> as a collapse (<a href="#v-05">V-05</a>), which removes the concept and leaves one type.</li>
+  </ol></div>
+  <div class="rep"><h4>Reported</h4><p><code>NAME_COLLISION</code> with both IRIs and the names chosen.</p></div>
+</article>
+
+<article class="spec" id="n-03">
+  <header><span class="sid">N-03</span><h3>The profile file holds every opinion</h3><span class="st proposed">Proposed</span></header>
+  <p>Everything the importer cannot work out from the ontology alone is written down once, on the Taxi side, in a file that sits next to <code>taxi.conf</code>. The ontology and the profile together must fully determine the output. The format below is a sketch.</p>
+  <div class="panes one">
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Example</span> · ontology-import.conf</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="conf">source {
+   entry: "https://ontology.acme.example/fi/"
+   files: ["ontologies/fi.ttl", "ontologies/party.ttl"]
+   language: "en"
+}
+
+// C-04: namespace IRI to Taxi namespace
+namespaces {
+   "https://ontology.acme.example/fi/":    "acme.fi"
+   "https://ontology.acme.example/party/": "acme.party"
+}
+
+// N-01: explicit names for specific terms
+names {
+   "https://ontology.acme.example/fi/FI_0000417": "CouponRate"
+}
+opaqueLocalName: "^[A-Za-z]+_[0-9]+$"
+
+// V-05: classes that only wrap a value
+collapse: [
+   "https://ontology.acme.example/fi/Identifier"
+]
+
+// S-01: classes whose individuals are a closed set
+enums: [
+   "https://ontology.acme.example/fi/Currency"
+]
+
+// V-04: generic properties to leave unsplit
+keepGeneric: []
+
+// R-02: how to build an IRI for one instance of a concept
+instances {
+   "acme.fi.Bond":        "https://data.acme.example/id/bond/{acme.fi.Isin}"
+   "acme.fi.LegalEntity": "https://data.acme.example/id/legal-entity/{acme.fi.Lei}"
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Same ontology files plus same profile plus same lock file must give byte-identical output.</li>
+    <li>An entry that refers to an IRI not found in the ontology is an error, so stale pins are noticed.</li>
+    <li>The profile is the only place a person edits. Generated Taxi files are overwritten on every run.</li>
+  </ol></div>
+</article>
+
+<article class="spec" id="n-04">
+  <header><span class="sid">N-04</span><h3>The import report is the main deliverable</h3><span class="st designed">Designed</span></header>
+  <p>The first version is meant to be run against a real estate to learn which gaps matter there. The report says what was emitted, what was lost and what needs a person. The numbers below are made up to show the shape.</p>
+  <div class="panes one">
+    <figure class="pane"><figcaption><span class="what"><span class="dir">Example</span> · import report, illustrative numbers</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="text">acme/ontology-fi 2026.3.0   from fi.ttl, party.ttl
+
+EMITTED
+  concepts                 212
+  semantic types           148     (9 synthesised, V-04)
+  relationships             96
+  enums                      4     (61 constants)
+
+COLLAPSED
+  value classes             31     under 3 pinned roots
+
+DROPPED AND COUNTED
+  OBJECT_SUBPROPERTY_DROPPED   41
+  NARROWING_DROPPED            58
+  INVERSE_DROPPED              18
+  disjointWith                 77
+  equivalentClass (named)       6
+  propertyChainAxiom            3
+  TransitiveProperty            2
+  INDIVIDUALS_DROPPED         940     in 12 classes
+
+NEEDS A DECISION
+  NAME_COLLISION         fi:Isin  /  fi:hasIsin           -> Isin, IsinValue
+  NAME_OPAQUE            fi:FI_0000900                    -> FI_0000900
+  GENERIC_PROPERTY_SPLIT fi:hasName across Person, LegalEntity
+  COLLAPSE_CANDIDATE     fi:MonetaryAmountValue           (same shape as fi:Identifier)
+  UNDECLARED_TERM        fi:EquityLinkedInstrument</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Every axiom in the input ends up in exactly one bucket: emitted, collapsed, dropped, or needing a decision.</li>
+    <li>Each line can be expanded to the list of IRIs behind it.</li>
+    <li>The report is also written as JSON so CI can fail a build when a "needs a decision" count goes up.</li>
+  </ol></div>
+</article>
+
+<article class="spec" id="n-05">
+  <header><span class="sid">N-05</span><h3>Regenerating after an ontology release</h3><span class="st proposed">Proposed</span></header>
+  <p>The ontology will keep changing. Other Taxi projects depend on the generated names, so a new release must not rename things by accident, and real breaks must be announced.</p>
+  <div class="panes">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">In</span> · changes in release 2026.4</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle"># label reworded
+fi:FI_0000522 rdfs:label "day count basis"@en .
+
+# term retired
+fi:hasTicker owl:deprecated true .
+
+# term removed entirely: fi:hasLegacyCode
+
+# new term
+fi:hasFigi a owl:DatatypeProperty ;
+    rdfs:subPropertyOf fi:hasInstrumentIdentifier .</code></pre></figure>
+    <figure class="pane"><figcaption><span class="what"><span class="dir">Expected out</span> · change summary</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="text">acme/ontology-fi 2026.3.0 -> 2026.4.0
+
+UNCHANGED NAME
+  fi:FI_0000522   DayCountConvention
+                  (label changed, name kept from lock file)
+
+DEPRECATED
+  fi:hasTicker    Ticker   marked deprecated
+
+REMOVED  (breaking)
+  fi:hasLegacyCode   LegacyCode   no longer emitted
+
+ADDED
+  fi:hasFigi      Figi inherits InstrumentIdentifier
+
+Suggested version: 2027.0.0-breaking, or keep 2026.4.0
+and restore LegacyCode as deprecated for one release.</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>A lock file records the Taxi name given to every IRI. On later runs the lock file is consulted before any naming rule, so a reworded label never renames a type.</li>
+    <li>A term marked <code>owl:deprecated</code> is still emitted, with a deprecation marker and the ontology's replacement term in its docs if one is given.</li>
+    <li>A term that has disappeared is a breaking change. It is listed, and the run fails unless breaking changes were allowed for that run.</li>
+    <li>A change of kind, such as a class newly pinned as a collapse, is also breaking and is listed the same way.</li>
+  </ol></div>
+</article>
+
+<!-- ================= PART 6 ================= -->
+<h2 class="part" id="part-6"><small>Part 6</small>Binding real systems</h2>
+<p class="partintro">Everything so far only restates the ontology. This part is what the ontology cannot say: which systems hold these things and how to fetch them. It is ordinary hand-written Taxi in other projects that depend on the generated package.</p>
+
+<article class="spec" id="b-01">
+  <header><span class="sid">B-01</span><h3>Systems describe themselves in the ontology's terms</h3><span class="st designed">Designed</span></header>
+  <p>Two systems, with their own field names left as they are. Nothing is converted or copied. The types say what each field means and <code>satisfies</code> says what each record is.</p>
+  <div class="panes">
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Written by the bonds team</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">import acme.fi.Bond
+import acme.fi.Isin
+import acme.fi.MaturityDate
+import acme.fi.CouponRate
+import acme.fi.Currency
+
+namespace acme.bonds
+
+model BondRecord satisfies Bond {
+   instrumentId: Isin
+   maturity: MaturityDate?
+   couponPct: CouponRate
+   ccy: Currency
+}
+
+service BondService {
+   @HttpOperation(method = "GET", url = "https://bonds.acme.example/bonds/{isin}")
+   operation getBond(@PathVariable("isin") isin: Isin): BondRecord
+}</code></pre></figure>
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Written by the reference data team</span> · Taxi</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">import acme.fi.LegalEntity
+import acme.fi.LegalEntityName
+import acme.fi.Lei
+import acme.fi.Isin
+
+namespace acme.refdata
+
+model IssuerRecord satisfies LegalEntity {
+   lei: Lei
+   legal_name: LegalEntityName
+}
+
+service IssuerService {
+   @HttpOperation(method = "GET", url = "https://refdata.acme.example/issuers?isin={isin}")
+   operation findIssuer(@PathVariable("isin") isin: Isin): IssuerRecord
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>What this relies on</h4><ol>
+    <li>Generated packages are consumed like any other dependency. Nothing in them is special to the compiler.</li>
+    <li>Satisfaction is explicit. A model satisfies a concept only because it says so, and the compiler checks that the concept's members are covered by the model's fields.</li>
+    <li>Declaring which model realises a relationship such as <code>hasIssuer</code> follows the ontology primitives spec and is not restated here.</li>
+  </ol></div>
+  <div class="rep"><h4>Open</h4><p>Strict or lenient? Under faithful cardinality a concept with many required members is hard for a real table to satisfy. Either the importer offers a mode that emits every member as optional, or teams satisfy a less demanding ancestor concept. The first import report should include how many concepts a typical record can satisfy, so this is decided from evidence.</p></div>
+</article>
+
+<article class="spec" id="b-02">
+  <header><span class="sid">B-02</span><h3>Asking a question in the ontology's vocabulary</h3><span class="st designed">Designed</span></header>
+  <p>The query names no system. It uses three terms that came from the ontology. Orbital works out that the bond service has two of them and that the reference data service can supply the third from the ISIN.</p>
+  <div class="panes">
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Query</span> · TaxiQL</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">given { isin: Isin = "GB00B24FF097" }
+find {
+   isin: Isin
+   maturity: MaturityDate
+   issuer: {
+      lei: Lei
+      name: LegalEntityName
+   }
+}</code></pre></figure>
+    <figure class="pane"><figcaption><span class="what"><span class="dir">Result</span> · plain JSON</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="json">{
+  "isin": "GB00B24FF097",
+  "maturity": "2031-10-22",
+  "issuer": {
+    "lei": "529900ACMEEXAMPLE042",
+    "name": "Acme Holdings plc"
+  }
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>What this shows</h4><ol>
+    <li>Application developers and agents get the ontology's vocabulary as typed schemas and JSON. They do not need SPARQL or a triplestore.</li>
+    <li>The data is read from the live systems at the time of the query. Nothing was loaded anywhere first.</li>
+  </ol></div>
+</article>
+
+<!-- ================= PART 7 ================= -->
+<h2 class="part" id="part-7"><small>Part 7</small>The return leg</h2>
+<p class="partintro">Because every generated term kept its IRI, a result can go back out in the ontology team's own identifiers. Their graph tools can then read live operational data without a conversion pipeline. All of this part is new and needs deciding.</p>
+
+<article class="spec" id="r-01">
+  <header><span class="sid">R-01</span><h3>A JSON-LD context is generated from the IRIs</h3><span class="st proposed">Proposed</span></header>
+  <p>JSON-LD is ordinary JSON plus a context that says which IRI each key stands for. The context can be generated, because each field's type already carries the IRI of the ontology property it came from.</p>
+  <div class="panes">
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">From</span> · the result shape in B-02</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="taxi">// field      type               effective IRI
+// isin       Isin               fi:hasIsin
+// maturity   MaturityDate       fi:hasMaturityDate
+// issuer     (nested entity)    fi:hasIssuer
+// lei        Lei                fi:hasLei
+// name       LegalEntityName    fi:hasName
+//            synthesised, so its nearest
+//            ancestor with an explicit IRI is used</code></pre></figure>
+    <figure class="pane"><figcaption><span class="what"><span class="dir">Expected out</span> · JSON-LD context</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="json">{
+  "@context": {
+    "fi": "https://ontology.acme.example/fi/",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "Bond": "fi:Bond",
+    "LegalEntity": "fi:LegalEntity",
+    "isin": "fi:hasIsin",
+    "maturity": { "@id": "fi:hasMaturityDate", "@type": "xsd:date" },
+    "issuer": { "@id": "fi:hasIssuer", "@type": "@id" },
+    "lei": "fi:hasLei",
+    "name": "fi:hasName"
+  }
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Each key in the result maps to the effective IRI of that field's type. If the type is synthesised or hand-written, walk up its ancestors to the nearest one with an explicit <code>@Iri</code>.</li>
+    <li>A field whose type has no ancestor with an explicit IRI uses its derived IRI. The data is still valid RDF, in a namespace the ontology team does not own.</li>
+    <li>Non-string values carry their XSD datatype, using the table in <a href="#v-01">V-01</a> in reverse.</li>
+    <li>The context is published at a stable URL and referenced by that URL, so payloads grow by two small fields and nothing else.</li>
+    <li><span class="st open">Open</span> A nested object has to be tied to a relationship (<code>issuer</code> to <code>fi:hasIssuer</code>). How a TaxiQL result shape declares that is not designed.</li>
+  </ol></div>
+</article>
+
+<article class="spec" id="r-02">
+  <header><span class="sid">R-02</span><h3>A query result as JSON-LD</h3><span class="st proposed">Proposed</span></header>
+  <p>The same query and the same result, asked for as JSON-LD. Three things are added: a pointer to the context, a type, and an IRI that identifies this particular bond.</p>
+  <div class="panes">
+    <figure class="pane taxi"><figcaption><span class="what"><span class="dir">Needed in the profile</span> · instance IRI templates</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="conf">instances {
+   "acme.fi.Bond":
+      "https://data.acme.example/id/bond/{acme.fi.Isin}"
+   "acme.fi.LegalEntity":
+      "https://data.acme.example/id/legal-entity/{acme.fi.Lei}"
+}</code></pre></figure>
+    <figure class="pane"><figcaption><span class="what"><span class="dir">Expected out</span> · JSON-LD</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="json">{
+  "@context": "https://taxi.dev/acme/bonds/context/bond-summary.jsonld",
+  "@id": "https://data.acme.example/id/bond/GB00B24FF097",
+  "@type": "Bond",
+  "isin": "GB00B24FF097",
+  "maturity": "2031-10-22",
+  "issuer": {
+    "@id": "https://data.acme.example/id/legal-entity/529900ACMEEXAMPLE042",
+    "@type": "LegalEntity",
+    "lei": "529900ACMEEXAMPLE042",
+    "name": "Acme Holdings plc"
+  }
+}</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>An instance's IRI is built from a template per concept, filled from values in the result. The templates must be the ones the ontology team's existing loaders use, or the same bond ends up with two identities in their graph.</li>
+    <li>When a template's value is missing from the result, the object is written without <code>@id</code>. RDF treats it as an unnamed node.</li>
+    <li>Each value must sit on the object it describes. A flat result that puts the issuer's name beside the bond's ISIN would state that the bond is called "Acme Holdings plc". Such a result is refused for JSON-LD output with <code>LD_AMBIGUOUS_SUBJECT</code>, and remains available as plain JSON.</li>
+    <li>Removing the three <code>@</code> keys from every object must leave exactly the plain JSON from <a href="#b-02">B-02</a>.</li>
+  </ol></div>
+</article>
+
+<article class="spec" id="r-03">
+  <header><span class="sid">R-03</span><h3>What the ontology team's tools see</h3><span class="st proposed">Proposed</span></header>
+  <p>Any RDF tool can expand that JSON-LD into statements. This is the acceptance test for the whole bridge: the output uses only terms the ontology team defined and identifiers they already use.</p>
+  <div class="panes one">
+    <figure class="pane rdf"><figcaption><span class="what"><span class="dir">Must be equivalent to</span> · Turtle</span><button class="copy" type="button">Copy</button></figcaption>
+<pre><code data-lang="turtle">&lt;https://data.acme.example/id/bond/GB00B24FF097&gt;
+    a fi:Bond ;
+    fi:hasIsin "GB00B24FF097" ;
+    fi:hasMaturityDate "2031-10-22"^^xsd:date ;
+    fi:hasIssuer &lt;https://data.acme.example/id/legal-entity/529900ACMEEXAMPLE042&gt; .
+
+&lt;https://data.acme.example/id/legal-entity/529900ACMEEXAMPLE042&gt;
+    a fi:LegalEntity ;
+    fi:hasLei "529900ACMEEXAMPLE042" ;
+    fi:hasName "Acme Holdings plc" .</code></pre></figure>
+  </div>
+  <div class="rules"><h4>Rules</h4><ol>
+    <li>Round trip: import the ontology, bind a model, query it, expand the JSON-LD. Every predicate and class in the result must be an IRI that appears in the original ontology.</li>
+    <li>The same output can be streamed into a triplestore where a loaded copy is still wanted, for whole-graph analytics or reasoning. In that role it replaces a hand-built conversion pipeline.</li>
+    <li>Answering SPARQL directly is out of scope here.</li>
+  </ol></div>
+</article>
+
+<!-- ================= QUESTIONS ================= -->
+<section id="questions">
+  <h2 class="part"><small>Decisions</small>Open questions, in the order they block work</h2>
+  <ol class="qs" style="margin-top:16px">
+    <li><strong>The datatype property rule (<a href="#v-01">V-01</a>, <a href="#v-04">V-04</a>).</strong> Is one semantic type per datatype property right as the default, and is splitting generic properties per class acceptable? Everything in Parts 6 and 7 depends on this.</li>
+    <li><strong>No cardinality stated (<a href="#v-02">V-02</a>).</strong> OWL allows any number when nothing is said. The faithful reading is <code>[]</code>. Most real fields are single. Which is the default, and is there a lenient mode?</li>
+    <li><strong>Strict or lenient satisfaction (<a href="#b-01">B-01</a>).</strong> Can a real record satisfy an imported concept without covering every required member?</li>
+    <li><strong>Instance identity (<a href="#r-02">R-02</a>).</strong> Do IRI templates belong in the import profile, on the concept, or on the model that satisfies it?</li>
+    <li><strong>Nested results and relationships (<a href="#r-01">R-01</a>).</strong> How does a TaxiQL result shape say that a nested object is the target of a named relationship?</li>
+    <li><strong>Relationship hierarchy (<a href="#l-04">L-04</a>).</strong> Syntax and planner behaviour for a relationship that specialises another. Wait for the first report's count before scheduling it.</li>
+    <li><strong>Unions (<a href="#s-02">S-02</a>).</strong> Keep the split-and-suffix rule, or use Taxi union types as the source or target?</li>
+    <li><strong>SHACL as a second input.</strong> Where an estate maintains SHACL shapes, they state cardinality and datatypes more directly than OWL restrictions do. No example here covers them.</li>
+    <li><strong>Alignment.</strong> An annotation for "equivalent to these other IRIs", distinct from <code>@Iri</code>, for <code>owl:equivalentClass</code> and <code>skos:exactMatch</code>.</li>
+  </ol>
+</section>
+
+<footer>
+  <p>Example data is invented. The ISIN, the LEI and every <code>acme.example</code> address are placeholders.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  var S = /"(?:[^"\\]|\\.)*"/y;
+  var LANGS = {
+    turtle: [
+      [S, 's'],
+      [/<[^>\s]*>/y, 'i'],
+      [/#.*/y, 'c'],
+      [/@(?:prefix|base)\b/y, 'k'],
+      [/(?<![\w:])a(?=\s)/y, 'k'],
+      [/(?:owl|rdf|rdfs|xsd|skos):[\w-]*/y, 'v'],
+      [/[A-Za-z][\w-]*:[\w.-]*[\w-]|[A-Za-z][\w-]*:/y, 'e'],
+      [/[A-Za-z_][\w-]*/y, null]
+    ],
+    taxi: [
+      [/\/\/.*/y, 'c'],
+      [/\[\[[\s\S]*?\]\]/y, 'd'],
+      [S, 's'],
+      [/@[A-Za-z]\w*/y, 'i'],
+      [/\b(?:namespace|import|type|model|concept|relationship|enum|service|operation|inherits|satisfies|given|find|specialises)\b/y, 'k'],
+      [/->/y, 'k'],
+      [/\b[A-Z]\w*/y, 't'],
+      [/[A-Za-z_][\w.]*/y, null]
+    ],
+    json: [
+      [/"(?:[^"\\]|\\.)*"(?=\s*:)/y, 'p'],
+      [S, 's'],
+      [/-?\b\d+(?:\.\d+)?\b/y, 'v'],
+      [/\b(?:true|false|null)\b/y, 'k']
+    ],
+    conf: [
+      [/\/\/.*/y, 'c'],
+      [/"(?:[^"\\]|\\.)*"(?=\s*[:={])/y, 'p'],
+      [S, 's'],
+      [/[A-Za-z][\w.-]*(?=\s*[:={])/y, 'p']
+    ]
+  };
+
+  function esc(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function highlight(src, rules) {
+    var out = '', i = 0, n = src.length;
+    while (i < n) {
+      var hit = null, cls = null;
+      for (var r = 0; r < rules.length; r++) {
+        var re = rules[r][0];
+        re.lastIndex = i;
+        var m = re.exec(src);
+        if (m && m[0].length) { hit = m[0]; cls = rules[r][1]; break; }
+      }
+      if (hit) {
+        out += cls ? '<span class="' + cls + '">' + esc(hit) + '</span>' : esc(hit);
+        i += hit.length;
+      } else {
+        out += esc(src[i]);
+        i++;
+      }
+    }
+    return out;
+  }
+
+  var blocks = document.querySelectorAll('code[data-lang]');
+  for (var b = 0; b < blocks.length; b++) {
+    var rules = LANGS[blocks[b].getAttribute('data-lang')];
+    if (!rules) continue;
+    try {
+      var text = blocks[b].textContent;
+      blocks[b].setAttribute('data-src', text);
+      blocks[b].innerHTML = highlight(text, rules);
+    } catch (e) { /* leave the plain text in place */ }
+  }
+
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('button.copy') : null;
+    if (!btn) return;
+    var code = btn.closest('.pane').querySelector('code');
+    var text = code.getAttribute('data-src') || code.textContent;
+    var done = function (label) {
+      btn.textContent = label;
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1400);
+    };
+    try {
+      navigator.clipboard.writeText(text).then(function () { done('Copied'); }, function () { done('Select and copy'); });
+    } catch (e) { done('Select and copy'); }
+  });
+
+  var links = {};
+  var navLinks = document.querySelectorAll('nav.rail a[href^="#"]');
+  for (var l = 0; l < navLinks.length; l++) links[navLinks[l].getAttribute('href').slice(1)] = navLinks[l];
+  if ('IntersectionObserver' in window) {
+    var current = null;
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        var a = links[en.target.id];
+        if (!a) return;
+        if (current) current.classList.remove('on');
+        a.classList.add('on');
+        current = a;
+      });
+    }, { rootMargin: '-10% 0px -75% 0px' });
+    Object.keys(links).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+  }
+})();
+</script>
+</body>
+</html>
