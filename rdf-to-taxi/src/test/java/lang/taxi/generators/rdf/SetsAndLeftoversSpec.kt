@@ -336,10 +336,9 @@ class SetsAndLeftoversSpec : DescribeSpec({
                 fi:reviewedBy "J. Smith" .
             """
          )
+         // The ontology's header is read for packaging (C-04), so only the unknown property is left over
          result.reported(ReportCode.UNHANDLED_STATEMENT).shouldContainExactly(
-            listOf(fi(""), "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
-            listOf(fi(""), "http://www.w3.org/2002/07/owl#versionInfo"),
-            listOf(fi("Bond"), fi("reviewedBy"))
+            listOf(listOf(fi("Bond"), fi("reviewedBy")))
          )
          result.report.toText() shouldContainLine "UNHANDLED_STATEMENT"
       }

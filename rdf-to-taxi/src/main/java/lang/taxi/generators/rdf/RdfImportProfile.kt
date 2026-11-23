@@ -27,6 +27,11 @@ import java.nio.file.Path
  * enums: ["https://ontology.acme.example/fi/Currency"]
  * collapse: ["https://ontology.acme.example/fi/Identifier"]
  * keepGeneric: ["https://ontology.acme.example/fi/hasName"]
+ * packages {
+ *    "acme/ontology-fi": ["https://ontology.acme.example/fi/"]
+ *    "acme/ontology-party": ["https://ontology.acme.example/party/"]
+ * }
+ * version: "1.0.0"
  * missingDomain: "https://ontology.acme.example/fi/Party"
  * missingRange: "https://ontology.acme.example/fi/Party"
  * ```
@@ -86,6 +91,28 @@ data class RdfImportProfile(
     */
    val missingDomain: String? = null,
    /**
+    * Groups ontology modules into Taxi packages: each package name (`organisation/name`) maps to the IRIs of
+    * the ontologies it holds.  An entry can also be a namespace IRI: a term goes in the package whose entry is the
+    * longest prefix of its IRI.  When empty, there's one package per `owl:Ontology`.
+    */
+   val packages: Map<String, List<String>> = emptyMap(),
+   /**
+    * The organisation used to name packages when [packages] is empty.  eg: `imported/fi` for `https://ontology.acme.example/fi/`.
+    */
+   val packageOrganisation: String = "imported",
+   /**
+    * The package for terms that no ontology in the loaded files defines.  When not set, the first package by name is used.
+    */
+   val defaultPackage: String? = null,
+   /**
+    * The version for packages whose ontologies don't give one in `owl:versionInfo`.
+    */
+   val version: String = "0.1.0",
+   /**
+    * The package holding the `lang.taxi.formats.rdf` annotations that every generated package uses.
+    */
+   val annotationsPackage: String = "taxi/rdf-annotations",
+   /**
     * The class to use as a relationship's target when an object property has no usable range, or its range is a union.
     * Without it, such a property isn't imported.
     */
@@ -134,12 +161,29 @@ data class RdfImportProfile(
             collapse = config.stringListOrEmpty("collapse"),
             keepGeneric = config.stringListOrEmpty("keepGeneric"),
             missingDomain = config.stringOrNull("missingDomain"),
+            packages = config.stringListMap("packages"),
+            packageOrganisation = config.stringOrNull("packageOrganisation") ?: defaults.packageOrganisation,
+            defaultPackage = config.stringOrNull("defaultPackage"),
+            version = config.stringOrNull("version") ?: defaults.version,
+            annotationsPackage = config.stringOrNull("annotationsPackage") ?: defaults.annotationsPackage,
             missingRange = config.stringOrNull("missingRange"),
             baseDirectory = baseDirectory
          )
       }
 
       private fun Config.stringOrNull(path: String): String? = if (hasPath(path)) getString(path) else null
+
+      /**
+       * Reads an object whose keys are package names and whose values are lists of IRIs.
+       */
+      private fun Config.stringListMap(path: String): Map<String, List<String>> {
+         if (!hasPath(path)) {
+            return emptyMap()
+         }
+         return getObject(path).unwrapped()
+            .map { (key, value) -> key to (value as List<*>).map { it.toString() } }
+            .toMap()
+      }
 
       private fun Config.stringListOrEmpty(path: String): List<String> = if (hasPath(path)) getStringList(path) else emptyList()
 
