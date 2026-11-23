@@ -123,6 +123,19 @@ class GenericAndCollapsedValuesSpec : DescribeSpec({
          importTurtle(names, acmeProfile.copy(names = mapOf("${fi("Person")} ${fi("hasName")}" to "PersonFullName")))
             .document.concept("acme.fi.Person").members.single().type.qualifiedName shouldBe "acme.fi.PersonFullName"
       }
+
+      it("V-04 a class that inherits two subtypes of the property, and restates it, needs a decision") {
+         val result = importTurtle(
+            """
+            $names
+            fi:SoleTrader rdfs:subClassOf fi:Person , fi:LegalEntity ,
+                [ a owl:Restriction ; owl:onProperty fi:hasName ; owl:cardinality 1 ] .
+            """
+         )
+         result.shouldCompileWithoutErrors()
+         result.reported(ReportCode.GENERIC_PROPERTY_AMBIGUOUS)
+            .shouldContainExactly(listOf(listOf(fi("SoleTrader"), fi("hasName"), fi("LegalEntity"), fi("Person"))))
+      }
    }
 
    describe("V-05 classes that only wrap a value collapse into types") {
