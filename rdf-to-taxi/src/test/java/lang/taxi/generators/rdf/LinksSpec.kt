@@ -1,6 +1,8 @@
 package lang.taxi.generators.rdf
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
@@ -102,6 +104,41 @@ class LinksSpec : DescribeSpec({
          result shouldGenerate concepts
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasParty"))))
          result.reported(ReportCode.RANGE_MISSING).shouldContainExactly(listOf(listOf(fi("relatesTo"))))
+      }
+
+      it("L-02 the profile can name a class to use when the domain or range is missing, and the report says it was used") {
+         val result = importTurtle(
+            """
+            $classes
+            fi:Party a owl:Class .
+            fi:hasParty a owl:ObjectProperty ; rdfs:range fi:LegalEntity .
+            fi:relatesTo a owl:ObjectProperty ; rdfs:domain fi:FinancialInstrument .
+            fi:isHeldBy a owl:ObjectProperty ;
+                rdfs:domain fi:FinancialInstrument ;
+                rdfs:range [ owl:unionOf ( fi:LegalEntity fi:DebtInstrument ) ] .
+            """,
+            acmeProfile.copy(missingDomain = fi("Party"), missingRange = fi("Party"))
+         )
+         result shouldGenerate """
+            $concepts
+            @Iri("https://ontology.acme.example/fi/Party")
+            concept Party {}
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty: Party -> LegalEntity[]
+            @Iri("https://ontology.acme.example/fi/relatesTo")
+            relationship relatesTo: FinancialInstrument -> Party[]
+            @Iri("https://ontology.acme.example/fi/isHeldBy")
+            relationship isHeldBy: FinancialInstrument -> Party[]
+         """
+         result.report.entries(ReportCode.DOMAIN_MISSING).single().detail!!.shouldContain("missingDomain (Party) was used")
+         result.report.entries(ReportCode.RANGE_MISSING).single().detail!!.shouldContain("missingRange (Party) was used")
+         result.report.entries(ReportCode.UNION_RANGE_DROPPED).single().detail!!.shouldContain("missingRange (Party) was used")
+      }
+
+      it("L-02 a fallback class that isn't in the ontology is an error") {
+         shouldThrow<RdfImportException> {
+            importTurtle(classes, acmeProfile.copy(missingDomain = fi("Party")))
+         }.message!!.shouldContain("missingDomain: https://ontology.acme.example/fi/Party isn't in the ontology")
       }
 
       it("L-02 a property with several domains uses the first in IRI order, and is reported") {

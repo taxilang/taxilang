@@ -70,6 +70,7 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    UNION_RANGE_DROPPED(ReportBucket.NEEDS_DECISION, "An object property whose range is a union. There's no root concept to point to, so no relationship was written"),
    IRI_DUPLICATE(ReportBucket.NEEDS_DECISION, "Several declarations that carry the same @Iri"),
    DOMAIN_NOT_A_CONCEPT(ReportBucket.NEEDS_DECISION, "An object property whose domain became an enum or a semantic type, so no relationship was written"),
+   GENERIC_PROPERTY_AMBIGUOUS(ReportBucket.NEEDS_DECISION, "A class that inherits two synthesized subtypes of the same property, and restates the property itself"),
    GENERIC_PROPERTY_SPLIT(ReportBucket.NEEDS_DECISION, "A datatype property used by unrelated classes, given a synthesized subtype for each"),
    COLLAPSE_SHAPE_MISMATCH(ReportBucket.NEEDS_DECISION, "A collapsed class that doesn't have exactly one value-carrying datatype property"),
    COLLAPSE_CANDIDATE(ReportBucket.NEEDS_DECISION, "A class that only wraps a value, and could be collapsed by adding it to the profile"),

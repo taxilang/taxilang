@@ -193,8 +193,12 @@ internal class OntologyReading(
       val stale = listOf("enums" to profile.enums, "collapse" to profile.collapse, "keepGeneric" to profile.keepGeneric)
          .flatMap { (setting, iris) -> iris.filterNot { graph.mentions(iri(it)) }.map { "$setting: $it" } }
       val inBoth = profile.enums.intersect(profile.collapse.toSet()).map { "enums and collapse: $it" }
-      if (stale.isNotEmpty() || inBoth.isNotEmpty()) {
-         val problems = (stale.map { "$it isn't in the ontology" } + inBoth.map { "$it is listed as both" })
+      val fallbacks = listOfNotNull(profile.missingDomain?.let { "missingDomain" to it }, profile.missingRange?.let { "missingRange" to it })
+      val staleFallbacks = fallbacks.filterNot { (_, fallback) -> graph.mentions(iri(fallback)) }.map { (setting, fallback) -> "$setting: $fallback" }
+      val fallbacksNotConcepts = fallbacks.filter { (_, fallback) -> fallback in profile.enums || fallback in profile.collapse }
+         .map { (setting, fallback) -> "$setting: $fallback is an enum or a collapsed class, so can't be the end of a relationship" }
+      if (stale.isNotEmpty() || inBoth.isNotEmpty() || staleFallbacks.isNotEmpty() || fallbacksNotConcepts.isNotEmpty()) {
+         val problems = ((stale + staleFallbacks).map { "$it isn't in the ontology" } + inBoth.map { "$it is listed as both" } + fallbacksNotConcepts)
          throw RdfImportException("The import profile doesn't match the ontology:\n" + problems.joinToString("\n") { " - $it" })
       }
    }
@@ -598,9 +602,30 @@ internal class OntologyReading(
       }
 
       val relationships = mutableListOf<RelationshipEnds>()
+      val fallbackDomain = profile.missingDomain?.let { EndValue.Named(iri(it)) }
+      val fallbackRange = profile.missingRange?.let { EndValue.Named(iri(it)) }
       objectProperties.forEach { property ->
-         val domain = resolve(property, End.DOMAIN, emptySet())
-         val range = resolve(property, End.RANGE, emptySet())
+         val resolvedDomain = resolve(property, End.DOMAIN, emptySet())
+         val resolvedRange = resolve(property, End.RANGE, emptySet())
+         val iris = listOf(property.stringValue())
+
+         // The profile can name a class to use when the ontology doesn't give a usable domain or range
+         val domain = resolvedDomain ?: fallbackDomain?.also { fallback ->
+            report.add(ReportCode.DOMAIN_MISSING, iris, detail = "${whyMissingPrefix(property, End.DOMAIN)}, so the profile's missingDomain (${fallback.iri.localName}) was used")
+         }
+         val range = when {
+            resolvedRange is EndValue.Union && fallbackRange != null -> fallbackRange.also { fallback ->
+               report.add(
+                  ReportCode.UNION_RANGE_DROPPED,
+                  (listOf(property) + resolvedRange.members).map { it.stringValue() },
+                  detail = "its range is a union, so the profile's missingRange (${fallback.iri.localName}) was used"
+               )
+            }
+            resolvedRange == null && fallbackRange != null -> fallbackRange.also { fallback ->
+               report.add(ReportCode.RANGE_MISSING, iris, detail = "${whyMissingPrefix(property, End.RANGE)}, so the profile's missingRange (${fallback.iri.localName}) was used")
+            }
+            else -> resolvedRange
+         }
          val functional = property in functionalProperties
          val cardinality = if (functional) Cardinality.ZeroOrOne else unstated
          val sources = when (domain) {
@@ -754,14 +779,16 @@ internal class OntologyReading(
          .mapValues { (_, inverses) -> inverses.sortedWith(iriOrder) }
    }
 
-   private fun whyMissing(property: IRI, end: End): String {
+   private fun whyMissing(property: IRI, end: End): String = whyMissingPrefix(property, end) + ", so no relationship was written"
+
+   private fun whyMissingPrefix(property: IRI, end: End): String {
       val stated = graph.objects(property, end.predicate)
       return when {
          stated.contains(OWL.THING) -> "its ${end.description} is owl:Thing, and there is no root concept"
          stated.any { it is Resource && it !is IRI } -> "its ${end.description} is an anonymous class expression"
          stated.any { it is IRI && graph.isDatatype(it) } -> "its ${end.description} is a datatype"
          else -> "no ${end.description} is stated, by it, a parent property or an inverse"
-      } + ", so no relationship was written"
+      }
    }
 
    /**
@@ -783,7 +810,16 @@ internal class OntologyReading(
          val roots = users.filter { user -> users.none { other -> other != user && hierarchy.isSameOrDescendant(user, other) } }
          if (roots.size < 2) return@mapNotNull null
          users.forEach { user ->
-            val root = roots.first { hierarchy.isSameOrDescendant(user, it) }
+            val userRoots = roots.filter { hierarchy.isSameOrDescendant(user, it) }
+            if (userRoots.size > 1) {
+               report.add(
+                  ReportCode.GENERIC_PROPERTY_AMBIGUOUS,
+                  (listOf(user, property) + userRoots).map { it.stringValue() },
+                  detail = "${user.localName} inherits from ${userRoots.joinToString(" and ") { it.localName }}, which each have their own subtype of ${property.localName}. " +
+                     "${user.localName}'s own restriction uses ${userRoots.first().localName}'s"
+               )
+            }
+            val root = userRoots.first()
             val classFacts = valueFacts.getValue(user)
             classFacts[MemberType.Synthesized(root, property)] = classFacts.remove(memberType)!!
          }
