@@ -1,0 +1,67 @@
+package lang.taxi.generators.rdf
+
+import io.kotest.assertions.fail
+import lang.taxi.Compiler
+import lang.taxi.messages.Severity
+import lang.taxi.testing.TestHelpers
+
+/**
+ * The prefixes every Turtle fixture assumes, as in the running example of the design.
+ */
+const val PREFIXES = """
+@prefix fi:   <https://ontology.acme.example/fi/> .
+@prefix party: <https://ontology.acme.example/party/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+"""
+
+const val FI = "https://ontology.acme.example/fi/"
+
+val acmeProfile = RdfImportProfile(
+   namespaces = mapOf(
+      "https://ontology.acme.example/fi/" to "acme.fi",
+      "https://ontology.acme.example/party/" to "acme.party"
+   )
+)
+
+fun importTurtle(turtle: String, profile: RdfImportProfile = acmeProfile): RdfImportResult {
+   return RdfTaxiGenerator(profile).generate(PREFIXES + turtle.trimIndent())
+}
+
+/**
+ * Asserts the generated Taxi, compiled with the [RdfAnnotations], has no errors.
+ */
+fun RdfImportResult.shouldCompileWithoutErrors() {
+   val sources = listOf(RdfAnnotations.taxi) + taxi
+   val errors = Compiler.forStrings(sources).validate().filter { it.severity == Severity.ERROR }
+   if (errors.isNotEmpty()) {
+      fail(
+         "Generated Taxi has ${errors.size} compilation errors:\n${errors.joinToString("\n") { it.detailMessage }}" +
+            "\n\nGenerated:\n${taxi.joinToString("\n")}"
+      )
+   }
+}
+
+/**
+ * Asserts the generated Taxi compiles without errors, and compiles to the same schema as [expected].
+ * [expected] is written in namespace `acme.fi`, and can use `@Iri` without importing it.
+ */
+infix fun RdfImportResult.shouldGenerate(expected: String) {
+   shouldCompileWithoutErrors()
+   val expectedSource = "import ${RdfAnnotations.IRI}\nimport ${RdfAnnotations.SYNTHESIZED}\n" +
+      "namespace acme.fi {\n${expected.trimIndent()}\n}"
+   TestHelpers.expectToCompileTheSame(
+      listOf(RdfAnnotations.taxi) + taxi,
+      listOf(RdfAnnotations.taxi, expectedSource)
+   )
+}
+
+/**
+ * The IRIs of every report line with this code, one list per line.
+ */
+fun RdfImportResult.reported(code: ReportCode): List<List<String>> = report.entries(code).map { it.iris }
+
+fun fi(localName: String) = FI + localName

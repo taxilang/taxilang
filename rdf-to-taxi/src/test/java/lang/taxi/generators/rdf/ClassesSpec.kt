@@ -1,0 +1,235 @@
+package lang.taxi.generators.rdf
+
+import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import org.eclipse.rdf4j.rio.RDFFormat
+
+/**
+ * Classes become concepts.  Test names start with the spec ID from rdf-to-taxi-by-example.
+ */
+class ClassesSpec : DescribeSpec({
+
+   describe("C-01 a class becomes a concept") {
+      it("C-01 a named class becomes a concept carrying its full IRI") {
+         importTurtle("fi:Bond a owl:Class .") shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+         """
+      }
+
+      it("C-01 rdfs:Class is imported the same way as owl:Class") {
+         importTurtle("fi:Bond a rdfs:Class .") shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+         """
+      }
+
+      it("C-01 anonymous classes never produce a declaration of their own") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class ;
+               rdfs:subClassOf [ owl:unionOf ( fi:Bond ) ] .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+         """
+         result.reported(ReportCode.UNSUPPORTED_CLASS_EXPRESSION).shouldContainExactly(listOf(listOf(fi("Bond"))))
+      }
+
+      it("C-01 the concept is written with the full IRI, and an empty body") {
+         val taxi = importTurtle("fi:Bond a owl:Class .").taxi.joinToString("\n")
+         taxi.shouldContain("""@lang.taxi.formats.rdf.Iri(value = "https://ontology.acme.example/fi/Bond")""")
+         taxi.shouldContain("concept Bond {")
+      }
+   }
+
+   describe("C-02 labels and definitions become docs") {
+      val bond = """
+         fi:Bond a owl:Class ;
+             rdfs:label "bond"@en ;
+             skos:definition "A tradable debt instrument issued by a legal entity."@en ;
+             skos:altLabel "fixed income security"@en ;
+             rdfs:label "obligation"@fr .
+      """
+
+      it("C-02 label, definition and alternative labels become the doc block, separated by blank lines") {
+         val result = importTurtle(bond)
+         result shouldGenerate """
+            [[
+            bond
+
+            A tradable debt instrument issued by a legal entity.
+
+            Also known as: fixed income security
+            ]]
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+         """
+         result.document.concept("acme.fi.Bond").typeDoc shouldBe
+            "bond\n\nA tradable debt instrument issued by a legal entity.\n\nAlso known as: fixed income security"
+      }
+
+      it("C-02 text in other languages is left out") {
+         val taxi = importTurtle(bond).taxi.joinToString("\n")
+         taxi.contains("obligation") shouldBe false
+      }
+
+      it("C-02 untagged text counts as the profile's language, and the language can be changed") {
+         val turtle = """
+            fi:Bond a owl:Class ;
+                rdfs:label "bond" ;
+                rdfs:label "obligation"@fr ;
+                rdfs:comment "Une obligation."@fr .
+         """
+         importTurtle(turtle).document.concept("acme.fi.Bond").typeDoc shouldBe "bond"
+         importTurtle(turtle, acmeProfile.copy(source = SourceSettings(language = "fr")))
+            .document.concept("acme.fi.Bond").typeDoc shouldBe "obligation\n\nUne obligation."
+      }
+
+      it("C-02 rdfs:comment is used when there is no skos:definition") {
+         importTurtle(
+            """
+            fi:Bond a owl:Class ;
+                rdfs:label "bond"@en ;
+                rdfs:comment "A debt instrument."@en .
+            """
+         ) shouldGenerate """
+            [[
+            bond
+
+            A debt instrument.
+            ]]
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+         """
+      }
+
+      it("C-02 the same rule applies to semantic types and relationships") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class .
+            fi:hasIsin a owl:DatatypeProperty ;
+                rdfs:range xsd:string ;
+                rdfs:label "has ISIN"@en ;
+                skos:definition "The ISIN of an instrument."@en .
+            fi:hasGuarantor a owl:ObjectProperty ;
+                rdfs:domain fi:Bond ; rdfs:range fi:Bond ;
+                rdfs:label "has guarantor"@en .
+            """
+         )
+         result.document.objectType("acme.fi.Isin").typeDoc shouldBe "has ISIN\n\nThe ISIN of an instrument."
+         result.document.relationship("acme.fi.hasGuarantor").typeDoc shouldBe "has guarantor"
+      }
+   }
+
+   describe("C-03 subclasses become inheritance") {
+      val hierarchy = """
+         fi:FinancialInstrument a owl:Class .
+
+         fi:DebtInstrument a owl:Class ;
+             rdfs:subClassOf fi:FinancialInstrument .
+
+         fi:Bond a owl:Class ;
+             rdfs:subClassOf fi:DebtInstrument .
+
+         fi:ConvertibleBond a owl:Class ;
+             rdfs:subClassOf fi:EquityLinkedInstrument , fi:Bond .
+      """
+
+      it("C-03 several parents become a comma-separated inherits list, in IRI order") {
+         importTurtle(hierarchy) shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/FinancialInstrument")
+            concept FinancialInstrument {}
+
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument inherits FinancialInstrument {}
+
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {}
+
+            @Iri("https://ontology.acme.example/fi/ConvertibleBond")
+            concept ConvertibleBond inherits Bond, EquityLinkedInstrument {}
+
+            @Iri("https://ontology.acme.example/fi/EquityLinkedInstrument")
+            concept EquityLinkedInstrument {}
+         """
+      }
+
+      it("C-03 a parent that is referenced but never declared is emitted as an empty concept and reported") {
+         val result = importTurtle(hierarchy)
+         result.reported(ReportCode.UNDECLARED_TERM).shouldContainExactly(listOf(listOf(fi("EquityLinkedInstrument"))))
+         result.report.entries(ReportCode.UNDECLARED_TERM).single().bucket shouldBe ReportBucket.NEEDS_DECISION
+      }
+
+      it("C-03 there is no generated root: rdfs:subClassOf owl:Thing is ignored") {
+         val result = importTurtle(
+            """
+            fi:FinancialInstrument a owl:Class ; rdfs:subClassOf owl:Thing .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/FinancialInstrument")
+            concept FinancialInstrument {}
+         """
+         result.document.types.none { it.qualifiedName.endsWith("Thing") } shouldBe true
+         result.reported(ReportCode.UNDECLARED_TERM).shouldBeEmpty()
+      }
+
+      it("C-03 a parent that is already inherited through another parent is left out, as in a reasoned ontology") {
+         val result = importTurtle(
+            """
+            fi:FinancialInstrument a owl:Class .
+            fi:DebtInstrument a owl:Class ; rdfs:subClassOf fi:FinancialInstrument .
+            fi:Bond a owl:Class ; rdfs:subClassOf fi:Bond, fi:DebtInstrument, fi:FinancialInstrument, owl:Thing .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/FinancialInstrument")
+            concept FinancialInstrument {}
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument inherits FinancialInstrument {}
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {}
+         """
+         result.reported(ReportCode.REDUNDANT_SUPERCLASS).shouldContainExactly(listOf(listOf(fi("Bond"), fi("FinancialInstrument"))))
+      }
+
+      it("C-03 classes that are each other's subclasses lose one link, and are reported") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class ; rdfs:subClassOf fi:Obligation .
+            fi:Obligation a owl:Class ; rdfs:subClassOf fi:Bond .
+            """
+         )
+         result.shouldCompileWithoutErrors()
+         result.reported(ReportCode.SUBCLASS_CYCLE).shouldContainExactly(listOf(listOf(fi("Obligation"), fi("Bond"))))
+      }
+   }
+
+   describe("Reading RDF") {
+      it("reads RDF/XML as well as Turtle") {
+         val rdfXml = """
+            <?xml version="1.0"?>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+                     xmlns:owl="http://www.w3.org/2002/07/owl#">
+               <owl:Class rdf:about="https://ontology.acme.example/fi/Bond">
+                  <rdfs:subClassOf rdf:resource="https://ontology.acme.example/fi/DebtInstrument"/>
+               </owl:Class>
+               <owl:Class rdf:about="https://ontology.acme.example/fi/DebtInstrument"/>
+            </rdf:RDF>
+         """.trimIndent()
+         RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("fi.rdf", rdfXml, RDFFormat.RDFXML))) shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument {}
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {}
+         """
+      }
+   }
+})
