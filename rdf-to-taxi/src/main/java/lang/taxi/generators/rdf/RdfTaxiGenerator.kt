@@ -7,6 +7,7 @@ import lang.taxi.generators.SchemaWriter
 import lang.taxi.ontology.Cardinality
 import lang.taxi.ontology.Relationship
 import lang.taxi.ontology.RelationshipDefinition
+import lang.taxi.types.Annotation
 import lang.taxi.types.ArrayType
 import lang.taxi.types.CompilationUnit
 import lang.taxi.types.Concept
@@ -41,7 +42,15 @@ data class RdfImportResult(
     * The package holding the annotation declarations every generated package depends on.
     */
    val annotationsPackage: GeneratedPackage? = null,
-   val ontologies: List<OntologyHeader> = emptyList()
+   val ontologies: List<OntologyHeader> = emptyList(),
+   /**
+    * The names given in this import, to be kept by the next one.
+    */
+   val lock: NameLock = NameLock(),
+   /**
+    * What changed since the import that wrote the lock file this one was given.  Null when there was no lock file.
+    */
+   val changes: ChangeSummary? = null
 ) {
    /**
     * Every generated source, as one schema (one source per namespace).
@@ -67,7 +76,11 @@ data class RdfImportResult(
  */
 class RdfTaxiGenerator(
    private val profile: RdfImportProfile = RdfImportProfile(),
-   private val schemaWriter: SchemaWriter = SchemaWriter()
+   private val schemaWriter: SchemaWriter = SchemaWriter(),
+   /**
+    * The lock file written by the previous import, if there was one.  Terms keep the names it records.
+    */
+   private val previousLock: NameLock? = null
 ) {
    /**
     * Imports the files listed in the profile.
@@ -76,7 +89,7 @@ class RdfTaxiGenerator(
 
    fun generate(sources: List<RdfSource>): RdfImportResult {
       val graph = OntologyGraph.load(sources)
-      return OntologyImport(graph, profile).run(sources.map { it.name }, schemaWriter)
+      return OntologyImport(graph, profile, previousLock).run(sources.map { it.name }, schemaWriter)
    }
 
    fun generate(turtle: String): RdfImportResult = generate(listOf(RdfSource("source.ttl", turtle)))
@@ -85,10 +98,26 @@ class RdfTaxiGenerator(
 /**
  * One run of the importer over a loaded ontology.
  */
-private class OntologyImport(private val graph: OntologyGraph, private val profile: RdfImportProfile) {
+private class OntologyImport(
+   private val graph: OntologyGraph,
+   private val profile: RdfImportProfile,
+   private val previousLock: NameLock?
+) {
+   companion object {
+      private val valueFactory = org.eclipse.rdf4j.model.impl.SimpleValueFactory.getInstance()
+
+      /**
+       * Properties ontologies use to name the term that replaces a deprecated one.
+       */
+      private val replacedByProperties = listOf(
+         valueFactory.createIRI("http://purl.org/dc/terms/isReplacedBy"),
+         valueFactory.createIRI("http://purl.obolibrary.org/obo/IAO_0100001")
+      )
+   }
+
    private val report = ImportReportBuilder()
    private val text = TermText(graph, profile.source.language)
-   private val names = TermNames(profile, text, report)
+   private val names = TermNames(profile, text, report, previousLock)
    private val unstated = profile.unstatedCardinality.cardinality
 
    fun run(sourceNames: List<String>, schemaWriter: SchemaWriter): RdfImportResult {
@@ -107,9 +136,11 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
       val document = buildDocument(terms, conceptBodies)
       val taxi = schemaWriter.generateSchemas(listOf(document))
       val packages = packaging.buildPackages(document, sourceIris, schemaWriter)
+      val lock = buildLock(packages, packaging)
+      val changes = previousLock?.let { ChangeSummary.between(it, lock) }
       reportUnusedStatements()
 
-      val importReport = report.build(sourceNames)
+      val importReport = report.build(sourceNames, changes)
       val logger = Logger()
       importReport.entries(ReportBucket.NEEDS_DECISION).forEach { entry ->
          logger.warn("${entry.code}: ${entry.iris.joinToString(", ")}${entry.detail?.let { " ($it)" } ?: ""}")
@@ -120,8 +151,55 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
          document,
          packages,
          packaging.annotationsPackage(),
-         packaging.headers
+         packaging.headers,
+         lock,
+         changes
       )
+   }
+
+   private fun buildLock(packages: List<GeneratedPackage>, packaging: Packaging): NameLock {
+      return NameLock(
+         packages = packages.associate { it.name to it.version }.toSortedMap(),
+         names = names.assigned.map { (request, qualifiedName) ->
+            val iri = request.iris.singleOrNull()?.let { valueFactory.createIRI(it) }
+            LockedName(
+               key = request.key,
+               kind = request.declarationKind,
+               name = qualifiedName,
+               packageName = packaging.packageOf(qualifiedName),
+               label = iri?.let { text.label(it) },
+               deprecated = iri?.let { deprecation(it) != null } ?: false
+            )
+         }.sortedBy { it.key }
+      )
+   }
+
+   /**
+    * A term marked `owl:deprecated true` is still written, with `@Deprecated` and a line in its docs.
+    * [replacedBy] is the term that replaces it, when the ontology says (`dcterms:isReplacedBy`, or OBO's "term replaced by").
+    */
+   private data class Deprecation(val replacedBy: String?)
+
+   private val deprecations = mutableMapOf<IRI, Deprecation?>()
+
+   private fun deprecation(iri: IRI): Deprecation? = deprecations.getOrPut(iri) {
+      if (!graph.isTrue(iri, org.eclipse.rdf4j.model.vocabulary.OWL.DEPRECATED)) {
+         null
+      } else {
+         val replacedBy = replacedByProperties.flatMap { graph.objects(iri, it) }.map { it.stringValue() }.sorted().firstOrNull()
+         report.add(ReportCode.DEPRECATED, listOfNotNull(iri.stringValue(), replacedBy))
+         Deprecation(replacedBy)
+      }
+   }
+
+   private fun annotationsFor(iri: IRI): List<Annotation> =
+      listOfNotNull(RdfAnnotations.iri(iri.stringValue()), deprecation(iri)?.let { RdfAnnotations.deprecated(it.replacedBy) })
+
+   private fun docFor(iri: IRI): String? {
+      val deprecated = deprecation(iri)?.let { deprecation ->
+         if (deprecation.replacedBy == null) "Deprecated." else "Deprecated. Replaced by ${deprecation.replacedBy}."
+      }
+      return listOfNotNull(text.docFor(iri), deprecated).joinToString("\n\n").ifEmpty { null }
    }
 
    /**
@@ -130,8 +208,17 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
     */
    private fun assignNames(terms: OntologyTerms) {
       val classes = (terms.conceptClasses + terms.enums.map { it.iri } + terms.collapsed.map { it.iri }).sortedBy { it.stringValue() }
-      names.assign(classes.map { names.requestFor(it, TermKind.CLASS) })
-      names.assign(terms.datatypeProperties.map { names.requestFor(it, TermKind.DATATYPE_PROPERTY) })
+      val enums = terms.enums.map { it.iri }.toSet()
+      val collapsed = terms.collapsed.map { it.iri }.toSet()
+      names.assign(classes.map { classIri ->
+         val declarationKind = when (classIri) {
+            in enums -> DeclarationKind.ENUM
+            in collapsed -> DeclarationKind.SEMANTIC_TYPE
+            else -> DeclarationKind.CONCEPT
+         }
+         names.requestFor(classIri, TermKind.CLASS, declarationKind)
+      })
+      names.assign(terms.datatypeProperties.map { names.requestFor(it, TermKind.DATATYPE_PROPERTY, DeclarationKind.SEMANTIC_TYPE) })
       names.assign(terms.synthesizedTypes.map { synthesized ->
          NameRequest(
             key = synthesized.key,
@@ -140,13 +227,14 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
             name = profile.names[synthesized.key]
                ?: (names.typeName(synthesized.owner.stringValue()) + names.typeName(synthesized.property.stringValue())),
             kind = TermKind.SYNTHESIZED,
-            namespaceSuffix = names.namespaceSuffixFor(synthesized.owner)
+            namespaceSuffix = names.namespaceSuffixFor(synthesized.owner),
+            declarationKind = DeclarationKind.SYNTHESIZED_TYPE
          )
       })
       names.assign(terms.relationshipEnds.keys.map { key ->
          val member = key.unionMember
          if (member == null) {
-            names.requestFor(key.property, TermKind.OBJECT_PROPERTY)
+            names.requestFor(key.property, TermKind.OBJECT_PROPERTY, DeclarationKind.RELATIONSHIP)
          } else {
             // A relationship for one member of a union domain, eg: hasObligorOfBond
             NameRequest(
@@ -155,7 +243,8 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
                namespace = profile.namespaceFor(key.property.stringValue()),
                name = names.deriveName(key.property, TermKind.OBJECT_PROPERTY) + "Of" + names.typeName(member.stringValue()),
                kind = TermKind.OBJECT_PROPERTY,
-               namespaceSuffix = names.namespaceSuffixFor(key.property)
+               namespaceSuffix = names.namespaceSuffixFor(key.property),
+               declarationKind = DeclarationKind.RELATIONSHIP
             )
          }
       })
@@ -211,8 +300,8 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
                source = concepts.getValue(ends.source),
                target = withCardinality(concepts.getValue(ends.target), ends.cardinality),
                targetNullable = ends.cardinality == Cardinality.ZeroOrOne,
-               annotations = listOf(RdfAnnotations.iri(key.property.stringValue())),
-               typeDoc = text.docFor(key.property),
+               annotations = annotationsFor(key.property),
+               typeDoc = docFor(key.property),
                compilationUnit = CompilationUnit.unspecified()
             )
          )
@@ -249,8 +338,8 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
                )
             },
             inheritsFrom = terms.conceptHierarchy.parentsOf(classIri).map { concepts.getValue(it) },
-            annotations = listOf(RdfAnnotations.iri(classIri.stringValue())),
-            typeDoc = text.docFor(classIri),
+            annotations = annotationsFor(classIri),
+            typeDoc = docFor(classIri),
             compilationUnit = CompilationUnit.unspecified()
          )
          report.add(ReportCode.CONCEPT, classIri.stringValue(), taxiName = concept.qualifiedName)
@@ -291,8 +380,8 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
             name = name,
             value = name,
             enumValueQualifiedName = EnumValue.enumValueQualifiedName(QualifiedName.from(qualifiedName), name),
-            annotations = listOf(RdfAnnotations.iri(constant.stringValue())),
-            typeDoc = text.docFor(constant)
+            annotations = annotationsFor(constant),
+            typeDoc = docFor(constant)
          )
       }
       report.add(ReportCode.ENUM, enumClass.iri.stringValue(), taxiName = qualifiedName)
@@ -300,10 +389,10 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
          qualifiedName,
          EnumDefinition(
             values = values,
-            annotations = listOf(RdfAnnotations.iri(enumClass.iri.stringValue())),
+            annotations = annotationsFor(enumClass.iri),
             compilationUnit = CompilationUnit.unspecified(),
             valueType = PrimitiveType.STRING,
-            typeDoc = text.docFor(enumClass.iri)
+            typeDoc = docFor(enumClass.iri)
          )
       )
    }
@@ -317,8 +406,8 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
             qualifiedName,
             ObjectTypeDefinition(
                inheritsFrom = listOf(parent),
-               annotations = setOf(RdfAnnotations.iri(collapsedClass.iri.stringValue())),
-               typeDoc = text.docFor(collapsedClass.iri),
+               annotations = annotationsFor(collapsedClass.iri).toSet(),
+               typeDoc = docFor(collapsedClass.iri),
                compilationUnit = CompilationUnit.unspecified()
             )
          )
@@ -339,8 +428,8 @@ private class OntologyImport(private val graph: OntologyGraph, private val profi
             names.qualifiedName(property),
             ObjectTypeDefinition(
                inheritsFrom = listOf(parentType),
-               annotations = setOf(RdfAnnotations.iri(property.stringValue())),
-               typeDoc = text.docFor(property),
+               annotations = annotationsFor(property).toSet(),
+               typeDoc = docFor(property),
                compilationUnit = CompilationUnit.unspecified()
             )
          )

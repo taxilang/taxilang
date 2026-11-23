@@ -113,6 +113,16 @@ data class RdfImportProfile(
     */
    val annotationsPackage: String = "taxi/rdf-annotations",
    /**
+    * The lock file that records the name given to every term, so later imports keep them.
+    * Relative to [baseDirectory].
+    */
+   val lockFile: String = NameLock.DEFAULT_FILE_NAME,
+   /**
+    * When false (the default), an import that would remove, rename or change the kind of a declaration
+    * since the last import writes only its report.
+    */
+   val allowBreakingChanges: Boolean = false,
+   /**
     * The class to use as a relationship's target when an object property has no usable range, or its range is a union.
     * Without it, such a property isn't imported.
     */
@@ -166,6 +176,8 @@ data class RdfImportProfile(
             defaultPackage = config.stringOrNull("defaultPackage"),
             version = config.stringOrNull("version") ?: defaults.version,
             annotationsPackage = config.stringOrNull("annotationsPackage") ?: defaults.annotationsPackage,
+            lockFile = config.stringOrNull("lockFile") ?: defaults.lockFile,
+            allowBreakingChanges = if (config.hasPath("allowBreakingChanges")) config.getBoolean("allowBreakingChanges") else defaults.allowBreakingChanges,
             missingRange = config.stringOrNull("missingRange"),
             baseDirectory = baseDirectory
          )
@@ -205,6 +217,12 @@ data class RdfImportProfile(
     * [opaqueLocalName], compiled.
     */
    val opaqueLocalNamePattern: Regex = Regex(opaqueLocalName)
+
+   /**
+    * The lock file, resolved against [baseDirectory].
+    */
+   val lockFilePath: Path
+      get() = Path.of(lockFile).let { path -> if (path.isAbsolute || baseDirectory == null) path else baseDirectory.resolve(path) }
 
    /**
     * The source files, resolved against [baseDirectory].

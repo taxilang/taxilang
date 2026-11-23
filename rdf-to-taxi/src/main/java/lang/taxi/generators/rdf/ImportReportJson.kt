@@ -26,7 +26,9 @@ internal data class ImportReportDocument(
    val sources: List<String> = emptyList(),
    val summary: Map<String, Int> = emptyMap(),
    val codes: Map<String, Int> = emptyMap(),
-   val entries: List<ReportEntryDocument> = emptyList()
+   val entries: List<ReportEntryDocument> = emptyList(),
+   val changes: List<NameChange>? = null,
+   val suggestedVersions: Map<String, String>? = null
 )
 
 internal data class ReportEntryDocument(
@@ -62,7 +64,9 @@ fun ImportReport.toJson(): String {
       codes = entries.groupBy { it.code }.map { (code, codeEntries) -> code.name to codeEntries.size }.toMap(),
       entries = entries.map { entry ->
          ReportEntryDocument(entry.bucket.name, entry.code.name, entry.iris, entry.taxiNames, entry.detail)
-      }
+      },
+      changes = changes?.changes,
+      suggestedVersions = changes?.suggestedVersions
    )
    return RdfImportJson.mapper.writeValueAsString(document) + "\n"
 }
@@ -77,7 +81,8 @@ fun importReportFromJson(json: String): ImportReport {
       sources = document.sources,
       entries = document.entries.mapNotNull { entry ->
          known[entry.code]?.let { code -> ReportEntry(code, entry.iris, entry.detail, entry.taxiNames) }
-      }
+      },
+      changes = document.changes?.let { ChangeSummary(it, document.suggestedVersions.orEmpty()) }
    )
 }
 

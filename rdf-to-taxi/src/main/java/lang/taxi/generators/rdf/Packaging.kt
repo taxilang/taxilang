@@ -147,9 +147,16 @@ internal class Packaging(
    /**
     * Splits the generated document into packages.  [sourceIris] maps each declaration's qualified name to the IRI it was imported from.
     */
+   private var packageByDeclaration: Map<String, String> = emptyMap()
+
+   /**
+    * The package a generated declaration was put in, once [buildPackages] has run.
+    */
+   fun packageOf(qualifiedName: String): String? = packageByDeclaration[qualifiedName]
+
    fun buildPackages(document: TaxiDocument, sourceIris: Map<String, String>, schemaWriter: SchemaWriter): List<GeneratedPackage> {
       val unassigned = mutableListOf<String>()
-      val packageByDeclaration = sourceIris.mapValues { (_, iri) -> packageFor(iri, unassigned) }
+      packageByDeclaration = sourceIris.mapValues { (_, iri) -> packageFor(iri, unassigned) }
       if (unassigned.isNotEmpty()) {
          report.add(
             ReportCode.PACKAGE_UNASSIGNED,

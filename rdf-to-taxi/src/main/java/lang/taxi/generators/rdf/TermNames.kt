@@ -45,7 +45,8 @@ internal data class NameRequest(
    val namespace: String,
    val name: String,
    val kind: TermKind,
-   val namespaceSuffix: String
+   val namespaceSuffix: String,
+   val declarationKind: DeclarationKind
 )
 
 /**
@@ -68,7 +69,12 @@ internal data class NameRequest(
 internal class TermNames(
    private val profile: RdfImportProfile,
    private val text: TermText,
-   private val report: ImportReportBuilder
+   private val report: ImportReportBuilder,
+   /**
+    * The names given by the previous import.  A term keeps its locked name, unless the profile names it explicitly,
+    * or it has become a different kind of declaration.
+    */
+   private val lock: NameLock? = null
 ) {
    companion object {
       private val illegalCharacters = Regex("[^A-Za-z0-9_]+")
@@ -87,14 +93,32 @@ internal class TermNames(
    private val qualifiedNamesByKey = mutableMapOf<String, String>()
    private val requestsByQualifiedName = mutableMapOf<String, NameRequest>()
 
-   fun requestFor(iri: IRI, kind: TermKind): NameRequest = NameRequest(
+   fun requestFor(iri: IRI, kind: TermKind, declarationKind: DeclarationKind): NameRequest = NameRequest(
       key = iri.stringValue(),
       iris = listOf(iri.stringValue()),
       namespace = profile.namespaceFor(iri.stringValue()),
       name = deriveName(iri, kind),
       kind = kind,
-      namespaceSuffix = namespaceSuffixFor(iri)
+      namespaceSuffix = namespaceSuffixFor(iri),
+      declarationKind = declarationKind
    )
+
+   /**
+    * Every declaration named so far, with the name it was given, in the order they were named.
+    */
+   val assigned: List<Pair<NameRequest, String>>
+      get() = assignedRequests.map { it to qualifiedNamesByKey.getValue(it.key) }
+
+   private val assignedRequests = mutableListOf<NameRequest>()
+
+   /**
+    * The name the lock file gives a declaration, if it should be kept.
+    */
+   private fun lockedName(request: NameRequest): String? {
+      if (request.key in profile.names) return null
+      val locked = lock?.lookup(request.key) ?: return null
+      return locked.name.takeIf { locked.kind == request.declarationKind }
+   }
 
    fun qualifiedName(iri: IRI): String = qualifiedName(iri.stringValue())
 
@@ -107,7 +131,19 @@ internal class TermNames(
     * Names a batch of declarations.  Names given in earlier batches are kept.
     */
    fun assign(requests: List<NameRequest>) {
-      val pending = requests.filter { it.key !in qualifiedNamesByKey }.distinctBy { it.key }
+      val unnamed = requests.filter { it.key !in qualifiedNamesByKey }.distinctBy { it.key }
+      assignedRequests.addAll(unnamed)
+      // Names kept from the lock file are taken first, so anything new that wants the same name is the one that changes
+      val (_, pending) = unnamed.partition { request ->
+         val lockedName = lockedName(request)
+         if (lockedName != null && lockedName !in requestsByQualifiedName) {
+            qualifiedNamesByKey[request.key] = lockedName
+            requestsByQualifiedName[lockedName] = request
+            true
+         } else {
+            false
+         }
+      }
       val current = pending.associateTo(LinkedHashMap()) { it.key to it.name }
       val valueSuffixed = mutableSetOf<String>()
       val namespaceSuffixed = mutableSetOf<String>()
