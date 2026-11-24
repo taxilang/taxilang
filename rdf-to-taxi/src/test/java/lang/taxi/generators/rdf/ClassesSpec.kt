@@ -257,6 +257,47 @@ class ClassesSpec : DescribeSpec({
          """
       }
 
+      // Java 24 and later stop at 100,000 characters of entity text in a document, which large ontologies pass
+      it("reads a large RDF/XML file that uses entities for every IRI") {
+         val classes = (1..4000).joinToString("\n") { """<owl:Class rdf:about="&fi;Class$it"/>""" }
+         val rdfXml = """
+            <?xml version="1.0"?>
+            <!DOCTYPE rdf:RDF [
+               <!ENTITY fi "https://ontology.acme.example/fi/">
+            ]>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns:owl="http://www.w3.org/2002/07/owl#">
+            CLASSES
+            </rdf:RDF>
+         """.trimIndent().replace("CLASSES", classes)
+         val result = RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("fi.rdf", rdfXml, RDFFormat.RDFXML)))
+         result.report.count(ReportCode.CONCEPT) shouldBe 4000
+      }
+
+      it("refuses RDF/XML whose entities expand without bound") {
+         val entities = (1..9).joinToString("\n") { level ->
+            val previous = "&lol${level - 1};"
+            """<!ENTITY lol$level "${previous.repeat(10)}">"""
+         }
+         val rdfXml = """
+            <?xml version="1.0"?>
+            <!DOCTYPE rdf:RDF [
+               <!ENTITY lol0 "lol">
+               ENTITIES
+            ]>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+                     xmlns:owl="http://www.w3.org/2002/07/owl#">
+               <owl:Class rdf:about="https://ontology.acme.example/fi/Bond">
+                  <rdfs:label>&lol9;</rdfs:label>
+               </owl:Class>
+            </rdf:RDF>
+         """.trimIndent().replace("ENTITIES", entities)
+         shouldThrow<RdfImportException> {
+            RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("lol.rdf", rdfXml, RDFFormat.RDFXML)))
+         }.message.shouldStartWith("Can't read lol.rdf: ")
+      }
+
       it("doesn't read files that an RDF/XML entity points to") {
          val secret = Files.createTempFile("secret", ".txt").apply { writeText("SECRET-CONTENT") }
          val rdfXml = """
