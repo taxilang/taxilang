@@ -848,7 +848,8 @@ internal class OntologyReading(
     * Their subclasses' restrictions narrow those relationships.
     *
     * This is reported among what was emitted, not as needing a decision: in ontologies like FIBO, hundreds of properties
-    * are written this way, and the result follows from the ontology rather than being a guess.
+    * are written this way, and listing each as a decision would hide the lines that really need one.
+    * The rule itself is a judgement call, and may change.
     */
    private fun inferDomain(property: IRI, restrictedBy: List<IRI>, hierarchy: Hierarchy): EndValue {
       val iris = (listOf(property) + restrictedBy).map { it.stringValue() }
