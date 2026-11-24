@@ -1,7 +1,7 @@
 # RDF/OWL import: what we can build now
 
 **Status:** Analysis and decisions, 2026-11-20. Built, 2026-11-23 (see [What was built](#what-was-built)). Branch `rdf-import`, which is based on `feature/ontology-primitives`.
-**Design:** [rdf-to-taxi-by-example.html](rdf-to-taxi-by-example.html) (copied from the original design session).
+**Design:** [rdf-to-taxi-by-example.md](rdf-to-taxi-by-example.md) (copied from the original design session).
 **Builds on:** [../ontology-primitives/spec.md](../ontology-primitives/spec.md) (`concept`, `relationship`, `satisfies`).
 **Docs:** [Importing an RDF / OWL ontology](../../docs2.0/src/pages/docs/other-api-specs/rdf-owl.mdx).
 
