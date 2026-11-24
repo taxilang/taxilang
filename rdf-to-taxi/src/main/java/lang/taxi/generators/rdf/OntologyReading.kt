@@ -856,12 +856,15 @@ internal class OntologyReading(
 
    /**
     * Named individuals are instance data, unless they're the constants of an enum.  They're counted per class.
+    * Only individuals and classes with an IRI are counted.  Anonymous individuals, and individuals typed with a
+    * class expression, are left for the count of unhandled statements.
     */
    private fun reportDroppedIndividuals() {
       val vocabularies = setOf(OWL.NAMESPACE, RDF.NAMESPACE, RDFS.NAMESPACE, XSD.NAMESPACE)
       val knownTerms = declaredClasses + undeclaredClasses + datatypeProperties + objectProperties + enumClasses.keys
       val constants = enumClasses.values.flatMap { it.constants }.toSet()
       val individuals = graph.typeStatements()
+         .filter { statement -> statement.subject is IRI && statement.`object` is IRI }
          .filter { statement -> statement.subject !in knownTerms && statement.subject !in constants }
          .filter { statement -> (statement.`object` as? IRI)?.namespace !in vocabularies || statement.`object` == OWL.NAMEDINDIVIDUAL }
          .groupBy({ it.subject as IRI }, { it.`object` as IRI })
