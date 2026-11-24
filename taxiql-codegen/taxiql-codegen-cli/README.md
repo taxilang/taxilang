@@ -23,12 +23,12 @@ where:
 
 ## Building a native image
 
-You need to build against a JDK with GraalVM, such as `21.0.4-graal`.
+You need to build against a JDK with GraalVM, such as `25-graal`.
 
 Using SDK man:
 
 ```bash
-sdk install java 21-graal
+sdk install java 25-graal
 ```
 
 Then compile with Maven:

@@ -80,9 +80,9 @@
    </modules>
 
    <properties>
-      <java.version>21</java.version>
+      <java.version>25</java.version>
       <kotlin.compiler.jvmTarget>${java.version}</kotlin.compiler.jvmTarget>
-      <kotlin.version>2.2.21</kotlin.version>
+      <kotlin.version>2.3.21</kotlin.version>
       <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
       <arrow.version>1.1.5</arrow.version>
       <guava.version>33.0.0-jre</guava.version>
@@ -199,13 +199,13 @@
          <dependency>
             <groupId>net.bytebuddy</groupId>
             <artifactId>byte-buddy</artifactId>
-            <version>1.14.0</version>
+            <version>1.18.11</version>
             <scope>test</scope>
          </dependency>
          <dependency>
             <groupId>net.bytebuddy</groupId>
             <artifactId>byte-buddy-agent</artifactId>
-            <version>1.14.0</version>
+            <version>1.18.11</version>
             <scope>test</scope>
          </dependency>
          <dependency>

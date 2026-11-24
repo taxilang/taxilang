@@ -262,6 +262,8 @@
          <plugin>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-maven-plugin</artifactId>
+            <!-- Boot 3.3.5 (the parent) cannot read class file 69 in repackage. 3.5.x can. -->
+            <version>3.5.16</version>
             <executions>
                <execution>
                   <goals>
