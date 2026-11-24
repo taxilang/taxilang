@@ -104,6 +104,12 @@ internal class OntologyReading(
    private sealed class EndValue {
       data class Named(val iri: IRI) : EndValue()
       data class Union(val members: List<IRI>) : EndValue()
+
+      /**
+       * A range worked out separately for each class whose restrictions use the property.
+       * Used when the property is split into one relationship per class, and the classes point at unrelated targets.
+       */
+      data class PerSource(val targets: Map<IRI, IRI>) : EndValue()
    }
 
    private val iriOrder = compareBy<IRI> { it.stringValue() }
@@ -152,7 +158,7 @@ internal class OntologyReading(
 
       val (propertyHierarchy, baseTypes) = readDatatypeProperties()
       readDatatypePropertyDomains()
-      val relationshipEnds = readObjectProperties()
+      val relationshipEnds = readObjectProperties(hierarchyOfDeclaredClasses)
 
       // Classes found while reading properties are referenced but not declared, so have no parents of their own
       val classHierarchy = hierarchyOfDeclaredClasses.withTerms(undeclaredClasses)
@@ -576,7 +582,7 @@ internal class OntologyReading(
       }
    }
 
-   private fun readObjectProperties(): Map<RelationshipKey, RelationshipEnds> {
+   private fun readObjectProperties(classHierarchy: Hierarchy): Map<RelationshipKey, RelationshipEnds> {
       val statedParents = objectProperties.associateWith { property ->
          graph.iriObjects(property, RDFS.SUBPROPERTYOF).filter { it != property && it in objectProperties }
       }
@@ -605,9 +611,19 @@ internal class OntologyReading(
       val fallbackDomain = profile.missingDomain?.let { EndValue.Named(iri(it)) }
       val fallbackRange = profile.missingRange?.let { EndValue.Named(iri(it)) }
       objectProperties.forEach { property ->
-         val resolvedDomain = resolve(property, End.DOMAIN, emptySet())
-         val resolvedRange = resolve(property, End.RANGE, emptySet())
+         val stated = resolve(property, End.DOMAIN, emptySet())
+         val statedRange = resolve(property, End.RANGE, emptySet())
          val iris = listOf(property.stringValue())
+
+         // Many ontologies (eg: FIBO, QUDT) leave the domain or range off a property, and only use it in restrictions.
+         // Then the classes whose restrictions use it say where it starts, and what it points at.
+         // A link to an enum or a collapsed class is a member, not a relationship, so needs neither.
+         val linksToValue = statedRange is EndValue.Named && isValueClass(statedRange.iri)
+         val restrictedBy = if (linksToValue) emptyList() else restrictingClasses(property)
+         val inferredDomain = if (stated == null && restrictedBy.isNotEmpty()) inferDomain(property, restrictedBy, classHierarchy) else null
+         val resolvedDomain = stated ?: inferredDomain
+         val resolvedRange = statedRange
+            ?: if (restrictedBy.isNotEmpty()) inferRange(property, resolvedDomain, restrictedBy, classHierarchy) else null
 
          // The profile can name a class to use when the ontology doesn't give a usable domain or range
          val domain = resolvedDomain ?: fallbackDomain?.also { fallback ->
@@ -631,7 +647,8 @@ internal class OntologyReading(
          val sources = when (domain) {
             is EndValue.Named -> listOf(domain.iri)
             is EndValue.Union -> domain.members
-            null -> emptyList()
+            // Only a range is worked out per class
+            is EndValue.PerSource, null -> emptyList()
          }
 
          when {
@@ -670,7 +687,11 @@ internal class OntologyReading(
             }
 
             else -> {
-               val target = (range as EndValue.Named).iri
+               fun targetFor(source: IRI): IRI? = when (range) {
+                  is EndValue.Named -> range.iri
+                  is EndValue.PerSource -> range.targets[source]
+                  is EndValue.Union, null -> null
+               }
                val conceptSources = sources.filter { source ->
                   referenceClass(source, property)
                   if (isValueClass(source)) {
@@ -681,9 +702,20 @@ internal class OntologyReading(
                      )
                   }
                   !isValueClass(source)
+               }.filter { source ->
+                  // Only possible when each class's target was worked out from its own restrictions
+                  (targetFor(source) != null).also { found ->
+                     if (!found) {
+                        report.add(
+                           ReportCode.RANGE_MISSING,
+                           listOf(property.stringValue(), source.stringValue()),
+                           detail = "${source.localName}'s restrictions on ${property.localName} don't name a class, so no relationship was written from it"
+                        )
+                     }
+                  }
                }
-               referenceClass(target, property)
-               if (conceptSources.size > 1) {
+               conceptSources.mapNotNull(::targetFor).distinct().forEach { referenceClass(it, property) }
+               if (conceptSources.size > 1 && stated != null) {
                   report.add(
                      ReportCode.UNION_DOMAIN_SPLIT,
                      (listOf(property) + conceptSources).map { it.stringValue() },
@@ -692,7 +724,7 @@ internal class OntologyReading(
                }
                conceptSources.forEach { source ->
                   val key = RelationshipKey(property, if (conceptSources.size > 1) source else null)
-                  relationships.add(RelationshipEnds(key, source, target, cardinality))
+                  relationships.add(RelationshipEnds(key, source, targetFor(source)!!, cardinality))
                }
                if (conceptSources.isEmpty()) {
                   graph.markUsed(property)
@@ -777,6 +809,99 @@ internal class OntologyReading(
       return pairs.flatMap { pair -> pair.map { it to (pair - it).single() } }
          .groupBy({ it.first }, { it.second })
          .mapValues { (_, inverses) -> inverses.sortedWith(iriOrder) }
+   }
+
+   /**
+    * The concepts whose own restrictions use an object property, in IRI order.
+    */
+   private fun restrictingClasses(property: IRI): List<IRI> =
+      linkFacts.filterValues { facts -> property in facts }.keys
+         .filterNot { isValueClass(it) }
+         .sortedWith(iriOrder)
+
+   /**
+    * The classes at the top of each line of inheritance: those with no ancestor among [classes].
+    * The others inherit the relationship from one of these, and narrow it.
+    */
+   private fun topmost(classes: List<IRI>, hierarchy: Hierarchy): List<IRI> =
+      classes.filter { candidate -> classes.none { other -> other != candidate && other in hierarchy.ancestors(candidate) } }
+
+   /**
+    * The most specific class that each of [classes] is, or inherits from.  Null when they share none.
+    * A class can have several parents, so several classes can be equally specific: the first in IRI order is used.
+    */
+   private fun commonParent(classes: Collection<IRI>, hierarchy: Hierarchy): IRI? {
+      if (classes.isEmpty()) return null
+      val shared = classes
+         .map { setOf(it) + hierarchy.ancestors(it) }
+         .reduce { common, next -> common intersect next }
+         .filterNot { isValueClass(it) }
+      return shared
+         .filter { candidate -> shared.none { other -> other != candidate && candidate in hierarchy.ancestors(other) } }
+         .minWithOrNull(iriOrder)
+   }
+
+   /**
+    * Where a property with no stated domain starts, worked out from the classes whose restrictions use it.
+    * That's the most specific class they all inherit from.  When they share no class, the property becomes one
+    * relationship for each class at the top of a line of inheritance, as if its domain were a union of them.
+    * Their subclasses' restrictions narrow those relationships.
+    *
+    * This is reported among what was emitted, not as needing a decision: in ontologies like FIBO, hundreds of properties
+    * are written this way, and the result follows from the ontology rather than being a guess.
+    */
+   private fun inferDomain(property: IRI, restrictedBy: List<IRI>, hierarchy: Hierarchy): EndValue {
+      val iris = (listOf(property) + restrictedBy).map { it.stringValue() }
+      val parent = commonParent(restrictedBy, hierarchy)
+      return if (parent != null) {
+         report.add(
+            ReportCode.DOMAIN_INFERRED,
+            iris,
+            detail = "starts from ${parent.localName}, the most specific class shared by the classes whose restrictions use it"
+         )
+         EndValue.Named(parent)
+      } else {
+         val tops = topmost(restrictedBy, hierarchy)
+         report.add(
+            ReportCode.DOMAIN_INFERRED,
+            iris,
+            detail = "the classes whose restrictions use it share no class, so one relationship from each of " +
+               tops.joinToString(", ") { it.localName }
+         )
+         EndValue.Union(tops)
+      }
+   }
+
+   /**
+    * What a property with no stated range points at, worked out from the classes its restrictions name.
+    * That's the most specific class they all inherit from.  When the property was split (see [inferDomain]),
+    * and the classes named share no class, each relationship points at the most specific class named by the
+    * restrictions of its source and the source's subclasses.  Null when the restrictions name no class at all.
+    */
+   private fun inferRange(property: IRI, domain: EndValue?, restrictedBy: List<IRI>, hierarchy: Hierarchy): EndValue? {
+      fun fillersOf(classIri: IRI) = linkFacts[classIri]?.get(property)?.fillers.orEmpty().filterNot { isValueClass(it) }
+      val allFillers = restrictedBy.flatMap(::fillersOf).distinct()
+      val iris = (listOf(property) + allFillers).map { it.stringValue() }
+      commonParent(allFillers, hierarchy)?.let { target ->
+         report.add(
+            ReportCode.RANGE_INFERRED,
+            iris,
+            detail = "points at ${target.localName}, the most specific class shared by the classes its restrictions name"
+         )
+         return EndValue.Named(target)
+      }
+      if (domain !is EndValue.Union || domain.members != topmost(restrictedBy, hierarchy)) return null
+      val targets = domain.members.mapNotNull { source ->
+         val line = restrictedBy.filter { hierarchy.isSameOrDescendant(it, source) }
+         commonParent(line.flatMap(::fillersOf).distinct(), hierarchy)?.let { source to it }
+      }.toMap()
+      if (targets.isEmpty()) return null
+      report.add(
+         ReportCode.RANGE_INFERRED,
+         iris,
+         detail = "the classes its restrictions name share no class, so each relationship points at the class its own restrictions name"
+      )
+      return EndValue.PerSource(targets)
    }
 
    private fun whyMissing(property: IRI, end: End): String = whyMissingPrefix(property, end) + ", so no relationship was written"

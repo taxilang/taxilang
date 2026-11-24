@@ -45,6 +45,11 @@ class RealOntologiesSpec : DescribeSpec({
             .shouldContain("fibo.hasInterestPaymentTerms" to "fibo.CouponPaymentTerms")
       }
 
+      // FIBO states isServicedBy's range, but not its domain: only Loan's restrictions use it
+      it("takes a relationship's source from the classes whose restrictions use it, when no domain is stated") {
+         result.document.relationship("fibo.isServicedBy").source?.qualifiedName shouldBe "fibo.Loan"
+      }
+
       it("refers to terms FIBO takes from OMG Commons in their own namespace") {
          result.document.types.map { it.qualifiedName }.shouldContain("omg.commons.Identifier")
       }
@@ -72,6 +77,14 @@ class RealOntologiesSpec : DescribeSpec({
             relationship.target?.let(::elementName) shouldBe "qudt.SystemOfUnits"
          }
          result.document.enumType("qudt.AlignmentType").values.size shouldBe 3
+      }
+
+      // qudt:hasQuantityKind has no domain: Unit, QuantityValue and others use it in restrictions
+      it("links a Unit to its QuantityKind, though hasQuantityKind states no domain") {
+         val hasQuantityKind = result.document.relationship("qudt.hasQuantityKind")
+         hasQuantityKind.target?.let(::elementName) shouldBe "qudt.QuantityKind"
+         val unit = result.document.concept("qudt.Unit")
+         (listOf(unit) + unit.inheritsFrom).map { it.qualifiedName }.shouldContain(hasQuantityKind.source!!.qualifiedName)
       }
 
       it("produces the same report counts as last time") {

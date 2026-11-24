@@ -41,6 +41,8 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    ENUM_CONSTANT(ReportBucket.EMITTED, "enum constants"),
    SYNTHESIZED_TYPE(ReportBucket.EMITTED, "synthesized semantic types"),
    LINK_AS_MEMBER(ReportBucket.EMITTED, "object properties pointing at an enum, written as concept members"),
+   DOMAIN_INFERRED(ReportBucket.EMITTED, "object properties with no stated domain, starting from the classes whose restrictions use them"),
+   RANGE_INFERRED(ReportBucket.EMITTED, "object properties with no stated range, pointing at the classes their restrictions name"),
 
    COLLAPSED(ReportBucket.COLLAPSED, "A class that only wraps a value, written as a semantic type, or a property that collapsing made unnecessary"),
 
