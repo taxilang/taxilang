@@ -14,7 +14,11 @@
    <description>Imports RDF / OWL ontologies as Taxi concepts, semantic types and relationships</description>
 
    <properties>
-      <rdf4j.version>6.1.0</rdf4j.version>
+      <!--
+         Stay on 5.x while Taxi targets Java 21: RDF4J 6 needs Java 25.
+         Don't go below 5.3.2, which fixes an XXE attack in the RDF/XML parser (CVE-2026-15803).
+      -->
+      <rdf4j.version>5.3.2</rdf4j.version>
    </properties>
 
    <dependencies>
