@@ -97,10 +97,14 @@ internal fun intentSignature(intent: Intent): String {
    return "${scope}intent ${intent.toQualifiedName().typeName}(${parameterList(intent.parameters)})$returnType"
 }
 
-/** A readable `relationship worksFor: Person -> LegalEntity?` signature for a relationship. */
+/**
+ * A readable `relationship worksFor: Person -> LegalEntity?` signature for a relationship.
+ * The source and target are left out when the relationship doesn't declare them (eg: `relationship isIssuedBy -> Issuer[]`).
+ */
 internal fun relationshipSignature(relationship: Relationship): String {
-   val source = relationship.source?.let { displayTypeName(it) } ?: ""
-   return "relationship ${relationship.toQualifiedName().typeName}: $source -> ${relationship.declaredTarget ?: ""}"
+   val source = relationship.source?.let { ": " + displayTypeName(it) } ?: ""
+   val target = relationship.declaredTarget?.let { " -> $it" } ?: ""
+   return "relationship ${relationship.toQualifiedName().typeName}$source$target"
 }
 
 private fun parameterList(parameters: List<Parameter>): String {

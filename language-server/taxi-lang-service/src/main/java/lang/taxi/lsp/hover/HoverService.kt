@@ -137,7 +137,7 @@ ${getSource(operation)}
 
    /**
     * What a concept or a model means in the ontology:
-    * - for a concept, its members (including the ones it inherits) and the relationships that start from it.
+    * - for a concept, its members (including the ones it inherits) and the relationships it takes part in.
     * - for a model, the concepts and relationships it declares that it satisfies.
     */
    private fun ontologyDocs(type: Type, taxiDocument: TaxiDocument): String {
@@ -145,12 +145,12 @@ ${getSource(operation)}
          is Concept -> {
             val satisfaction = taxiDocument.satisfaction
             val members = satisfaction.effectiveMembers(type).members.map { it.cardinality.describe(it.type) }
-            val conceptNames = (listOf(type) + type.allInheritedTypes).map { it.qualifiedName }.toSet()
             val relationships = taxiDocument.relationships
-               .filter { relationship -> relationship.source?.qualifiedName in conceptNames }
+               .filter { relationship -> satisfaction.takesPart(type, relationship) }
                .map { relationship ->
                   val signature = satisfaction.effectiveSignature(relationship, listOf(type))
-                  "${relationship.toQualifiedName().typeName}: ${relationship.source!!.toQualifiedName().shortDisplayName} -> $signature"
+                  val source = relationship.source ?: type
+                  "${relationship.toQualifiedName().typeName}: ${source.toQualifiedName().shortDisplayName} -> $signature"
                }
             listOf(listSection("Members", members), listSection("Relationships", relationships))
                .filter { it.isNotEmpty() }
