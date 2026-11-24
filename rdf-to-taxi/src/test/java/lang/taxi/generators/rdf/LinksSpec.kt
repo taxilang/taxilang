@@ -78,7 +78,7 @@ class LinksSpec : DescribeSpec({
    }
 
    describe("L-02 a property with no domain") {
-      it("L-02 a property with no domain is not emitted, and is reported as DOMAIN_MISSING") {
+      it("L-02 a property with no domain that no class uses is written without a source, and is reported as DOMAIN_MISSING") {
          val result = importTurtle(
             """
             $classes
@@ -87,8 +87,12 @@ class LinksSpec : DescribeSpec({
                 rdfs:range fi:LegalEntity .
             """
          )
-         result shouldGenerate concepts
-         result.document.relationships.shouldBeEmpty()
+         result shouldGenerate """
+            $concepts
+            [[ Relates an agreement or instrument to any entity that plays a role in it. ]]
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+         """
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasParty"))))
          result.report.entries(ReportCode.DOMAIN_MISSING).single().bucket shouldBe ReportBucket.NEEDS_DECISION
       }
@@ -101,12 +105,119 @@ class LinksSpec : DescribeSpec({
             fi:relatesTo a owl:ObjectProperty ; rdfs:domain fi:FinancialInstrument ; rdfs:range owl:Thing .
             """
          )
-         result shouldGenerate concepts
+         result shouldGenerate """
+            $concepts
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+            @Iri("https://ontology.acme.example/fi/relatesTo")
+            relationship relatesTo
+         """
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasParty"))))
          result.reported(ReportCode.RANGE_MISSING).shouldContainExactly(listOf(listOf(fi("relatesTo"))))
+         // A relationship with no target can't have a source that doesn't give one
+         result.reported(ReportCode.PARTICIPANT_TARGET_MISSING).shouldContainExactly(listOf(listOf(fi("FinancialInstrument"), fi("relatesTo"))))
       }
 
-      it("L-02 the profile can name a class to use when the domain or range is missing, and the report says it was used") {
+      it("L-02 the classes whose restrictions use a property with no domain take part in it") {
+         val result = importTurtle(
+            """
+            $classes
+            fi:Bank a owl:Class ; rdfs:subClassOf fi:LegalEntity .
+            fi:Loan a owl:Class ; rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:hasParty ; owl:someValuesFrom fi:Bank ] .
+            fi:hasParty a owl:ObjectProperty ; rdfs:range fi:LegalEntity .
+            fi:DebtInstrument rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:hasParty ; owl:allValuesFrom fi:LegalEntity ] .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/FinancialInstrument")
+            concept FinancialInstrument {}
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument inherits FinancialInstrument {
+               hasParty
+            }
+            @Iri("https://ontology.acme.example/fi/LegalEntity")
+            concept LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/Bank")
+            concept Bank inherits LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/Loan")
+            concept Loan {
+               hasParty -> Bank[]
+            }
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+         """
+         result.reported(ReportCode.DOMAIN_MISSING).shouldBeEmpty()
+         result.reported(ReportCode.RELATIONSHIP_PARTICIPATION).shouldContainExactly(listOf(listOf(fi("DebtInstrument"), fi("hasParty"))))
+      }
+
+      it("L-02 a property with no range takes each participant's target from its restrictions") {
+         val result = importTurtle(
+            """
+            $classes
+            fi:Licence a owl:Class .
+            fi:Licensor a owl:Class ; rdfs:subClassOf fi:LegalEntity .
+            fi:isIssuedBy a owl:ObjectProperty .
+            fi:FinancialInstrument rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:isIssuedBy ; owl:allValuesFrom fi:LegalEntity ] .
+            fi:Licence rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:isIssuedBy ; owl:onClass fi:Licensor ; owl:qualifiedCardinality 1 ] .
+            fi:DebtInstrument rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:isIssuedBy ; owl:minCardinality 1 ] .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/FinancialInstrument")
+            concept FinancialInstrument {
+               isIssuedBy -> LegalEntity[]
+            }
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument inherits FinancialInstrument {}
+            @Iri("https://ontology.acme.example/fi/LegalEntity")
+            concept LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/Licence")
+            concept Licence {
+               isIssuedBy -> Licensor
+            }
+            @Iri("https://ontology.acme.example/fi/Licensor")
+            concept Licensor inherits LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/isIssuedBy")
+            relationship isIssuedBy
+         """
+         result.reported(ReportCode.RANGE_MISSING).shouldBeEmpty()
+         result.reported(ReportCode.DOMAIN_MISSING).shouldBeEmpty()
+      }
+
+      it("L-02 a class that uses a property with no range, without naming what it points to, doesn't take part, and is reported") {
+         val result = importTurtle(
+            """
+            $classes
+            fi:isIssuedBy a owl:ObjectProperty .
+            fi:FinancialInstrument rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:isIssuedBy ; owl:allValuesFrom fi:LegalEntity ] .
+            fi:Licence a owl:Class ; rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:isIssuedBy ; owl:minCardinality 1 ] .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/FinancialInstrument")
+            concept FinancialInstrument {
+               isIssuedBy -> LegalEntity[]
+            }
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument inherits FinancialInstrument {}
+            @Iri("https://ontology.acme.example/fi/LegalEntity")
+            concept LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/Licence")
+            concept Licence {}
+            @Iri("https://ontology.acme.example/fi/isIssuedBy")
+            relationship isIssuedBy
+         """
+         result.reported(ReportCode.PARTICIPANT_TARGET_MISSING).shouldContainExactly(listOf(listOf(fi("Licence"), fi("isIssuedBy"))))
+      }
+
+      it("L-02 the profile can name a class to use when the range is missing, and the report says it was used") {
          val result = importTurtle(
             """
             $classes
@@ -117,28 +228,43 @@ class LinksSpec : DescribeSpec({
                 rdfs:domain fi:FinancialInstrument ;
                 rdfs:range [ owl:unionOf ( fi:LegalEntity fi:DebtInstrument ) ] .
             """,
-            acmeProfile.copy(missingDomain = fi("Party"), missingRange = fi("Party"))
+            acmeProfile.copy(missingRange = fi("Party"))
          )
          result shouldGenerate """
             $concepts
             @Iri("https://ontology.acme.example/fi/Party")
             concept Party {}
             @Iri("https://ontology.acme.example/fi/hasParty")
-            relationship hasParty: Party -> LegalEntity[]
+            relationship hasParty -> LegalEntity[]
             @Iri("https://ontology.acme.example/fi/relatesTo")
             relationship relatesTo: FinancialInstrument -> Party[]
             @Iri("https://ontology.acme.example/fi/isHeldBy")
             relationship isHeldBy: FinancialInstrument -> Party[]
          """
-         result.report.entries(ReportCode.DOMAIN_MISSING).single().detail!!.shouldContain("missingDomain (Party) was used")
          result.report.entries(ReportCode.RANGE_MISSING).single().detail!!.shouldContain("missingRange (Party) was used")
          result.report.entries(ReportCode.UNION_RANGE_DROPPED).single().detail!!.shouldContain("missingRange (Party) was used")
       }
 
       it("L-02 a fallback class that isn't in the ontology is an error") {
          shouldThrow<RdfImportException> {
-            importTurtle(classes, acmeProfile.copy(missingDomain = fi("Party")))
-         }.message!!.shouldContain("missingDomain: https://ontology.acme.example/fi/Party isn't in the ontology")
+            importTurtle(classes, acmeProfile.copy(missingRange = fi("Party")))
+         }.message!!.shouldContain("missingRange: https://ontology.acme.example/fi/Party isn't in the ontology")
+      }
+
+      it("L-02 the profile's missingDomain is no longer used, and the report says so") {
+         val result = importTurtle(
+            """
+            $classes
+            fi:hasParty a owl:ObjectProperty ; rdfs:range fi:LegalEntity .
+            """,
+            acmeProfile.copy(missingDomain = fi("Party"))
+         )
+         result shouldGenerate """
+            $concepts
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+         """
+         result.reported(ReportCode.PROFILE_SETTING_IGNORED).shouldContainExactly(listOf(listOf(fi("Party"))))
       }
 
       it("L-02 a property with several domains uses the first in IRI order, and is reported") {
@@ -246,7 +372,7 @@ class LinksSpec : DescribeSpec({
          result.reported(ReportCode.RESTRICTION_REDUNDANT).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasIssuer"))))
       }
 
-      it("L-03 a narrowing on a class the relationship doesn't start from is skipped and reported (C12)") {
+      it("L-03 a class the relationship doesn't start from takes part in it, and narrows it") {
          val result = importTurtle(
             """
             $issuer
@@ -257,9 +383,11 @@ class LinksSpec : DescribeSpec({
          result shouldGenerate """
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Loan")
-            concept Loan {}
+            concept Loan {
+               hasIssuer -> BondIssuer?
+            }
          """
-         result.reported(ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT).shouldContainExactly(listOf(listOf(fi("Loan"), fi("hasIssuer"))))
+         result.reported(ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT).shouldBeEmpty()
       }
 
       it("L-03 a narrowing to a class that isn't the target or a sub-class of it is skipped and reported (C13)") {
@@ -369,17 +497,23 @@ class LinksSpec : DescribeSpec({
          )
       }
 
-      it("L-03 a restriction on a relationship that wasn't imported is counted as NARROWING_DROPPED") {
+      it("L-03 a restriction that says no more than the relationship, on a class that doesn't take part yet, lists it") {
          val result = importTurtle(
             """
-            $classes
-            fi:hasParty a owl:ObjectProperty ; rdfs:range fi:LegalEntity .
-            fi:DebtInstrument rdfs:subClassOf
-                [ a owl:Restriction ; owl:onProperty fi:hasParty ; owl:someValuesFrom fi:LegalEntity ] .
+            $issuer
+            fi:Loan a owl:Class ; rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:hasIssuer ; owl:allValuesFrom fi:LegalEntity ] .
             """
          )
-         result shouldGenerate concepts
-         result.reported(ReportCode.NARROWING_DROPPED).shouldContainExactly(listOf(listOf(fi("DebtInstrument"), fi("hasParty"))))
+         result shouldGenerate """
+            $issuerTaxi
+            @Iri("https://ontology.acme.example/fi/Loan")
+            concept Loan {
+               hasIssuer
+            }
+         """
+         result.reported(ReportCode.RESTRICTION_REDUNDANT).shouldBeEmpty()
+         result.reported(ReportCode.RELATIONSHIP_PARTICIPATION).shouldContainExactly(listOf(listOf(fi("Loan"), fi("hasIssuer"))))
       }
    }
 
@@ -402,6 +536,9 @@ class LinksSpec : DescribeSpec({
          )
          result shouldGenerate """
             $concepts
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+
             @Iri("https://ontology.acme.example/fi/hasIssuer")
             relationship hasIssuer: FinancialInstrument -> LegalEntity[]
 

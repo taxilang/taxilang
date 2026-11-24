@@ -288,7 +288,7 @@ class NamingProfileAndReportSpec : DescribeSpec({
          result.shouldCompileWithoutErrors()
          result.report.count(ReportCode.CONCEPT) shouldBe 4
          result.report.count(ReportCode.SEMANTIC_TYPE) shouldBe 1
-         result.report.count(ReportCode.RELATIONSHIP) shouldBe 2
+         result.report.count(ReportCode.RELATIONSHIP) shouldBe 3
          result.report.count(ReportCode.CONCEPT_MEMBER) shouldBe 1
          result.reported(ReportCode.OBJECT_SUBPROPERTY_DROPPED).shouldContainExactly(listOf(listOf(fi("hasIssuer"), fi("hasParty"))))
          result.reported(ReportCode.INVERSE_DROPPED).shouldContainExactly(listOf(listOf(fi("hasIssuer"), fi("isIssuerOf"))))

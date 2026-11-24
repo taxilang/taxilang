@@ -76,9 +76,9 @@ internal class OntologyTerms(
    val valueFacts: Map<IRI, Map<MemberType, MemberFacts>>,
    val linkFacts: Map<IRI, Map<IRI, PropertyFacts>>,
    /**
-    * The relationships to write.  An object property whose domain is a union has one for each member of the union.
+    * The relationships to write, one for each object property that doesn't link to an enum or a collapsed class.
     */
-   val relationshipEnds: Map<RelationshipKey, RelationshipEnds>
+   val relationshipEnds: Map<IRI, RelationshipEnds>
 )
 
 /**
@@ -193,7 +193,14 @@ internal class OntologyReading(
       val stale = listOf("enums" to profile.enums, "collapse" to profile.collapse, "keepGeneric" to profile.keepGeneric)
          .flatMap { (setting, iris) -> iris.filterNot { graph.mentions(iri(it)) }.map { "$setting: $it" } }
       val inBoth = profile.enums.intersect(profile.collapse.toSet()).map { "enums and collapse: $it" }
-      val fallbacks = listOfNotNull(profile.missingDomain?.let { "missingDomain" to it }, profile.missingRange?.let { "missingRange" to it })
+      profile.missingDomain?.let { missingDomain ->
+         report.add(
+            ReportCode.PROFILE_SETTING_IGNORED,
+            missingDomain,
+            detail = "missingDomain: an object property with no domain is now written without a source, and the classes that use it take part in it"
+         )
+      }
+      val fallbacks = listOfNotNull(profile.missingRange?.let { "missingRange" to it })
       val staleFallbacks = fallbacks.filterNot { (_, fallback) -> graph.mentions(iri(fallback)) }.map { (setting, fallback) -> "$setting: $fallback" }
       val fallbacksNotConcepts = fallbacks.filter { (_, fallback) -> fallback in profile.enums || fallback in profile.collapse }
          .map { (setting, fallback) -> "$setting: $fallback is an enum or a collapsed class, so can't be the end of a relationship" }
@@ -576,7 +583,7 @@ internal class OntologyReading(
       }
    }
 
-   private fun readObjectProperties(): Map<RelationshipKey, RelationshipEnds> {
+   private fun readObjectProperties(): Map<IRI, RelationshipEnds> {
       val statedParents = objectProperties.associateWith { property ->
          graph.iriObjects(property, RDFS.SUBPROPERTYOF).filter { it != property && it in objectProperties }
       }
@@ -602,17 +609,13 @@ internal class OntologyReading(
       }
 
       val relationships = mutableListOf<RelationshipEnds>()
-      val fallbackDomain = profile.missingDomain?.let { EndValue.Named(iri(it)) }
       val fallbackRange = profile.missingRange?.let { EndValue.Named(iri(it)) }
       objectProperties.forEach { property ->
-         val resolvedDomain = resolve(property, End.DOMAIN, emptySet())
+         val domain = resolve(property, End.DOMAIN, emptySet())
          val resolvedRange = resolve(property, End.RANGE, emptySet())
          val iris = listOf(property.stringValue())
 
-         // The profile can name a class to use when the ontology doesn't give a usable domain or range
-         val domain = resolvedDomain ?: fallbackDomain?.also { fallback ->
-            report.add(ReportCode.DOMAIN_MISSING, iris, detail = "${whyMissingPrefix(property, End.DOMAIN)}, so the profile's missingDomain (${fallback.iri.localName}) was used")
-         }
+         // The profile can name a class to use when the ontology doesn't give a usable range
          val range = when {
             resolvedRange is EndValue.Union && fallbackRange != null -> fallbackRange.also { fallback ->
                report.add(
@@ -628,81 +631,70 @@ internal class OntologyReading(
          }
          val functional = property in functionalProperties
          val cardinality = if (functional) Cardinality.ZeroOrOne else unstated
-         val sources = when (domain) {
+         val domainClasses = when (domain) {
             is EndValue.Named -> listOf(domain.iri)
             is EndValue.Union -> domain.members
             null -> emptyList()
          }
 
-         when {
-            range is EndValue.Union -> {
-               report.add(
-                  ReportCode.UNION_RANGE_DROPPED,
-                  (listOf(property) + range.members).map { it.stringValue() },
-                  detail = "its range is a union, and there is no root concept to point to, so no relationship was written"
-               )
-               graph.markUsed(property)
+         if (range is EndValue.Named && isValueClass(range.iri)) {
+            // A link to an enum or a collapsed class is a value, so it becomes a member of the domain, not a relationship
+            valueLinkTargets[property] = range.iri
+            referenceClass(range.iri, property)
+            domainClasses.filter { referenceClass(it, property) && !isValueClass(it) }.forEach { source ->
+               addLinkAsMember(source, property, range.iri, PropertyFacts())
             }
-
-            range is EndValue.Named && isValueClass(range.iri) -> {
-               // A link to an enum or a collapsed class is a value, so it becomes a member of the domain, not a relationship
-               valueLinkTargets[property] = range.iri
-               referenceClass(range.iri, property)
-               sources.filter { referenceClass(it, property) && !isValueClass(it) }.forEach { source ->
-                  addLinkAsMember(source, property, range.iri, PropertyFacts())
-               }
-               if (range.iri in collapsedClasses) {
-                  report.add(ReportCode.COLLAPSED, property.stringValue(), detail = "links to ${range.iri.localName}, which is collapsed, so it becomes a member")
-               } else {
-                  report.add(ReportCode.LINK_AS_MEMBER, property.stringValue(), detail = "links to the enum ${range.iri.localName}")
-               }
-               graph.markUsed(property)
+            if (range.iri in collapsedClasses) {
+               report.add(ReportCode.COLLAPSED, property.stringValue(), detail = "links to ${range.iri.localName}, which is collapsed, so it becomes a member")
+            } else {
+               report.add(ReportCode.LINK_AS_MEMBER, property.stringValue(), detail = "links to the enum ${range.iri.localName}")
             }
-
-            range == null || domain == null -> {
-               if (domain == null) {
-                  report.add(ReportCode.DOMAIN_MISSING, property.stringValue(), detail = whyMissing(property, End.DOMAIN))
-               }
-               if (range == null) {
-                  report.add(ReportCode.RANGE_MISSING, property.stringValue(), detail = whyMissing(property, End.RANGE))
-               }
-               graph.markUsed(property)
-            }
-
-            else -> {
-               val target = (range as EndValue.Named).iri
-               val conceptSources = sources.filter { source ->
-                  referenceClass(source, property)
-                  if (isValueClass(source)) {
-                     report.add(
-                        ReportCode.DOMAIN_NOT_A_CONCEPT,
-                        listOf(property.stringValue(), source.stringValue()),
-                        detail = "${source.localName} is an enum or a collapsed class, so can't be the source of a relationship"
-                     )
-                  }
-                  !isValueClass(source)
-               }
-               referenceClass(target, property)
-               if (conceptSources.size > 1) {
-                  report.add(
-                     ReportCode.UNION_DOMAIN_SPLIT,
-                     (listOf(property) + conceptSources).map { it.stringValue() },
-                     detail = "one relationship for each member of the union"
-                  )
-               }
-               conceptSources.forEach { source ->
-                  val key = RelationshipKey(property, if (conceptSources.size > 1) source else null)
-                  relationships.add(RelationshipEnds(key, source, target, cardinality))
-               }
-               if (conceptSources.isEmpty()) {
-                  graph.markUsed(property)
-               }
-            }
+            graph.markUsed(property)
+            return@forEach
          }
+
+         // Every other object property is written as one relationship.  The concepts that take part in it are its
+         // domain, and the classes whose restrictions use it.
+         val conceptDomain = domainClasses.filter { domainClass ->
+            referenceClass(domainClass, property)
+            if (isValueClass(domainClass)) {
+               report.add(
+                  ReportCode.DOMAIN_NOT_A_CONCEPT,
+                  listOf(property.stringValue(), domainClass.stringValue()),
+                  detail = "${domainClass.localName} is an enum or a collapsed class, so can't take part in a relationship"
+               )
+            }
+            !isValueClass(domainClass)
+         }
+         val target = (range as? EndValue.Named)?.iri?.also { referenceClass(it, property) }
+         val restrictedBy = linkFacts.filter { (classIri, facts) -> property in facts && !isValueClass(classIri) }
+         if (range is EndValue.Union) {
+            report.add(
+               ReportCode.UNION_RANGE_DROPPED,
+               (listOf(property) + range.members).map { it.stringValue() },
+               detail = "its range is a union, and there is no root concept to point to, so it's written without a target"
+            )
+         }
+         if (domain == null && restrictedBy.isEmpty()) {
+            report.add(
+               ReportCode.DOMAIN_MISSING,
+               iris,
+               detail = "${whyMissingPrefix(property, End.DOMAIN)}, and no class's restrictions use it, so no concept takes part in it"
+            )
+         }
+         if (range == null && restrictedBy.values.none { facts -> facts.getValue(property).fillers.isNotEmpty() }) {
+            report.add(
+               ReportCode.RANGE_MISSING,
+               iris,
+               detail = "${whyMissingPrefix(property, End.RANGE)}, and no restriction names a class it points to, so it's written without a target"
+            )
+         }
+         val source = if (domain is EndValue.Named) conceptDomain.singleOrNull() else null
+         val listedBy = if (domain is EndValue.Union) conceptDomain else emptyList()
+         relationships.add(RelationshipEnds(property, source, target, cardinality, listedBy))
       }
       routeLinksToValueClasses()
-      return relationships.sortedWith(compareBy({ it.key.property.stringValue() }, { it.key.unionMember?.stringValue() ?: "" }))
-         .associateBy { it.key }
+      return relationships.sortedWith(compareBy { it.property.stringValue() }).associateBy { it.property }
    }
 
    /**
@@ -779,8 +771,6 @@ internal class OntologyReading(
          .mapValues { (_, inverses) -> inverses.sortedWith(iriOrder) }
    }
 
-   private fun whyMissing(property: IRI, end: End): String = whyMissingPrefix(property, end) + ", so no relationship was written"
-
    private fun whyMissingPrefix(property: IRI, end: End): String {
       val stated = graph.objects(property, end.predicate)
       return when {
@@ -834,7 +824,7 @@ internal class OntologyReading(
    private fun reportCollapseCandidates(
       conceptClasses: List<IRI>,
       hierarchy: Hierarchy,
-      relationships: Map<RelationshipKey, RelationshipEnds>
+      relationships: Map<IRI, RelationshipEnds>
    ) {
       val candidates = conceptClasses.filter { classIri ->
          val members = valueFacts[classIri].orEmpty().keys

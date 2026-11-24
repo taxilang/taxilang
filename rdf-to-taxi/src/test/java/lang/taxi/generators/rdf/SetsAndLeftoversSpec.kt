@@ -145,7 +145,7 @@ class SetsAndLeftoversSpec : DescribeSpec({
       }
    }
 
-   describe("S-02 unions are split or dropped") {
+   describe("S-02 unions in a domain or range") {
       val obligor = """
          fi:Bond a owl:Class .
          fi:Loan a owl:Class .
@@ -156,33 +156,31 @@ class SetsAndLeftoversSpec : DescribeSpec({
       """
       val obligorTaxi = """
          @Iri("https://ontology.acme.example/fi/Bond")
-         concept Bond {}
+         concept Bond {
+            hasObligor
+         }
          @Iri("https://ontology.acme.example/fi/Loan")
-         concept Loan {}
+         concept Loan {
+            hasObligor
+         }
          @Iri("https://ontology.acme.example/fi/LegalEntity")
          concept LegalEntity {}
 
          @Iri("https://ontology.acme.example/fi/hasObligor")
-         relationship hasObligorOfBond: Bond -> LegalEntity[]
-
-         @Iri("https://ontology.acme.example/fi/hasObligor")
-         relationship hasObligorOfLoan: Loan -> LegalEntity[]
+         relationship hasObligor -> LegalEntity[]
       """.trimIndent()
 
-      it("S-02 a union in the domain gives one relationship per member, named with an Of suffix, all carrying the same @Iri") {
+      it("S-02 a union in the domain gives one relationship with no source, and each member of the union takes part in it") {
          val result = importTurtle(obligor)
          result shouldGenerate obligorTaxi
-         result.reported(ReportCode.UNION_DOMAIN_SPLIT).shouldContainExactly(listOf(listOf(fi("hasObligor"), fi("Bond"), fi("Loan"))))
+         result.reported(ReportCode.RELATIONSHIP_PARTICIPATION).shouldContainExactly(
+            listOf(fi("Bond"), fi("hasObligor")),
+            listOf(fi("Loan"), fi("hasObligor"))
+         )
+         result.report.entries(ReportBucket.NEEDS_DECISION).shouldBeEmpty()
       }
 
-      it("S-02 the importer reports relationships that share an @Iri") {
-         val entry = importTurtle(obligor).report.entries(ReportCode.IRI_DUPLICATE).single()
-         entry.iris shouldBe listOf(fi("hasObligor"))
-         entry.taxiNames shouldBe listOf("hasObligorOfBond", "hasObligorOfLoan")
-         entry.bucket shouldBe ReportBucket.NEEDS_DECISION
-      }
-
-      it("S-02 a restriction narrows the relationship for the union member the class inherits from") {
+      it("S-02 a restriction narrows the relationship for a class that inherits from a member of the union") {
          importTurtle(
             """
             $obligor
@@ -196,12 +194,12 @@ class SetsAndLeftoversSpec : DescribeSpec({
             concept Bank inherits LegalEntity {}
             @Iri("https://ontology.acme.example/fi/SecuredBond")
             concept SecuredBond inherits Bond {
-               hasObligorOfBond -> Bank[]
+               hasObligor -> Bank[]
             }
          """
       }
 
-      it("S-02 a union in the range isn't written, and needs a decision") {
+      it("S-02 a union in the range is written with no target, and needs a decision") {
          val result = importTurtle(
             """
             fi:Bond a owl:Class .
@@ -212,10 +210,45 @@ class SetsAndLeftoversSpec : DescribeSpec({
                 rdfs:range [ owl:unionOf ( fi:Bank fi:Fund ) ] .
             """
          )
-         result.shouldCompileWithoutErrors()
-         result.document.relationships.shouldBeEmpty()
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+            @Iri("https://ontology.acme.example/fi/Bank")
+            concept Bank {}
+            @Iri("https://ontology.acme.example/fi/Fund")
+            concept Fund {}
+            @Iri("https://ontology.acme.example/fi/isHeldBy")
+            relationship isHeldBy
+         """
          result.reported(ReportCode.UNION_RANGE_DROPPED).shouldContainExactly(listOf(listOf(fi("isHeldBy"), fi("Bank"), fi("Fund"))))
          result.report.entries(ReportCode.UNION_RANGE_DROPPED).single().bucket shouldBe ReportBucket.NEEDS_DECISION
+         result.reported(ReportCode.PARTICIPANT_TARGET_MISSING).shouldContainExactly(listOf(listOf(fi("Bond"), fi("isHeldBy"))))
+      }
+
+      it("S-02 with a union in the range, each class that restricts it to one class takes part with that target") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty fi:isHeldBy ; owl:allValuesFrom fi:Bank ] .
+            fi:Bank a owl:Class .
+            fi:Fund a owl:Class .
+            fi:isHeldBy a owl:ObjectProperty ;
+                rdfs:domain fi:Bond ;
+                rdfs:range [ owl:unionOf ( fi:Bank fi:Fund ) ] .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {
+               isHeldBy -> Bank[]
+            }
+            @Iri("https://ontology.acme.example/fi/Bank")
+            concept Bank {}
+            @Iri("https://ontology.acme.example/fi/Fund")
+            concept Fund {}
+            @Iri("https://ontology.acme.example/fi/isHeldBy")
+            relationship isHeldBy: Bond
+         """
+         result.reported(ReportCode.PARTICIPANT_TARGET_MISSING).shouldBeEmpty()
       }
 
       it("S-02 intersections and complements in a domain or range are dropped and counted") {
@@ -232,12 +265,23 @@ class SetsAndLeftoversSpec : DescribeSpec({
                 rdfs:range [ owl:complementOf fi:Bond ] .
             """
          )
-         result.shouldCompileWithoutErrors()
-         result.document.relationships.shouldBeEmpty()
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+            @Iri("https://ontology.acme.example/fi/Callable")
+            concept Callable {}
+            @Iri("https://ontology.acme.example/fi/LegalEntity")
+            concept LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/hasCallAgent")
+            relationship hasCallAgent -> LegalEntity[]
+            @Iri("https://ontology.acme.example/fi/hasCounterparty")
+            relationship hasCounterparty
+         """
          result.reported(ReportCode.UNSUPPORTED_CLASS_EXPRESSION).shouldContainExactly(listOf(listOf(fi("hasCallAgent"))))
          result.reported(ReportCode.COMPLEMENT_OF_DROPPED).shouldContainExactly(listOf(listOf(fi("hasCounterparty"))))
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasCallAgent"))))
          result.reported(ReportCode.RANGE_MISSING).shouldContainExactly(listOf(listOf(fi("hasCounterparty"))))
+         result.reported(ReportCode.PARTICIPANT_TARGET_MISSING).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasCounterparty"))))
       }
    }
 

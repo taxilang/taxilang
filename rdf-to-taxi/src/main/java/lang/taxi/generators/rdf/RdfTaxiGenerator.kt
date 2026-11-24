@@ -13,6 +13,7 @@ import lang.taxi.types.CompilationUnit
 import lang.taxi.types.Concept
 import lang.taxi.types.ConceptDefinition
 import lang.taxi.types.ConceptMember
+import lang.taxi.types.ConceptParticipation
 import lang.taxi.types.ConceptRestriction
 import lang.taxi.types.EnumDefinition
 import lang.taxi.types.EnumType
@@ -64,7 +65,9 @@ data class RdfImportResult(
  *
  * - each class becomes a concept, and `rdfs:subClassOf` between named classes becomes `inherits`
  * - each datatype property becomes a semantic type, and restrictions on it become concept members
- * - each object property with a domain and range becomes a relationship, and restrictions on it narrow the relationship
+ * - each object property becomes a relationship.  Its domain, when it has one, is the relationship's source.
+ *   Each class whose restrictions use it takes part in it, listing it in its body, and narrowing it when the
+ *   restrictions say more than the relationship does
  * - classes the profile lists (or that list their members with `owl:oneOf`) become enums
  * - classes the profile lists as only wrapping a value become semantic types
  *
@@ -125,7 +128,7 @@ private class OntologyImport(
       val packaging = Packaging(graph, text, profile, report)
       assignNames(terms)
 
-      val conceptBodies = ConceptBodies(
+      val (conceptBodies, sourcesLeftOut) = ConceptBodies(
          hierarchy = terms.conceptHierarchy,
          valueFacts = terms.valueFacts,
          linkFacts = terms.linkFacts,
@@ -133,7 +136,7 @@ private class OntologyImport(
          relationships = terms.relationshipEnds,
          unstated = unstated
       ).compute(report)
-      val document = buildDocument(terms, conceptBodies)
+      val document = buildDocument(terms, conceptBodies, sourcesLeftOut)
       val taxi = schemaWriter.generateSchemas(listOf(document))
       val packages = packaging.buildPackages(document, sourceIris, schemaWriter)
       val lock = buildLock(packages, packaging)
@@ -231,22 +234,8 @@ private class OntologyImport(
             declarationKind = DeclarationKind.SYNTHESIZED_TYPE
          )
       })
-      names.assign(terms.relationshipEnds.keys.map { key ->
-         val member = key.unionMember
-         if (member == null) {
-            names.requestFor(key.property, TermKind.OBJECT_PROPERTY, DeclarationKind.RELATIONSHIP)
-         } else {
-            // A relationship for one member of a union domain, eg: hasObligorOfBond
-            NameRequest(
-               key = key.nameKey,
-               iris = listOf(key.property.stringValue(), member.stringValue()),
-               namespace = profile.namespaceFor(key.property.stringValue()),
-               name = names.deriveName(key.property, TermKind.OBJECT_PROPERTY) + "Of" + names.typeName(member.stringValue()),
-               kind = TermKind.OBJECT_PROPERTY,
-               namespaceSuffix = names.namespaceSuffixFor(key.property),
-               declarationKind = DeclarationKind.RELATIONSHIP
-            )
-         }
+      names.assign(terms.relationshipEnds.keys.map { property ->
+         names.requestFor(property, TermKind.OBJECT_PROPERTY, DeclarationKind.RELATIONSHIP)
       })
    }
 
@@ -255,7 +244,7 @@ private class OntologyImport(
     */
    private val sourceIris = mutableMapOf<String, String>()
 
-   private fun buildDocument(terms: OntologyTerms, conceptBodies: Map<IRI, ConceptBody>): TaxiDocument {
+   private fun buildDocument(terms: OntologyTerms, conceptBodies: Map<IRI, ConceptBody>, sourcesLeftOut: Set<IRI>): TaxiDocument {
       // Concepts refer to each other, and to relationships that refer back to them, so they're created empty and defined last
       val concepts = terms.conceptClasses.associateWith { Concept.undefined(names.qualifiedName(it)) }
       val enums = terms.enums.associate { it.iri to buildEnum(it) }
@@ -292,26 +281,19 @@ private class OntologyImport(
          is MemberType.Synthesized -> synthesizedTypes.getValue(type.owner to type.property)
       }
 
-      val relationships = terms.relationshipEnds.mapValues { (key, ends) ->
-         report.add(ReportCode.RELATIONSHIP, key.property.stringValue(), taxiName = names.qualifiedName(key.nameKey))
+      val relationships = terms.relationshipEnds.mapValues { (property, ends) ->
+         val qualifiedName = names.qualifiedName(property)
+         report.add(ReportCode.RELATIONSHIP, property.stringValue(), taxiName = qualifiedName)
          Relationship(
-            names.qualifiedName(key.nameKey),
+            qualifiedName,
             RelationshipDefinition(
-               source = concepts.getValue(ends.source),
-               target = withCardinality(concepts.getValue(ends.target), ends.cardinality),
-               targetNullable = ends.cardinality == Cardinality.ZeroOrOne,
-               annotations = annotationsFor(key.property),
-               typeDoc = docFor(key.property),
+               source = ends.source?.takeUnless { property in sourcesLeftOut }?.let { concepts.getValue(it) },
+               target = ends.target?.let { withCardinality(concepts.getValue(it), ends.cardinality) },
+               targetNullable = ends.target != null && ends.cardinality == Cardinality.ZeroOrOne,
+               annotations = annotationsFor(property),
+               typeDoc = docFor(property),
                compilationUnit = CompilationUnit.unspecified()
             )
-         )
-      }
-      terms.relationshipEnds.keys.groupBy { it.property }.filterValues { it.size > 1 }.forEach { (property, keys) ->
-         report.addWithNames(
-            ReportCode.IRI_DUPLICATE,
-            listOf(property.stringValue()),
-            keys.map { names.typeName(it.nameKey) },
-            detail = "${keys.size} relationships carry @Iri(\"${property.stringValue()}\")"
          )
       }
 
@@ -329,15 +311,16 @@ private class OntologyImport(
             restrictions = body.narrowings.map { narrowing ->
                report.add(
                   ReportCode.RELATIONSHIP_NARROWING,
-                  listOf(classIri.stringValue(), narrowing.relationship.property.stringValue(), narrowing.target.stringValue())
+                  listOf(classIri.stringValue(), narrowing.property.stringValue(), narrowing.target.stringValue())
                )
                ConceptRestriction(
-                  relationship = relationships.getValue(narrowing.relationship),
+                  relationship = relationships.getValue(narrowing.property),
                   targetType = withCardinality(concepts.getValue(narrowing.target), narrowing.cardinality),
                   nullable = narrowing.cardinality == Cardinality.ZeroOrOne
                )
             },
             inheritsFrom = terms.conceptHierarchy.parentsOf(classIri).map { concepts.getValue(it) },
+            participations = body.participations.map { property -> ConceptParticipation(relationships.getValue(property)) },
             annotations = annotationsFor(classIri),
             typeDoc = docFor(classIri),
             compilationUnit = CompilationUnit.unspecified()
@@ -351,7 +334,7 @@ private class OntologyImport(
       semanticTypes.forEach { (iri, type) -> sourceIris[type.qualifiedName] = iri.stringValue() }
       // A synthesized type goes with the class it was made for
       synthesizedTypes.forEach { (owner, type) -> sourceIris[type.qualifiedName] = owner.first.stringValue() }
-      relationships.forEach { (key, relationship) -> sourceIris[relationship.qualifiedName] = key.property.stringValue() }
+      relationships.forEach { (property, relationship) -> sourceIris[relationship.qualifiedName] = property.stringValue() }
 
       val types: Set<Type> = LinkedHashSet<Type>(
          concepts.values + enums.values + collapsed.values + semanticTypes.values.sortedBy { it.qualifiedName } + synthesizedTypes.values

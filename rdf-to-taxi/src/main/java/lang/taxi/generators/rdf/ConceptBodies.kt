@@ -4,18 +4,20 @@ import lang.taxi.ontology.Cardinality
 import org.eclipse.rdf4j.model.IRI
 
 /**
- * Identifies a relationship.  Usually that's its object property, but a property whose domain is a union
- * becomes one relationship for each [unionMember].
+ * An imported relationship: one for each object property.
+ *
+ * [source] is the property's domain, when it's a single concept: it's written as the relationship's declared source.
+ * [listedBy] are the members of a union domain: each lists the relationship in its body.
+ * [target] is the property's range, or null when it has none: then each concept that takes part gives its own target.
+ * [cardinality] is the cardinality of [target].
  */
-internal data class RelationshipKey(val property: IRI, val unionMember: IRI? = null) {
-   val nameKey: String
-      get() = if (unionMember == null) property.stringValue() else "${property.stringValue()} ${unionMember.stringValue()}"
-}
-
-/**
- * The two ends of an imported relationship, and the cardinality of its target.
- */
-internal data class RelationshipEnds(val key: RelationshipKey, val source: IRI, val target: IRI, val cardinality: Cardinality)
+internal data class RelationshipEnds(
+   val property: IRI,
+   val source: IRI?,
+   val target: IRI?,
+   val cardinality: Cardinality,
+   val listedBy: List<IRI> = emptyList()
+)
 
 /**
  * The type of a concept member.
@@ -51,12 +53,22 @@ internal data class MemberFacts(val facts: PropertyFacts, val functional: Boolea
 }
 
 /**
- * What goes inside a concept's `{ }`: its value members and the relationships it narrows.
- * Both are in IRI order of their property.
+ * What goes inside a concept's `{ }`: its value members, the relationships it narrows, and the relationships
+ * it takes part in without narrowing them.  Each is in IRI order of its property.
  */
 internal data class ConceptBody(
    val members: List<BodyMember> = emptyList(),
-   val narrowings: List<BodyNarrowing> = emptyList()
+   val narrowings: List<BodyNarrowing> = emptyList(),
+   val participations: List<IRI> = emptyList()
+)
+
+/**
+ * The body of each concept, and the relationships whose domain can't be written as their source,
+ * because the domain has no target for the relationship.
+ */
+internal data class ConceptBodiesResult(
+   val bodies: Map<IRI, ConceptBody>,
+   val sourcesLeftOut: Set<IRI>
 )
 
 /**
@@ -67,20 +79,26 @@ internal data class BodyMember(val type: MemberType, val cardinality: Cardinalit
 /**
  * A narrowing of a relationship, eg: `hasIssuer -> BondIssuer`.
  */
-internal data class BodyNarrowing(val relationship: RelationshipKey, val target: IRI, val cardinality: Cardinality)
+internal data class BodyNarrowing(val property: IRI, val target: IRI, val cardinality: Cardinality)
 
 /**
- * Works out each concept's members and narrowings from the restrictions on its class,
+ * Works out each concept's members, and the relationships it takes part in, from the restrictions on its class,
  * so that the result compiles:
  *
  * - A member a parent already has isn't repeated, unless the child narrows its cardinality.
  * - When parents disagree about a member's cardinality, the child restates it with the narrowest one.
  * - A restriction that would widen an inherited member is left out and reported.
- * - A narrowing must be on a relationship that starts from the class or one of its ancestors, must point to
- *   a concept that is the current target or a sub-class of it, and must not widen the cardinality.
- *   Otherwise it is left out and reported.
+ * - A class whose restrictions use a relationship takes part in it.  It lists the relationship on its own
+ *   (`isIssuedBy`) when the restriction says no more than the relationship, and narrows it (`isIssuedBy -> Insurer[]`)
+ *   when the restriction gives a more specific target or cardinality.  The members of a union domain list it too.
+ *   A class that already takes part, because it's the relationship's source or inherits it, isn't listed again.
+ * - A narrowing must point to a concept that is the current target or a sub-class of it, and must not widen the
+ *   cardinality.  Otherwise it is left out and reported, and the class takes part without narrowing.
  * - When parents narrow the same relationship differently, the child restates the most specific narrowing.
  *   When no narrowing is more specific than the others, the parents' narrowings are left out, and reported.
+ * - A relationship with no target needs every concept that takes part to give one.  A class that would take part
+ *   without one isn't listed, and is reported.  When that class is the relationship's source, the relationship is
+ *   written without a source.
  *
  * [hierarchy] holds only the classes that are concepts.
  */
@@ -92,12 +110,48 @@ internal class ConceptBodies(
     */
    private val linkFacts: Map<IRI, Map<IRI, PropertyFacts>>,
    private val functionalProperties: Set<IRI>,
-   private val relationships: Map<RelationshipKey, RelationshipEnds>,
+   private val relationships: Map<IRI, RelationshipEnds>,
    private val unstated: Cardinality
 ) {
    private data class Target(val target: IRI, val cardinality: Cardinality)
 
-   private val relationshipOrder = compareBy<RelationshipKey>({ it.property.stringValue() }, { it.unionMember?.stringValue() ?: "" })
+   /**
+    * What a class's own restrictions on a relationship come to.
+    */
+   private sealed class OwnRestriction {
+      data class Narrows(val target: Target) : OwnRestriction()
+
+      /**
+       * The restrictions can't be written as a narrowing, and were reported.  The class still uses the relationship.
+       */
+      object Rejected : OwnRestriction()
+
+      /**
+       * The restrictions say the class has no values for the relationship.
+       */
+      object NoValues : OwnRestriction()
+
+      /**
+       * The relationship has no target, and the restrictions don't name one.
+       */
+      object NoTarget : OwnRestriction()
+   }
+
+   private class NarrowingPass(
+      val narrowings: Map<IRI, List<BodyNarrowing>>,
+      val participations: Map<IRI, List<IRI>>,
+      val sourcesLeftOut: Set<IRI>
+   )
+
+   private val iriOrder = compareBy<IRI> { it.stringValue() }
+
+   /**
+    * The relationships each class is listed in because it's a member of the relationship's union domain.
+    */
+   private val listedIn: Map<IRI, Set<IRI>> = relationships.values
+      .flatMap { ends -> ends.listedBy.map { it to ends.property } }
+      .groupBy({ it.first }, { it.second })
+      .mapValues { (_, properties) -> properties.toSet() }
 
    /**
     * The order members are written in: by the IRI of the property behind them.
@@ -108,12 +162,13 @@ internal class ConceptBodies(
       .mapValues { (_, orders) -> orders.min() }
    private val memberComparator = compareBy<MemberType>({ memberOrder[it] ?: "" }, { it.toString() })
 
-   fun compute(report: ImportReportBuilder): Map<IRI, ConceptBody> {
+   fun compute(report: ImportReportBuilder): ConceptBodiesResult {
       val members = computeMembers(report)
-      val narrowings = computeNarrowings(report)
-      return hierarchy.parentsFirst().associateWith { classIri ->
-         ConceptBody(members[classIri].orEmpty(), narrowings[classIri].orEmpty())
+      val links = computeNarrowings(report)
+      val bodies = hierarchy.parentsFirst().associateWith { classIri ->
+         ConceptBody(members[classIri].orEmpty(), links.narrowings[classIri].orEmpty(), links.participations[classIri].orEmpty())
       }
+      return ConceptBodiesResult(bodies, links.sourcesLeftOut)
    }
 
    private fun computeMembers(report: ImportReportBuilder): Map<IRI, List<BodyMember>> {
@@ -175,17 +230,17 @@ internal class ConceptBodies(
     * Narrowings are worked out in passes.  When parents narrow a relationship in ways no child can reconcile,
     * the parents' narrowings are left out and the pass is repeated, until every concept compiles.
     */
-   private fun computeNarrowings(report: ImportReportBuilder): Map<IRI, List<BodyNarrowing>> {
+   private fun computeNarrowings(report: ImportReportBuilder): NarrowingPass {
       val leftOut = mutableSetOf<Pair<IRI, IRI>>()
       val conflicts = ImportReportBuilder()
       while (true) {
          val passReport = ImportReportBuilder()
          val newlyLeftOut = mutableSetOf<Pair<IRI, IRI>>()
-         val narrowings = narrowingPass(leftOut, passReport, conflicts, newlyLeftOut)
+         val pass = narrowingPass(leftOut, passReport, conflicts, newlyLeftOut)
          if (newlyLeftOut.isEmpty() || leftOut.containsAll(newlyLeftOut)) {
             report.addAll(conflicts)
             report.addAll(passReport)
-            return narrowings
+            return pass
          }
          leftOut.addAll(newlyLeftOut)
       }
@@ -196,142 +251,168 @@ internal class ConceptBodies(
       report: ImportReportBuilder,
       conflicts: ImportReportBuilder,
       newlyLeftOut: MutableSet<Pair<IRI, IRI>>
-   ): Map<IRI, List<BodyNarrowing>> {
-      val effective = mutableMapOf<IRI, Map<RelationshipKey, Target>>()
-      val emitted = mutableMapOf<IRI, List<BodyNarrowing>>()
+   ): NarrowingPass {
+      // The target each class has for each relationship it takes part in
+      val effective = mutableMapOf<IRI, Map<IRI, Target>>()
+      val narrowings = mutableMapOf<IRI, List<BodyNarrowing>>()
+      val participations = mutableMapOf<IRI, List<IRI>>()
+      val sourcesLeftOut = mutableSetOf<IRI>()
 
       hierarchy.parentsFirst().forEach { classIri ->
          val inherited = hierarchy.parentsOf(classIri)
-            .flatMap { parent -> effective[parent].orEmpty().map { (key, target) -> key to (parent to target) } }
+            .flatMap { parent -> effective[parent].orEmpty().map { (property, target) -> property to (parent to target) } }
             .groupBy({ it.first }, { it.second })
-         val declared = declaredNarrowings(classIri, leftOut, report)
+         val restricted = linkFacts[classIri].orEmpty()
+         val declaredSourceOf = relationships.values.filter { it.source == classIri }.map { it.property }
+         val properties = (restricted.keys + inherited.keys + declaredSourceOf + listedIn[classIri].orEmpty())
+            .sortedWith(iriOrder)
 
-         val classEffective = mutableMapOf<RelationshipKey, Target>()
+         val classEffective = mutableMapOf<IRI, Target>()
          val classNarrowings = mutableListOf<BodyNarrowing>()
-         (declared.keys + inherited.keys).sortedWith(relationshipOrder).forEach { key ->
-            val ends = relationships.getValue(key)
-            val property = key.property
-            val fromParents = inherited[key].orEmpty()
-            val current = fromParents.map { it.second }.distinct().ifEmpty { listOf(Target(ends.target, ends.cardinality)) }
-            val own = declared[key]?.let { facts -> ownNarrowing(classIri, property, facts, current, report) }
+         val classParticipations = mutableListOf<IRI>()
+         properties.forEach { property ->
+            val ends = relationships[property]
+            if (ends == null) {
+               report.add(
+                  ReportCode.NARROWING_DROPPED,
+                  listOf(classIri.stringValue(), property.stringValue()),
+                  detail = "${property.localName} wasn't imported as a relationship"
+               )
+               return@forEach
+            }
+            val isSource = ends.source == classIri
+            val fromParents = inherited[property].orEmpty()
+            val inheritsIt = fromParents.isNotEmpty()
+            val current = fromParents.map { it.second }.distinct()
+               .ifEmpty { listOfNotNull(ends.target?.let { Target(it, ends.cardinality) }) }
+            val facts = restricted[property]?.takeUnless { (classIri to property) in leftOut }
+            val own = facts?.let { ownRestriction(classIri, property, facts, current, ends, report) }
+
+            fun takePart(target: Target) {
+               if (!inheritsIt && !isSource) {
+                  classParticipations.add(property)
+                  report.add(ReportCode.RELATIONSHIP_PARTICIPATION, listOf(classIri.stringValue(), property.stringValue()))
+               }
+               classEffective[property] = target
+            }
 
             when {
-               own != null && current.all { it == own } -> {
-                  report.add(
-                     ReportCode.RESTRICTION_REDUNDANT,
-                     listOf(classIri.stringValue(), property.stringValue()),
-                     detail = "${classIri.localName} already has ${property.localName} -> ${own.target.localName}${own.cardinality.suffix}"
-                  )
-                  classEffective[key] = own
-               }
-
-               own != null -> {
-                  classNarrowings.add(BodyNarrowing(key, own.target, own.cardinality))
-                  classEffective[key] = own
-               }
-
-               fromParents.isEmpty() -> Unit
-
-               current.size == 1 -> classEffective[key] = current.single()
-
-               else -> {
-                  val target = mostSpecific(current.map { it.target })
-                  if (target != null) {
-                     val restated = Target(target, current.minOf { it.cardinality })
-                     classNarrowings.add(BodyNarrowing(key, restated.target, restated.cardinality))
-                     classEffective[key] = restated
-                  } else {
-                     val parents = fromParents.map { it.first }
-                     conflicts.add(
-                        ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT,
-                        listOf(classIri.stringValue(), property.stringValue()) + parents.map { it.stringValue() },
-                        detail = "${classIri.localName}'s parents narrow ${property.localName} to unrelated classes " +
-                           "(${current.joinToString(", ") { it.target.localName }}), so those narrowings were left out"
+               own is OwnRestriction.Narrows && current.isNotEmpty() && current.all { it == own.target } -> {
+                  if (inheritsIt || isSource) {
+                     report.add(
+                        ReportCode.RESTRICTION_REDUNDANT,
+                        listOf(classIri.stringValue(), property.stringValue()),
+                        detail = "${classIri.localName} already has ${property.localName} -> ${own.target.target.localName}${own.target.cardinality.suffix}"
                      )
-                     (parents + parents.flatMap { hierarchy.ancestors(it) }).forEach { ancestor ->
-                        if (linkFacts[ancestor]?.containsKey(property) == true) {
-                           newlyLeftOut.add(ancestor to property)
+                  }
+                  takePart(own.target)
+               }
+
+               own is OwnRestriction.Narrows -> {
+                  classNarrowings.add(BodyNarrowing(property, own.target.target, own.target.cardinality))
+                  classEffective[property] = own.target
+               }
+
+               inheritsIt -> {
+                  val targets = fromParents.map { it.second }.distinct()
+                  if (targets.size == 1) {
+                     classEffective[property] = targets.single()
+                  } else {
+                     val target = mostSpecific(targets.map { it.target })
+                     if (target != null) {
+                        val restated = Target(target, targets.minOf { it.cardinality })
+                        classNarrowings.add(BodyNarrowing(property, restated.target, restated.cardinality))
+                        classEffective[property] = restated
+                     } else {
+                        val parents = fromParents.map { it.first }
+                        conflicts.add(
+                           ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT,
+                           listOf(classIri.stringValue(), property.stringValue()) + parents.map { it.stringValue() },
+                           detail = "${classIri.localName}'s parents narrow ${property.localName} to unrelated classes " +
+                              "(${targets.joinToString(", ") { it.target.localName }}), so those narrowings were left out"
+                        )
+                        (parents + parents.flatMap { hierarchy.ancestors(it) }).forEach { ancestor ->
+                           if (linkFacts[ancestor]?.containsKey(property) == true) {
+                              newlyLeftOut.add(ancestor to property)
+                           }
                         }
                      }
+                  }
+               }
+
+               own is OwnRestriction.NoValues && !isSource && property !in listedIn[classIri].orEmpty() -> Unit
+
+               // The class uses the relationship, as its source, a member of its union domain, or in a restriction
+               // that couldn't be written as a narrowing
+               current.isNotEmpty() -> takePart(current.single())
+
+               else -> {
+                  val why = if ((classIri to property) in leftOut) {
+                     "${property.localName} has no range, and ${classIri.localName}'s narrowing of it was left out, because a " +
+                        "sub-class inherits narrowings to unrelated classes, so ${classIri.localName} doesn't take part in it"
+                  } else if (isSource) {
+                     "${property.localName} has no range, and ${classIri.localName}, its domain, doesn't restrict it to a class, " +
+                        "so it's written without a source"
+                  } else {
+                     "${property.localName} has no range, and ${classIri.localName}'s restrictions don't name a class, " +
+                        "so ${classIri.localName} doesn't take part in it"
+                  }
+                  report.add(ReportCode.PARTICIPANT_TARGET_MISSING, listOf(classIri.stringValue(), property.stringValue()), detail = why)
+                  if (isSource) {
+                     sourcesLeftOut.add(property)
                   }
                }
             }
          }
          effective[classIri] = classEffective
-         emitted[classIri] = classNarrowings
+         narrowings[classIri] = classNarrowings
+         participations[classIri] = classParticipations
       }
-      return emitted
+      return NarrowingPass(narrowings, participations, sourcesLeftOut)
    }
 
    /**
-    * The class's own restrictions on relationships, keyed by the relationship they narrow.
-    * A relationship must start from the class or one of its ancestors.  When a property was split into several
-    * relationships (because its domain is a union), the one that starts from the class or an ancestor is used.
+    * What a class's own restrictions on a relationship come to.  [current] is the target the class would have
+    * without them: inherited, or the relationship's own.  It's empty when the relationship has no target.
     */
-   private fun declaredNarrowings(
-      classIri: IRI,
-      leftOut: Set<Pair<IRI, IRI>>,
-      report: ImportReportBuilder
-   ): Map<RelationshipKey, PropertyFacts> {
-      return linkFacts[classIri].orEmpty()
-         .filterKeys { property -> (classIri to property) !in leftOut }
-         .mapNotNull { (property, facts) ->
-            val candidates = relationships.values.filter { it.key.property == property }
-            val iris = listOf(classIri.stringValue(), property.stringValue())
-            if (candidates.isEmpty()) {
-               report.add(ReportCode.NARROWING_DROPPED, iris, detail = "${property.localName} wasn't imported as a relationship")
-               return@mapNotNull null
-            }
-            val applicable = candidates.firstOrNull { hierarchy.isSameOrDescendant(classIri, it.source) }
-            if (applicable == null) {
-               val sources = candidates.joinToString(", ") { it.source.localName }
-               report.add(
-                  ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT,
-                  iris,
-                  detail = "${property.localName} starts from $sources, which is neither ${classIri.localName} nor one of its ancestors"
-               )
-               return@mapNotNull null
-            }
-            applicable.key to facts
-         }.toMap()
-   }
-
-   /**
-    * The narrowing a class's own restrictions describe, or null if they can't be written as a valid narrowing
-    * (in which case, it's reported).
-    */
-   private fun ownNarrowing(
+   private fun ownRestriction(
       classIri: IRI,
       property: IRI,
       facts: PropertyFacts,
       current: List<Target>,
+      ends: RelationshipEnds,
       report: ImportReportBuilder
-   ): Target? {
-      fun conflict(reason: String): Target? {
+   ): OwnRestriction {
+      fun conflict(reason: String): OwnRestriction {
          report.add(
             ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT,
             listOf(classIri.stringValue(), property.stringValue()),
             detail = reason
          )
-         return null
+         return OwnRestriction.Rejected
       }
 
       facts.fillers.firstOrNull { it !in hierarchy }?.let { notAConcept ->
          return conflict("${notAConcept.localName} is an enum or a collapsed class, so can't be the target of a relationship")
       }
-      val target = if (facts.fillers.isEmpty()) {
-         mostSpecific(current.map { it.target })
-            ?: return conflict("${classIri.localName} inherits narrowings of ${property.localName} to unrelated classes")
-      } else {
-         mostSpecific(facts.fillers)
+      val target = when {
+         facts.fillers.isNotEmpty() -> mostSpecific(facts.fillers)
             ?: return conflict("the restrictions name unrelated classes (${facts.fillers.joinToString(", ") { it.localName }})")
+
+         current.isEmpty() -> null
+
+         else -> mostSpecific(current.map { it.target })
+            ?: return conflict("${classIri.localName} inherits narrowings of ${property.localName} to unrelated classes")
       }
       val cardinality = if (facts.statesCardinality) {
          val choice = CardinalityRules.choose(facts.min, facts.max, property in functionalProperties, unstated)
          reportRounding(report, choice, classIri, property.stringValue(), facts)
-         choice.cardinality ?: return null
+         choice.cardinality ?: return OwnRestriction.NoValues
       } else {
-         current.minOf { it.cardinality }
+         current.minOfOrNull { it.cardinality } ?: ends.cardinality
+      }
+      if (target == null) {
+         return OwnRestriction.NoTarget
       }
 
       current.firstOrNull { !hierarchy.isSameOrDescendant(target, it.target) }?.let { widened ->
@@ -340,7 +421,7 @@ internal class ConceptBodies(
       current.firstOrNull { cardinality.isWiderThan(it.cardinality) }?.let { widened ->
          return conflict("${cardinality.description} would widen ${property.localName}'s current cardinality, ${widened.cardinality.description}")
       }
-      return Target(target, cardinality)
+      return OwnRestriction.Narrows(Target(target, cardinality))
    }
 
    /**
