@@ -28,6 +28,7 @@ It doesn't run a reasoner. If your applications depend on inferred statements, r
 | `rdfs:subPropertyOf` between datatype properties | Type inheritance |
 | `owl:ObjectProperty` | A [`relationship`](/docs/language/relationships) |
 | A restriction on an object property | A narrowing line in the concept, such as `hasIssuer -> BondIssuer` |
+| An object property with no `rdfs:domain`, used in restrictions | A relationship starting from the most specific class shared by the classes that use it. When they share none, one relationship per class, such as `comprisesOfBasket` |
 | A class whose individuals are a closed set | An `enum` (listed in the profile, or defined with `owl:oneOf`) |
 | A class that only wraps a value, such as an identifier | A semantic type (listed in the profile) |
 | `owl:Ontology` | A Taxi package, with its own `taxi.conf` |
@@ -210,7 +211,7 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `enums` | Classes to import as enums. Each named individual becomes a constant. |
 | `collapse` | Classes to import as semantic types. Their subclasses become subtypes. |
 | `keepGeneric` | Datatype properties not to split into one subtype per class. |
-| `missingDomain`, `missingRange` | A class to use when an object property has no usable domain or range. Without them, such properties aren't imported. |
+| `missingDomain`, `missingRange` | A class to use when an object property has no usable domain or range, and no restriction uses it. (When restrictions use it, the domain and range come from them.) Without these, such properties aren't imported. |
 | `allowBreakingChanges` | Allow breaking changes without the `--allow-breaking` option. |
 
 An `enums`, `collapse` or `keepGeneric` entry that isn't in the ontology is an error, so stale entries get noticed.
@@ -221,6 +222,26 @@ Some properties are used by unrelated classes. For example, `hasName` might be u
 One `Name` type would make a person's name and a company's name interchangeable.
 So the importer makes a subtype for each class, such as `PersonName` and `LegalEntityName`, marked `@Synthesized`.
 List the property under `keepGeneric` to turn this off.
+
+### Properties with no domain
+
+Many ontologies, such as FIBO and QUDT, leave `rdfs:domain` off a property, and only use it in restrictions:
+
+```turtle
+fibo-loan:isServicedBy a owl:ObjectProperty ; rdfs:range fibo-loan:Servicer .
+fibo-loan:Loan rdfs:subClassOf [ a owl:Restriction ;
+    owl:onProperty fibo-loan:isServicedBy ; owl:onClass fibo-loan:Servicer ] .
+```
+
+A Taxi relationship needs a source, so the importer takes it from the classes whose restrictions use the property:
+
+- When they all inherit from a common class, the relationship starts from the most specific one, and the restrictions narrow it:
+  `relationship isServicedBy : Loan -> Servicer[]`.
+- When they share no class, there's one relationship for each, named with an `Of` suffix, such as
+  `comprisesOfBasket` and `comprisesOfPortfolio`. They all carry the property's `@Iri`.
+
+A missing range is worked out the same way, from the classes the restrictions name.
+The report lists these as `DOMAIN_INFERRED` and `RANGE_INFERRED`.
 
 ## The import report
 

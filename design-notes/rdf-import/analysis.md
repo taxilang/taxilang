@@ -22,7 +22,7 @@ No grammar or language changes were needed. Tests are named after the spec IDs.
 | V-04 | Yes | "Unrelated" means the classes at the top of each line of inheritance that use the property: their descendants reuse that subtype. A class inheriting two subtypes that restates the property is reported (`GENERIC_PROPERTY_AMBIGUOUS`). The profile renames a subtype with the key `"<class IRI> <property IRI>"`. |
 | V-05 | Yes | `COLLAPSE_CANDIDATE` looks for classes that are the stated range of an object property. A value property something else still uses keeps its declaration. |
 | L-01 | Yes | Relationships use the same `unstatedCardinality` switch as members. |
-| L-02 | Changed | Not emitted without a domain or range (`DOMAIN_MISSING` / `RANGE_MISSING`), unless the profile names `missingDomain` / `missingRange`. |
+| L-02 | Changed | No `Thing` root. A property with no domain that classes use in restrictions starts from the most specific class those classes share, or is split into one relationship per class when they share none (`DOMAIN_INFERRED`). A missing range is worked out the same way from the classes the restrictions name (`RANGE_INFERRED`). Only a property no restriction uses is left out (`DOMAIN_MISSING` / `RANGE_MISSING`), unless the profile names `missingDomain` / `missingRange`. **Weakly held:** see decision 5. |
 | L-03 | Built in full | `allValuesFrom` alone keeps the relationship's cardinality (so the design's example comes out `BondIssuer?`). C12–C15 are checked first; failures are `RELATIONSHIP_REFINEMENT_CONFLICT`. |
 | L-04, L-05 | First version | As planned: flattened / independent, and counted. |
 | S-01 | Yes | Constants keep `@Iri` and label docs. A property pointing at an enum becomes a member (`LINK_AS_MEMBER`). |
@@ -94,7 +94,7 @@ Each row gives what we will build:
 | V-04 Generic properties | Proposed | Build | `@Synthesized` subtypes compile. Needs the ancestor check across the class hierarchy. |
 | V-05 Value-object classes | Designed | Build | Only for classes the profile lists. Also reports `COLLAPSE_CANDIDATE`. |
 | L-01 Object property | Designed | Build | |
-| L-02 No domain | Designed | Changed | With no `Thing` root, a relationship has no source to use. An object property with no domain (or no range, or `owl:Thing` as either) is not emitted, and is reported as `DOMAIN_MISSING` / `RANGE_MISSING` under "needs a decision". The profile can name a concept to use instead. |
+| L-02 No domain | Designed | Changed | With no `Thing` root, a relationship has no source to use. When classes use the property in restrictions, the source comes from those classes (decision 5). Otherwise the property (no domain, no range, or `owl:Thing` as either) is not emitted, and is reported as `DOMAIN_MISSING` / `RANGE_MISSING` under "needs a decision". The profile can name a concept to use instead. |
 | L-03 Narrowing | Designed | **Build in full** | The compiler already supports restrictions (C12–C15), so we can skip the design's "drop narrowing in the first version" step. The importer must check C13, C14 and C15 itself. Where a narrowing would fail them, it skips it and reports `RELATIONSHIP_REFINEMENT_CONFLICT`. |
 | L-04 Sub-properties of links | Open | First version | A relationship hierarchy (`specialises`) is a language change. Each relationship is imported on its own and reported as `OBJECT_SUBPROPERTY_DROPPED`. Domain and range are still taken from the parent property. |
 | L-05 Inverses | Deferred | First version | `inverse` is a language change. Both directions are imported as separate relationships and reported as `INVERSE_DROPPED`. |
@@ -130,6 +130,26 @@ Each row gives what we will build:
 2. **No root concept.** See C-03 and L-02 above.
 3. **RDF library:** Eclipse RDF4J (`rdf4j-model` plus the Rio parsers). It reads Turtle, RDF/XML (FIBO is published as RDF/XML), N-Triples and JSON-LD, and it is lighter than Jena. We need no reasoner, because the design says to run the importer over an ontology that has already been reasoned.
 4. **Where the importer lives:** a new `rdf-to-taxi` module next to `jsonSchema-to-taxi`. A `taxi` CLI command comes in a later phase.
+5. **Properties with no domain (L-02). This decision is weakly held, and we may revisit it.**
+   FIBO and QUDT leave the domain (and often the range) off most object properties, and use them only in
+   restrictions on the classes that need them. Skipping those properties lost most of both ontologies' links:
+   FIBO dropped 1,822 restrictions, and QUDT's `Unit` had no link to `QuantityKind`.
+
+   The rule we chose:
+
+   - The source is the most specific class that every class whose restrictions use the property inherits from.
+     Those classes' restrictions then narrow it as usual. When several classes are equally specific
+     (multiple inheritance), the first in IRI order is used.
+   - When those classes share no class (there's no `Thing` root), the property becomes one relationship for each
+     of them, named and reported the way a union domain is (S-02).
+   - A missing range is worked out the same way, from the classes the restrictions name. When the property was
+     split and those classes share none, each relationship points at the class its own restrictions name.
+   - The profile's `missingDomain` / `missingRange` are only used for properties no restriction uses.
+
+   Why it's weakly held: the shared parent can be broader than the ontology's own usage (every subclass of it
+   gets the relationship), and generic properties such as `comprises` become many relationships carrying the
+   same `@Iri`. Alternatives we may come back to: always split per class (exact, but more relationships), or
+   skip the property and rely on the profile's fallback (the previous behaviour).
 
 ## Suggested phases
 
