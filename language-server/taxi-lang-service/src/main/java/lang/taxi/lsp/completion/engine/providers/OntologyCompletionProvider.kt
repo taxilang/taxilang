@@ -215,8 +215,8 @@ internal fun CompletionContext.relationshipForTraversal(memberReference: TaxiPar
 }
 
 /**
- * The relationships that can be followed from a field of a query's projection - those that start from
- * the type being found, if it's a concept, or from a concept the found model declares that it satisfies.
+ * The relationships that can be followed from a field of a query's projection - those that the type being found
+ * takes part in, if it's a concept, or that a concept the found model declares that it satisfies takes part in.
  * eg: `find { Employee } as { employer: LegalEntityName? = <caret> }`
  *
  * Only the top-level projection of a query is considered.  Nested projections change what's in scope,
@@ -245,17 +245,14 @@ internal fun CompletionContext.relationshipsInProjectionScope(node: ParserRuleCo
       ?: return emptyList()
    val documents = ontologyDocuments()
    val document = documents.firstOrNull { it.containsType(targetName) } ?: return emptyList()
-   val sourceConcepts: List<Type> = when (val targetType = document.type(targetName)) {
+   val sourceConcepts: List<Concept> = when (val targetType = document.type(targetName)) {
       is Concept -> listOf(targetType)
       is ObjectType -> document.satisfaction.declaredConcepts(targetType)
       else -> emptyList()
    }
-   val sourceNames = sourceConcepts.flatMap { concept -> listOf(concept) + concept.allInheritedTypes }
-      .map { it.qualifiedName }
-      .toSet()
    return documents.flatMap { it.relationships }
       .distinctBy { it.qualifiedName }
-      .filter { relationship -> relationship.source?.qualifiedName in sourceNames }
+      .filter { relationship -> sourceConcepts.any { concept -> document.satisfaction.takesPart(concept, relationship) } }
 }
 
 /** True when [this] node is in the value of a field - eg: after the `=` in `field: T = <caret>` */
