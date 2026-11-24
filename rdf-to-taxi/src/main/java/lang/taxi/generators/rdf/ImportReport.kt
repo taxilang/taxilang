@@ -168,8 +168,21 @@ data class ImportReport(
 
    private fun describe(entry: ReportEntry, codeWidth: Int): String {
       val name = if (entry.taxiNames.isEmpty()) "" else "  -> ${entry.taxiNames.joinToString(", ")}"
-      val detail = entry.detail?.let { "  ($it)" } ?: ""
+      val detail = entry.detail?.let { "  (${oneLine(it)})" } ?: ""
       return "${entry.code.name.padEnd(codeWidth)}  ${entry.iris.joinToString("  /  ")}$name$detail"
+   }
+
+   /**
+    * Keeps each entry on one line: details can quote an ontology's multi-paragraph notes.
+    * The JSON report keeps the detail in full.
+    */
+   private fun oneLine(detail: String): String {
+      val flattened = detail.replace(Regex("\\s+"), " ").trim()
+      return if (flattened.length <= MAX_DETAIL_LENGTH) flattened else flattened.take(MAX_DETAIL_LENGTH - 1).trimEnd() + "…"
+   }
+
+   private companion object {
+      const val MAX_DETAIL_LENGTH = 160
    }
 }
 
