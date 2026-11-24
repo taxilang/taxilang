@@ -1,5 +1,6 @@
 package lang.taxi.generators.rdf
 
+import org.eclipse.rdf4j.common.xml.XMLReaderFactory
 import org.eclipse.rdf4j.model.BNode
 import org.eclipse.rdf4j.model.IRI
 import org.eclipse.rdf4j.model.Literal
@@ -20,6 +21,8 @@ import org.eclipse.rdf4j.rio.Rio
 import org.eclipse.rdf4j.rio.helpers.StatementCollector
 import org.eclipse.rdf4j.rio.helpers.XMLParserSettings
 import org.eclipse.rdf4j.rio.RDFParser
+import org.xml.sax.SAXException
+import org.xml.sax.XMLReader
 import java.io.ByteArrayInputStream
 import java.io.StringReader
 import java.nio.file.Path
@@ -51,6 +54,15 @@ class RdfSource private constructor(
        */
       class Bytes(val bytes: ByteArray) : Content()
    }
+
+   /**
+    * The size of the document: characters for text, bytes for a file.
+    */
+   internal val length: Long
+      get() = when (content) {
+         is Content.Text -> content.text.length.toLong()
+         is Content.Bytes -> content.bytes.size.toLong()
+      }
 
    internal fun parseWith(parser: RDFParser) {
       when (content) {
@@ -102,7 +114,7 @@ internal class OntologyGraph(val model: Model) {
          val model = LinkedHashModel()
          sources.forEach { source ->
             val parser = Rio.createParser(source.format)
-               .setParserConfig(PARSER_CONFIG)
+               .setParserConfig(parserConfig(source))
                .setRDFHandler(StatementCollector(model))
             try {
                source.parseWith(parser)
@@ -120,12 +132,53 @@ internal class OntologyGraph(val model: Model) {
        * from outside the file: no external entities, and no external DTDs.
        * Secure processing stays on, which limits how far entities can expand.
        */
-      private val PARSER_CONFIG = ParserConfig()
-         .set(XMLParserSettings.DISALLOW_DOCTYPE_DECL, false)
-         .set(XMLParserSettings.LOAD_EXTERNAL_DTD, false)
-         .set(XMLParserSettings.EXTERNAL_GENERAL_ENTITIES, false)
-         .set(XMLParserSettings.EXTERNAL_PARAMETER_ENTITIES, false)
-         .set(XMLParserSettings.SECURE_PROCESSING, true)
+      private fun parserConfig(source: RdfSource): ParserConfig {
+         val config = ParserConfig()
+            .set(XMLParserSettings.DISALLOW_DOCTYPE_DECL, false)
+            .set(XMLParserSettings.LOAD_EXTERNAL_DTD, false)
+            .set(XMLParserSettings.EXTERNAL_GENERAL_ENTITIES, false)
+            .set(XMLParserSettings.EXTERNAL_PARAMETER_ENTITIES, false)
+            .set(XMLParserSettings.SECURE_PROCESSING, true)
+         if (source.format == RDFFormat.RDFXML) {
+            config.set(XMLParserSettings.CUSTOM_XML_READER, xmlReaderFor(source))
+         }
+         return config
+      }
+
+      /**
+       * From Java 24, Java's XML parser refuses a document that uses entities more than 2,500 times, or whose
+       * entities add more than 100,000 characters in all.  A large ontology that uses an entity in every IRI
+       * goes past both (FIBO does).
+       *
+       * Both limits are raised in proportion to the document's own size, so a document can use an entity
+       * wherever it likes, but entities can't make it more than [ENTITY_TEXT_FACTOR] times longer.
+       * The limit on how large one entity can grow is left as it is.  A document whose entities expand
+       * without bound (eg: "billion laughs") is still refused.
+       */
+      private fun xmlReaderFor(source: RdfSource): XMLReader {
+         val reader = XMLReaderFactory.createXMLReader()
+         val length = source.length
+         // Each use of an entity takes at least 3 characters (&a;), so a document can't use more than this many
+         val expansions = maxOf(DEFAULT_ENTITY_EXPANSION_LIMIT, length / 3)
+         val entityText = maxOf(DEFAULT_TOTAL_ENTITY_SIZE_LIMIT, length * ENTITY_TEXT_FACTOR)
+         setLimit(reader, ENTITY_EXPANSION_LIMIT, expansions)
+         setLimit(reader, TOTAL_ENTITY_SIZE_LIMIT, entityText)
+         return reader
+      }
+
+      private fun setLimit(reader: XMLReader, property: String, limit: Long) {
+         try {
+            reader.setProperty(property, limit.coerceAtMost(Int.MAX_VALUE.toLong()).toString())
+         } catch (e: SAXException) {
+            // Not Java's own parser, so it applies its own limits
+         }
+      }
+
+      private const val ENTITY_EXPANSION_LIMIT = "jdk.xml.entityExpansionLimit"
+      private const val DEFAULT_ENTITY_EXPANSION_LIMIT = 2_500L
+      private const val TOTAL_ENTITY_SIZE_LIMIT = "jdk.xml.totalEntitySizeLimit"
+      private const val DEFAULT_TOTAL_ENTITY_SIZE_LIMIT = 100_000L
+      private const val ENTITY_TEXT_FACTOR = 10L
 
       /**
        * Built-in terms that never become a declaration of their own.
