@@ -279,14 +279,14 @@ ${scope}intent $signature""".trim()
    }
 
    /**
-    * eg: `relationship worksFor : Person -> LegalEntity?`
+    * eg: `relationship worksFor : Person -> LegalEntity?`, `relationship isIssuedBy -> Issuer[]` or `relationship isIssuedBy`
     */
    private fun generateRelationshipDeclaration(relationship: Relationship, namespace: String): String {
-      val source = typeAsTaxi(relationship.source!!, namespace)
-      val target = typeAsTaxi(relationship.target!!, namespace, relationship.targetNullable)
+      val source = relationship.source?.let { " : " + typeAsTaxi(it, namespace) } ?: ""
+      val target = relationship.target?.let { " -> " + typeAsTaxi(it, namespace, relationship.targetNullable) } ?: ""
       return """${relationship.typeDoc.asTypeDocBlock()}
 ${generateAnnotations(relationship)}
-relationship ${relationship.toQualifiedName().typeName} : $source -> $target""".trim()
+relationship ${relationship.toQualifiedName().typeName}$source$target""".trim()
          .trimEmptyLinesOutsideDocs()
    }
 
