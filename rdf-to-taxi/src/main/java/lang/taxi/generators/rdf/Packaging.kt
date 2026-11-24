@@ -247,24 +247,31 @@ internal class Packaging(
    private fun referencedNames(relationship: Relationship): List<String> =
       listOfNotNull(relationship.source?.qualifiedName, relationship.target?.let { Arrays.unwrapPossibleArrayType(it).qualifiedName })
 
+   /**
+    * Reports each group of packages that depend on each other, directly or through other packages in the group, once.
+    * Listing every separate cycle instead would grow combinatorially: FIBO has thousands.
+    */
    private fun reportCycles(packages: List<GeneratedPackage>) {
       val dependencies = packages.associate { it.name to it.dependencies.keys }
-      val reported = mutableSetOf<Set<String>>()
-      packages.forEach { start ->
-         fun visit(name: String, path: List<String>) {
-            dependencies[name].orEmpty().forEach { next ->
-               if (next == start.name) {
-                  val cycle = (path + name).distinct()
-                  if (reported.add(cycle.toSet())) {
-                     report.add(ReportCode.PACKAGE_CYCLE, cycle, detail = "these packages depend on each other")
-                  }
-               } else if (next !in path && next != name) {
-                  visit(next, path + name)
-               }
-            }
+      fun reachableFrom(start: String): Set<String> {
+         val seen = mutableSetOf<String>()
+         val pending = ArrayDeque(dependencies[start].orEmpty())
+         while (pending.isNotEmpty()) {
+            val next = pending.removeFirst()
+            if (seen.add(next)) pending.addAll(dependencies[next].orEmpty())
          }
-         visit(start.name, emptyList())
+         return seen
       }
+      val reachable = dependencies.keys.associateWith { reachableFrom(it) }
+      // Two packages are in the same cycle when each can reach the other
+      dependencies.keys
+         .map { name -> reachable.getValue(name).filter { other -> other == name || name in reachable[other].orEmpty() }.sorted() }
+         .filter { it.size > 1 }
+         .distinct()
+         .sortedBy { it.first() }
+         .forEach { group ->
+            report.add(ReportCode.PACKAGE_CYCLE, group, detail = "these ${group.size} packages depend on each other")
+         }
    }
 }
 

@@ -107,5 +107,31 @@ class PackagingSpec : DescribeSpec({
          result.reported(ReportCode.PACKAGE_UNASSIGNED).shouldContainExactly(listOf(listOf("https://example.com/other/Thing")))
          result.packages.first { it.name == "acme/ontology-fi" }.sources.keys shouldBe setOf("acme.fi.taxi", "types.taxi")
       }
+
+      // FIBO's packages have thousands of separate cycles between them, so each group is reported once
+      it("C-04 packages that depend on each other are reported once per group, however many cycles run through them") {
+         val result = importTurtle(
+            """
+            <https://ontology.acme.example/party/> a owl:Ontology .
+            <https://ontology.acme.example/fi/> a owl:Ontology .
+            <https://ontology.acme.example/deal/> a owl:Ontology .
+            <https://ontology.acme.example/standalone/> a owl:Ontology .
+            party:LegalEntity a owl:Class .
+            fi:Bond a owl:Class .
+            <https://ontology.acme.example/deal/Deal> a owl:Class .
+            <https://ontology.acme.example/standalone/Note> a owl:Class ; rdfs:subClassOf fi:Bond .
+            fi:hasIssuer a owl:ObjectProperty ; rdfs:domain fi:Bond ; rdfs:range party:LegalEntity .
+            party:issues a owl:ObjectProperty ; rdfs:domain party:LegalEntity ; rdfs:range fi:Bond .
+            party:hasDeal a owl:ObjectProperty ; rdfs:domain party:LegalEntity ; rdfs:range <https://ontology.acme.example/deal/Deal> .
+            <https://ontology.acme.example/deal/hasBond> a owl:ObjectProperty ;
+               rdfs:domain <https://ontology.acme.example/deal/Deal> ; rdfs:range fi:Bond .
+            fi:hasDeal a owl:ObjectProperty ; rdfs:domain fi:Bond ; rdfs:range <https://ontology.acme.example/deal/Deal> .
+            """,
+            acmeProfile.copy(namespaces = acmeProfile.namespaces + ("https://ontology.acme.example/" to "acme"))
+         )
+         result.reported(ReportCode.PACKAGE_CYCLE).shouldContainExactly(
+            listOf(listOf("imported/deal", "imported/fi", "imported/party"))
+         )
+      }
    }
 })
