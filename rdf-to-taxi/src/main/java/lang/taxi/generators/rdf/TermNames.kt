@@ -153,10 +153,44 @@ internal class TermNames(
       fun isTaken(qualifiedName: String, exceptKey: String) =
          qualifiedName in requestsByQualifiedName || pending.any { it.key != exceptKey && qualifiedNameOf(it) == qualifiedName }
 
+      // A declaration in no namespace can't be referred to from inside a namespace that declares the same short name:
+      // there, the short name finds the namespace's own declaration.  So that's a clash too.
+      // Moves one side of each such clash, and says whether it moved anything.
+      fun resolveShadowing(): Boolean {
+         val pendingKeys = pending.map { it.key }.toSet()
+         fun nameOf(request: NameRequest) = qualifiedNamesByKey[request.key] ?: qualifiedNameOf(request)
+         fun shadowedBy(request: NameRequest): List<NameRequest> {
+            val shortName = current.getValue(request.key)
+            return (requestsByQualifiedName.values + pending).filter { other ->
+               other.key != request.key &&
+                  other.namespace.isEmpty() != request.namespace.isEmpty() &&
+                  QualifiedName.from(nameOf(other)).typeName == shortName
+            }
+         }
+         // The declaration in no namespace moves, unless it was named in an earlier batch
+         val moving = pending
+            .map { request -> request to shadowedBy(request) }
+            .filter { (request, others) -> others.isNotEmpty() && (request.namespace.isEmpty() || others.none { it.key in pendingKeys }) }
+         moving.forEach { (request, others) ->
+            val participants = others + request
+            clashes.putIfAbsent(participants.map { it.key }.toSet(), current.getValue(request.key) to participants)
+            val base = current.getValue(request.key)
+            current[request.key] = if (request.key !in namespaceSuffixed) {
+               namespaceSuffixed.add(request.key)
+               base + request.namespaceSuffix
+            } else {
+               base + generateSequence(2) { it + 1 }.first { !isTaken(qualify(request.namespace, "$base$it"), request.key) }
+            }
+         }
+         return moving.isNotEmpty()
+      }
+
       while (true) {
          val clashing = pending.groupBy { qualifiedNameOf(it) }
             .filter { (qualifiedName, requests) -> requests.size > 1 || qualifiedName in requestsByQualifiedName }
-         if (clashing.isEmpty()) break
+         if (clashing.isEmpty()) {
+            if (resolveShadowing()) continue else break
+         }
 
          clashing.forEach { (qualifiedName, requests) ->
             val holder = requestsByQualifiedName[qualifiedName]
