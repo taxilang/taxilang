@@ -1,0 +1,24 @@
+# `field: Type = works<caret>` in a projection over something that satisfies Person - relationships that
+# start from Person can be followed, so they're offered alongside the types.
+source: |
+  type FirstName inherits String
+  type LegalEntityName inherits String
+  concept Person { FirstName }
+  concept LegalEntity { LegalEntityName }
+  relationship worksFor: Person -> LegalEntity?
+  relationship employs: LegalEntity -> Person[]
+  model Employer satisfies LegalEntity { name: LegalEntityName }
+  model Employee satisfies Person, worksFor {
+     first: FirstName
+     employer: Employer?
+  }
+  find { Employee } as {
+     name: FirstName
+     employerName: LegalEntityName? = works<caret>
+  }
+expect:
+  contains:
+    - "FirstName"
+    - "worksFor"
+  absent:
+    - "employs"

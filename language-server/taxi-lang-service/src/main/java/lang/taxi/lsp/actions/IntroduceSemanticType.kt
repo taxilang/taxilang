@@ -55,8 +55,10 @@ class IntroduceSemanticType : CodeActionProvider {
          Ranges.insertAtTokenLocation(modelDefinitionContext.start),
          "type $newTypeName inherits ${fieldType.typeName}\n\n"
       )
+      // Only the type's name is replaced, so anything around it is kept - eg: `?`, or `satisfies Person::EmailAddress`
+      val fieldTypeName = fieldContext.fieldTypeDeclaration().typeExpression()?.nullableTypeReference()?.typeReference()
       val setTypeEdit = TextEdit(
-         Ranges.replaceToken(fieldContext.fieldTypeDeclaration()),
+         Ranges.replaceToken(fieldTypeName ?: fieldContext.fieldTypeDeclaration()),
          newTypeName
       )
       return Either.forRight(CodeAction(TITLE).apply {

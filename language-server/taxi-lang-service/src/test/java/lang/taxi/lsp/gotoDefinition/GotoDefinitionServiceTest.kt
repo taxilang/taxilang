@@ -46,6 +46,15 @@ class GotoDefinitionServiceSpec : DescribeSpec({
          |concept LegalEntity { LegalEntityName }
          |relationship worksFor: Person -> LegalEntity?
          |write intent Purchase(ProductSku): OrderId
+         |type Isin inherits String
+         |concept Issuer { LegalEntityName }
+         |concept BondIssuer inherits Issuer { LegalEntityName }
+         |concept Security { Isin }
+         |relationship hasIssuer: Security -> Issuer?
+         |concept Bond inherits Security {
+         |   Isin,
+         |   hasIssuer -> BondIssuer
+         |}
          |model HrEmployer satisfies LegalEntity { name: LegalEntityName }
          |model HrEmployee satisfies Person, worksFor {
          |   first: FirstName
@@ -83,6 +92,10 @@ class GotoDefinitionServiceSpec : DescribeSpec({
       val personLine = source.positionOf("concept Person").first
       val worksForLine = source.positionOf("relationship worksFor").first
       val purchaseLine = source.positionOf("write intent Purchase").first
+      val emailAddressLine = source.positionOf("type EmailAddress").first
+      val legalEntityNameLine = source.positionOf("type LegalEntityName").first
+      val hasIssuerLine = source.positionOf("relationship hasIssuer").first
+      val bondIssuerLine = source.positionOf("concept BondIssuer").first
 
       it("goes to a concept named in a satisfies list") {
          definitionLineOf("satisfies Person, worksFor", "Person").shouldBe(personLine)
@@ -106,6 +119,22 @@ class GotoDefinitionServiceSpec : DescribeSpec({
 
       it("goes to a relationship that is followed in a query") {
          definitionLineOf("= worksFor::LegalEntityName", "worksFor").shouldBe(worksForLine)
+      }
+
+      it("goes to the member type in a field binding") {
+         definitionLineOf("satisfies Person::EmailAddress", "EmailAddress").shouldBe(emailAddressLine)
+      }
+
+      it("goes to the member type after a relationship that is followed in a query") {
+         definitionLineOf("= worksFor::LegalEntityName", "LegalEntityName").shouldBe(legalEntityNameLine)
+      }
+
+      it("goes to the relationship that a concept narrows") {
+         definitionLineOf("hasIssuer -> BondIssuer", "hasIssuer").shouldBe(hasIssuerLine)
+      }
+
+      it("goes to the concept that a relationship is narrowed to") {
+         definitionLineOf("hasIssuer -> BondIssuer", "BondIssuer").shouldBe(bondIssuerLine)
       }
    }
 })

@@ -12,6 +12,8 @@ import lang.taxi.lsp.utils.compiledPolicyTarget
 import lang.taxi.lsp.utils.enclosingPolicyTarget
 import lang.taxi.policies.PolicyTarget
 import lang.taxi.lsp.utils.lookupIntentOrRelationshipName
+import lang.taxi.lsp.utils.lookupNarrowedRelationshipName
+import lang.taxi.lsp.utils.narrowedTo
 import lang.taxi.types.CompilationUnit
 import org.antlr.v4.runtime.ParserRuleContext
 import org.eclipse.lsp4j.*
@@ -37,6 +39,11 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
             }
          }
          is TaxiParser.TypeReferenceContext -> declarationSource(compilationResult, context)
+         // The relationship that a concept narrows, eg: `hasIssuer` in `hasIssuer -> BondIssuer`
+         is TaxiParser.ConceptMemberContext -> compilationResult.document?.let { document ->
+            compiler.lookupNarrowedRelationshipName(context, document)
+               ?.let { name -> document.relationship(name.fullyQualifiedName).compilationUnits.firstOrNull() }
+         }
          is TaxiParser.ListOfInheritedTypesContext -> {
             // TODO  : For now, let's just use the first type. Not sure we support a list of types here.
             val inheritedType = context.typeReference().first()
@@ -105,6 +112,7 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
    ): ParserRuleContext? {
       val context =
          compiler.contextAt(params.position.line, params.position.character, params.textDocument.normalizedUriPath())
+            ?.narrowedTo(params.position)
       return if (context is IdentifierContext) {
          // Go one-up to see what type of identitifer we're building
          context.parent as ParserRuleContext?

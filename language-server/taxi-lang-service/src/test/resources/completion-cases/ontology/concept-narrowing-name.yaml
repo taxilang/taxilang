@@ -1,0 +1,19 @@
+# `has<caret> -> BondIssuer` in a concept - naming the relationship being narrowed. Only relationships
+# that start from the concept or a concept it inherits from are offered.
+source: |
+  type Isin inherits String
+  type LegalName inherits String
+  concept Issuer { LegalName }
+  concept BondIssuer inherits Issuer { LegalName }
+  concept Security { Isin }
+  relationship hasIssuer: Security -> Issuer?
+  relationship issues: Issuer -> Security[]
+  concept Bond inherits Security {
+     Isin,
+     has<caret> -> BondIssuer
+  }
+expect:
+  contains:
+    - "hasIssuer"
+  absent:
+    - "issues"

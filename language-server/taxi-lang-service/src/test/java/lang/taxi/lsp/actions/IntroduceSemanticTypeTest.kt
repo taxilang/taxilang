@@ -43,5 +43,30 @@ class IntroduceSemanticTypeTest : DescribeSpec({
          val edits = action.edit.changes.values.single()
          edits.shouldHaveSize(2)
       }
+
+      it("should keep the rest of the field when replacing its type") {
+         val src = """model Contact {
+               |email : String? satisfies Person::EmailAddress
+               |}
+            """.trimMargin()
+         val (service, workspacePath) = documentServiceWithFiles(
+            tempdir(),
+            languageServiceConfig,
+            "contact.taxi" to src
+         )
+
+         // Inside the field's name, as it would be in an editor
+         val position = src.positionOf("email :").let { (line, char) -> Position(line, char + 1) }
+         val actions = service.codeAction(
+            CodeActionParams(
+               workspacePath.document("contact.taxi"),
+               Range(position, position),
+               CodeActionContext(emptyList())
+            )
+         ).get()
+         val edits = actions.single().right.edit.changes.values.single()
+         val (line, char) = src.positionOf("String?")
+         edits.single { it.newText == "Email" }.range.shouldBe(Range(Position(line, char), Position(line, char + "String".length)))
+      }
    }
 })

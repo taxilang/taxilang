@@ -1,0 +1,14 @@
+# `relationship worksFor: Person -> <caret>` - a relationship leads to a concept, so concepts are offered (and not other types).
+source: |
+  type FirstName inherits String
+  type LegalEntityName inherits String
+  concept Person { FirstName }
+  concept LegalEntity { LegalEntityName }
+  relationship worksFor: Person -> <caret>
+expect:
+  contains:
+    - "LegalEntity"
+    - "Person"
+  absent:
+    - "FirstName"
+    - "String"

@@ -13,7 +13,8 @@ import org.eclipse.lsp4j.CompletionItem
  * It covers the [DEFAULT_GENERIC_CONTEXT_CLASSES] and stands down where a more specific provider owns
  * the caret (inside an annotation's parens, inside an import, in a collection-option sort-direction
  * slot, completing a `synonym of` target, at an `@` annotation-name slot, inside a service member
- * reference / `using` block, in a `query { }` directive body, or after `against` in a policy), so its
+ * reference / `using` block, in a `query { }` directive body, after `against` in a policy, or inside a
+ * concept or relationship declaration or after `::` on a concept or relationship), so its
  * broad type list does not drown those narrower answers.
  *
  * Function suggestions come from the current (possibly empty) document, so whether stdlib functions
@@ -37,14 +38,26 @@ class TypeAndFunctionCompletionProvider(
          !context.isInsideServiceRestrictions(node) &&
          !context.isQueryDirectiveBodySlot() &&
          !context.isMethodCallReceiverSlot(node) &&
-         !context.isPolicyTargetSlot(node)
+         !context.isPolicyTargetSlot(node) &&
+         !context.isOntologySlot(node)
    }
 
    override fun provide(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> {
       val typeCompletions = typeCompletionBuilder.getTypes(context.typeRepository, context.decorators)
       val functionCompletions =
          functionCompletionProvider.buildFunctions(context.compilationResult.documentOrEmpty, context.decorators)
-      return typeCompletions + functionCompletions + satisfiesCompletions(context, node)
+      return typeCompletions + functionCompletions + satisfiesCompletions(context, node) + traversalCompletions(context, node)
+   }
+
+   /**
+    * A field in a query's projection can follow a relationship, eg: `employer: LegalEntityName? = worksFor::LegalEntityName`,
+    * so the relationships that can be followed are offered while the field's value is being typed.
+    */
+   private fun traversalCompletions(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> {
+      if (!node.isInsideFieldValue()) return emptyList()
+      return context.relationshipsInProjectionScope(node).map { relationship ->
+         typeCompletionBuilder.buildCompletionItem(relationship, relationship.toQualifiedName(), context.decorators)
+      }
    }
 
    /**
