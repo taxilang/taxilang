@@ -15,6 +15,12 @@ import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.compiler.fields.TypeBodyContext
+import lang.taxi.compiler.ontology.ConceptCompiler
+import lang.taxi.compiler.ontology.IntentCompiler
+import lang.taxi.compiler.ontology.OntologyValidator
+import lang.taxi.compiler.ontology.RelationshipCompiler
+import lang.taxi.compiler.ontology.SatisfiesCompiler
+import lang.taxi.compiler.ontology.requireNotConcept
 import lang.taxi.expressions.Expression
 import lang.taxi.expressions.LiteralArray
 import lang.taxi.expressions.LiteralExpression
@@ -22,6 +28,9 @@ import lang.taxi.expressions.ObjectLiteralExpression
 import lang.taxi.functions.Function
 import lang.taxi.linter.Linter
 import lang.taxi.messages.Severity
+import lang.taxi.ontology.Intent
+import lang.taxi.ontology.Relationship
+import lang.taxi.ontology.Satisfaction
 import lang.taxi.policies.*
 import lang.taxi.query.FactValue
 import lang.taxi.query.Parameter
@@ -96,6 +105,25 @@ class TokenProcessor(
    private val policies = mutableListOf<Policy>()
    private val functions = mutableListOf<Function>()
    private val annotations = mutableListOf<Annotation>()
+   private val intents = mutableListOf<Intent>()
+   private val relationships = mutableListOf<Relationship>()
+
+   // Created for each compilation, and shared with the compiled TaxiDocument
+   private lateinit var satisfaction: Satisfaction
+
+   /**
+    * Answers which models satisfy concepts, realise relationships and provide intents.
+    * It's created once every type, intent and service has compiled (see [validateOntology]),
+    * which is before queries are compiled.
+    */
+   internal val ontology: Satisfaction
+      get() = checkNotNull(ontologyOrNull) { "The ontology is only available once types, intents and services have compiled" }
+
+   /**
+    * The [ontology], or null while types, intents and services are still compiling.
+    */
+   internal val ontologyOrNull: Satisfaction?
+      get() = if (::satisfaction.isInitialized) satisfaction else null
    @Deprecated("views are deprecated")
    private val views = mutableListOf<View>()
 
@@ -131,27 +159,38 @@ class TokenProcessor(
       compile()
       val types = typeSystem.typeList(includeImportedTypes = true).toSet()
 
-      fun <T: Named> List<T>.applyImportFiltering():List<T> {
-         return this.filter { item ->
-            require(item is Compiled) { "Expected a Compiled instance, but got ${item::class.simpleName}"}
-            importFilter(item.qualifiedName, item.compilationUnits)
-         }
-      }
-
       // MP: 27-Jan-26: Previously we did not include imported services / functions / policies etc
       // here. This was likely wrong, and broke things when we started fixing duplicate imports.
       // However, this may have knock-on effects (targeted for Taxi 1.71)
       return errors to TaxiDocument(
          types = types,
-         services = (importSources.flatMap { it.services }.applyImportFiltering() + services).toSet(),
+         services = (importedServices() + services).toSet(),
          policies = (importSources.flatMap { it.policies }.applyImportFiltering() + policies).toSet(),
          functions = (importSources.flatMap { it.functions }.applyImportFiltering() + functions).toSet(),
          annotations = (importSources.flatMap { it.annotations }.applyImportFiltering() + annotations).toSet(),
          views = (importSources.flatMap { it.views }.applyImportFiltering() + views).toSet(),
          queries = (importSources.flatMap { it.queries }.applyImportFiltering() + queries).toSet(),
          expressions = topLevelExpressions.toSet(),
+         intents = (importSources.flatMap { it.intents }.applyImportFiltering() + intents).toSet(),
+         relationships = (importSources.flatMap { it.relationships }.applyImportFiltering() + relationships).toSet(),
+         sharedSatisfaction = satisfaction,
       )
    }
+
+   /**
+    * Keeps only the imported items the import filter lets through.
+    */
+   private fun <T: Named> List<T>.applyImportFiltering():List<T> {
+      return this.filter { item ->
+         require(item is Compiled) { "Expected a Compiled instance, but got ${item::class.simpleName}"}
+         importFilter(item.qualifiedName, item.compilationUnits)
+      }
+   }
+
+   /**
+    * The services from imported documents that the import filter lets through.
+    */
+   private fun importedServices(): List<Service> = importSources.flatMap { it.services }.applyImportFiltering()
 
    fun buildQueries(): Pair<List<CompilationError>, List<TaxiQlQuery>> {
       compile()
@@ -294,6 +333,13 @@ class TokenProcessor(
                .map { it as T }
          }
 
+         named is Concept -> {
+            val token = tokens.unparsedTypesByName[named.qualifiedName]
+               ?: return context.createCompilationError("An internal error occurred: Cannot compile requsted token ${named.qualifiedName} as it was not found")
+            ConceptCompiler(this).compileConcept(namespace, named.qualifiedName, token.third as ConceptDeclarationContext)
+               .map { it as T }
+         }
+
          named is Type -> {
             val token = tokens.unparsedTypesByName[named.qualifiedName]
                ?: return context.createCompilationError("An internal error occurred: Cannot compile requsted token ${named.qualifiedName} as it was not found")
@@ -313,7 +359,11 @@ class TokenProcessor(
       createEmptyTypes()
       compileTokens()
       compileTypeExtensions()
+      compileRelationships()
+      // Intents are compiled before services, as operations can refer to the intents they satisfy
+      compileIntents()
       compileServices()
+      validateOntology()
       // Policies can target services, so must be compiled after them
       compilePolicies()
 
@@ -450,10 +500,12 @@ class TokenProcessor(
                         val annotations = collateAnnotations(queryParam.annotation())
                         val parameterName = queryParam.identifier().text ?: "p$idx"
                         val queryParameter: Either<List<CompilationError>, Parameter> =
-                           typeOrError(namespaceOf(namedQueryContext), queryParam.nullableTypeReference().typeReference()).map { parameterType ->
-                              val isNullable = queryParam.nullableTypeReference().Nullable() != null
-                              Parameter(parameterName, FactValue.Variable(parameterType, parameterName), annotations, isNullable)
-                           }
+                           typeOrError(namespaceOf(namedQueryContext), queryParam.nullableTypeReference().typeReference())
+                              .flatMap { requireNotConcept(it, queryParam, "a query parameter type") }
+                              .map { parameterType ->
+                                 val isNullable = queryParam.nullableTypeReference().Nullable() != null
+                                 Parameter(parameterName, FactValue.Variable(parameterType, parameterName), annotations, isNullable)
+                              }
                         queryParameter
                      }?.invertEitherList() ?: emptyList<Parameter>().right()
                parametersOrErrors
@@ -552,6 +604,12 @@ class TokenProcessor(
          .forEach { (tokenName, _, token) ->
          typeSystem.register(Function.undefined(tokenName))
       }
+      tokens.unparsedIntents
+         .filterNot { (tokenName, _, _) -> hasMissingTokenMarker(tokenName) }
+         .forEach { (tokenName, _, _) -> typeSystem.register(Intent.undefined(tokenName)) }
+      tokens.unparsedRelationships
+         .filterNot { (tokenName, _, _) -> hasMissingTokenMarker(tokenName) }
+         .forEach { (tokenName, _, _) -> typeSystem.register(Relationship.undefined(tokenName)) }
       tokens.unparsedTypes
          .filterNot { (tokenName, _, _) -> hasMissingTokenMarker(tokenName) }
          .forEach { (tokenName, _, token) ->
@@ -560,6 +618,7 @@ class TokenProcessor(
             is EnumDeclarationContext -> typeSystem.register(EnumType.undefined(tokenName))
             is TypeDeclarationContext -> typeSystem.register(ObjectType.undefined(tokenName))
             is TypeAliasDeclarationContext -> typeSystem.register(TypeAlias.undefined(tokenName))
+            is ConceptDeclarationContext -> typeSystem.register(Concept.undefined(tokenName))
          }
       }
       val serviceDefinitions = tokens.unparsedServices
@@ -642,6 +701,8 @@ class TokenProcessor(
             ).collectErrors(errors)
 
             is PartialModelDeclarationContext -> compilePartialModel(tokenName, tokenRule).collectErrors(errors)
+            is ConceptDeclarationContext -> ConceptCompiler(this).compileConcept(namespace, tokenName, tokenRule)
+               .collectErrors(errors)
 
             else -> TODO("Not handled: $tokenRule")
          }.map { type ->
@@ -698,6 +759,11 @@ class TokenProcessor(
 
       return when (type) {
          is ObjectType -> compileObjectTypeExtension(namespace, typeName, type, typeRule)
+         is Concept -> Errors.withCode(
+            ErrorCodes.CONCEPT_NOT_EXTENSIBLE,
+            "${type.toQualifiedName().shortDisplayName} is a concept, and concepts can't be extended. Declare a new concept that inherits from ${type.toQualifiedName().shortDisplayName} instead",
+            typeRule.toCompilationUnit()
+         )
          else -> CompilationError(
             typeRule.toCompilationUnit(),
             "Defining type extensions for token type ${type::class.simpleName} is not supported"
@@ -1032,7 +1098,8 @@ class TokenProcessor(
          typeDoc = typeDoc,
          typeKind = typeKind,
          expression = expression,
-         compilationUnit = ctx.toCompilationUnit(dependantTypeNames)
+         compilationUnit = ctx.toCompilationUnit(dependantTypeNames),
+         satisfies = SatisfiesCompiler(this).compileModelSatisfies(typeName, typeKind, ctx.satisfiesClause())
       )
       val type = ObjectType(
          typeName, definition
@@ -1092,9 +1159,9 @@ class TokenProcessor(
          }
    }
 
-   private fun checkForCircularTypeInheritance(
+   internal fun checkForCircularTypeInheritance(
       typeName: String,
-      ctx: TypeDeclarationContext,
+      ctx: ParserRuleContext,
       inherits: List<Type>,
       detectedTypeNames: MutableSet<String> = mutableSetOf()
    ): CompilationError? {
@@ -1239,7 +1306,7 @@ class TokenProcessor(
                is AnnotationType -> CompilationError(typeTypeContext.start, "A type cannot inherit from an annotation").asList()
                   .left()
 
-               else -> it.right()
+               else -> requireNotConcept(it, typeTypeContext, "an inherited type of a model or type")
             }
          }
 
@@ -1264,7 +1331,7 @@ class TokenProcessor(
 
    }
 
-   private inline fun parseInheritedType(
+   internal inline fun parseInheritedType(
       namespace: Namespace,
       typeTypeContext: TypeReferenceContext,
       filter: (Type) -> Either<List<CompilationError>, Type>
@@ -1787,7 +1854,8 @@ class TokenProcessor(
                .flatMap { token: ImportableToken ->
                   when (token) {
                      is Type -> {
-                        FieldTypeSpec.forType(token).right()
+                        requireNotConcept(token, fieldTypeContext, "a field type")
+                           .map { FieldTypeSpec.forType(it) }
                      }
 
                      is Function -> {
@@ -1944,7 +2012,10 @@ class TokenProcessor(
       namespace: Namespace,
       typeType: FieldTypeDeclarationContext
    ): Either<List<CompilationError>, Type> {
-      return parseType(namespace, typeType.inlineInheritedType().typeReference()).map { inlineInheritedType ->
+      val inheritedTypeReference = typeType.inlineInheritedType().typeReference()
+      return parseType(namespace, inheritedTypeReference).flatMap { inheritedType ->
+         requireNotConcept(inheritedType, inheritedTypeReference, "an inherited type of a model or type")
+      }.map { inlineInheritedType ->
          val declaredTypeName =
             typeType.typeExpression().nullableTypeReference().typeReference().qualifiedName().identifier().text()
 
@@ -2057,7 +2128,10 @@ class TokenProcessor(
       typeArgumentsInScope: List<TypeArgument> = emptyList()
    ): Either<List<CompilationError>, Type> {
       val typeArgumentTokens = typeArgumentCtx?.typeReference() ?: emptyList()
-      return typeArgumentTokens.map { typeArgument -> parseType(namespace, typeArgument, typeArgumentsInScope) }
+      return typeArgumentTokens.map { typeArgument ->
+         parseType(namespace, typeArgument, typeArgumentsInScope)
+            .flatMap { requireNotConcept(it, typeArgument, "a type argument") }
+      }
          .invertEitherList()
          .flattenErrors()
          .flatMap { typeArguments ->
@@ -2066,7 +2140,13 @@ class TokenProcessor(
                   if (typeArgumentCtx == null) {
                      type.right()
                   } else {
-                     if (type !is GenericType) {
+                     if (type is Concept) {
+                        Errors.withCode(
+                           ErrorCodes.CONCEPT_GENERICS_UNSUPPORTED,
+                           "${type.toQualifiedName().shortDisplayName} is a concept, and concepts don't take type arguments",
+                           typeArgumentCtx.toCompilationUnit()
+                        ).asList().left()
+                     } else if (type !is GenericType) {
                         CompilationError(
                            typeArgumentCtx.start,
                            "Type ${type.qualifiedName} does not permit type arguments"
@@ -2251,7 +2331,9 @@ class TokenProcessor(
          symbolKind
       ) { qualifiedName ->
          val functionEntry = tokens.unparsedFunctions.find { (name, _, _) -> name == qualifiedName }
-         if (functionEntry != null) {
+         if (symbolKind == SymbolKind.RELATIONSHIP) {
+            getOrCompileRelationship(qualifiedName)
+         } else if (functionEntry != null) {
             compileFunction(Pair(functionEntry.second, functionEntry.third), qualifiedName)
          } else if (tokens.containsUnparsedType(qualifiedName, SymbolKind.TYPE)) {
             compileToken(qualifiedName, context)
@@ -2699,6 +2781,71 @@ class TokenProcessor(
 
    }
 
+   private fun compileRelationships() {
+      this.tokens.unparsedRelationships
+         .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
+         .map { (qualifiedName, _, context) ->
+            runCatchingDeclarationErrorsEither(context, qualifiedName) {
+               getOrCompileRelationship(qualifiedName)!!
+            }
+         }.invertEitherList()
+         .flattenErrors()
+         .collectErrors(errors)
+   }
+
+   /**
+    * Relationships can be referenced by concepts, which are compiled first,
+    * so a relationship is compiled the first time it's needed.
+    * Returns null if no relationship with this name is declared in the sources being compiled.
+    */
+   private fun getOrCompileRelationship(qualifiedName: String): Either<List<CompilationError>, Relationship>? {
+      relationships.firstOrNull { it.qualifiedName == qualifiedName }?.let { return it.right() }
+      val (_, namespace, context) = tokens.unparsedRelationships.find { (name, _, _) -> name == qualifiedName }
+         ?: return null
+      return RelationshipCompiler(this).compileRelationship(namespace, qualifiedName, context)
+         .map { relationship ->
+            relationships.add(relationship)
+            relationship
+         }
+   }
+
+   /**
+    * Once every type and service is compiled, checks that models satisfy the concepts they declare,
+    * and operations satisfy the intents they declare.
+    */
+   private fun validateOntology() {
+      // Pass copies of the types and services, not functions that read them later.
+      // The compiled document keeps this Satisfaction, and a function would keep this
+      // whole TokenProcessor (parse trees, tokens and all) in memory along with it.
+      // The copies see the same types and services as the compiled document, except
+      // the unnamed types that queries create later - and those never declare `satisfies`.
+      satisfaction = Satisfaction(
+         types = typeSystem.typeList(includeImportedTypes = true),
+         services = (importedServices() + services).toSet()
+      )
+      val declarations = tokens.unparsedTypes
+         .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
+         .filter { (qualifiedName, _, _) -> typeSystem.isDefined(qualifiedName) }
+         .map { (qualifiedName, _, context) -> typeSystem.getType(qualifiedName) to context }
+      errors.addAll(OntologyValidator(satisfaction).validate(declarations, services))
+   }
+
+   private fun compileIntents() {
+      this.tokens.unparsedIntents
+         .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
+         .map { (qualifiedName, namespace, context) ->
+            runCatchingDeclarationErrorsEither(context, qualifiedName) {
+               IntentCompiler(this).compileIntent(namespace, qualifiedName, context)
+                  .map { intent ->
+                     intents.add(intent)
+                     intent
+                  }
+            }
+         }.invertEitherList()
+         .flattenErrors()
+         .collectErrors(errors)
+   }
+
    private fun compileService(
       qualifiedName: String,
       serviceTokenPair: Pair<Namespace, ServiceDeclarationContext>
@@ -2797,6 +2944,7 @@ class TokenProcessor(
    private fun compileQueryOperation(queryOperation: QueryOperationDeclarationContext): Either<List<CompilationError>, QueryOperation> {
       val namespace = namespaceOf(queryOperation)
       return parseType(namespace, queryOperation.typeReference())
+         .flatMap { requireNotConcept(it, queryOperation.typeReference(), "an operation return type") }
          .flatMap { returnType ->
             parseCapabilities(queryOperation).map { capabilities ->
                val name = queryOperation.identifier().text
@@ -2906,13 +3054,14 @@ class TokenProcessor(
       val signature = operationDeclaration.operationSignature()
       val namespace = namespaceOf(operationDeclaration)
       return parseTypeOrVoid(namespace, signature.operationReturnType())
+         .flatMap { requireNotConcept(it, signature.operationReturnType() ?: signature, "an operation return type") }
          .flatMap { returnType ->
             val scope = operationDeclaration.operationScope()?.text
             val operationParameters = signature.parameters().mapIndexed { index, operationParameterContext ->
                parseParameter(namespace, operationParameterContext, paramIndex = index, activeScopes = emptyList())
             }.reportAndRemoveErrorList(errors)
 
-            parseOperationContract(operationDeclaration, operationParameters, returnType).map { contract ->
+            parseOperationContract(signature, operationParameters, returnType).map { contract ->
                Operation(
                   name = signature.identifier().text,
                   scope = OperationScope.forToken(scope),
@@ -2921,7 +3070,9 @@ class TokenProcessor(
                   compilationUnits = listOf(operationDeclaration.toCompilationUnit()),
                   returnType = returnType,
                   contract = contract,
-                  typeDoc = parseTypeDoc(operationDeclaration.typeDoc())
+                  typeDoc = parseTypeDoc(operationDeclaration.typeDoc()),
+                  satisfiedIntents = SatisfiesCompiler(this)
+                     .compileOperationSatisfies(signature.identifier().text, operationDeclaration.satisfiesClause())
                )
             }
          }.map { operation ->
@@ -2938,7 +3089,10 @@ class TokenProcessor(
       anonymousParameterTypeName: String? = null,
       // If the param is unnamed, we assign a name based on index.
       paramIndex: Int,
-      activeScopes: List<Argument>
+      activeScopes: List<Argument>,
+      // Concepts can't be constructed, so aren't permitted as parameters of operations and functions.
+      // Intents are the exception, as their parameters describe data, rather than values being passed.
+      permitConcepts: Boolean = false
    ): Either<List<CompilationError>, lang.taxi.services.Parameter> {
       val paramTypeOrError: Either<List<CompilationError>, Type> =
          if (operationParameterContext.nullableTypeReference()?.typeReference() != null) {
@@ -2958,6 +3112,9 @@ class TokenProcessor(
          }
 
       return paramTypeOrError.flatMap { paramType ->
+         if (permitConcepts) paramType.right()
+         else requireNotConcept(paramType, operationParameterContext, "a parameter type")
+      }.flatMap { paramType ->
          mapConstraints(
             operationParameterContext.expressionGroup(),
             null,
@@ -3016,13 +3173,11 @@ class TokenProcessor(
       }
    }
 
-   private fun parseOperationContract(
-      operationDeclaration: ServiceOperationDeclarationContext,
+   internal fun parseOperationContract(
+      signature: OperationSignatureContext,
       parameters: List<lang.taxi.services.Parameter>,
       returnType: Type,
-
-      ): Either<List<CompilationError>, OperationContract?> {
-      val signature = operationDeclaration.operationSignature()
+   ): Either<List<CompilationError>, OperationContract?> {
       val returnTypeExpression = signature.operationReturnType()
          ?.expressionGroup()
       val hasReturnTypeSpreadOperator = signature.operationReturnType()?.SPREAD_OPERATOR() != null
@@ -3191,7 +3346,9 @@ enum class SymbolKind {
     */
    TYPE_OR_FUNCTION,
    ANNOTATION,
-   FUNCTION;
+   FUNCTION,
+   INTENT,
+   RELATIONSHIP;
 
    fun matches(token: ParserRuleContext): Boolean {
       return when (this) {
@@ -3206,6 +3363,7 @@ enum class SymbolKind {
                is TypeDeclarationContext -> true
                is EnumDeclarationContext -> true
                is TypeAliasDeclarationContext -> true
+               is ConceptDeclarationContext -> true
                is TypeReferenceContext -> true
                is FieldTypeDeclarationContext -> true
                else -> {
@@ -3234,6 +3392,8 @@ enum class SymbolKind {
          TYPE_OR_FUNCTION -> isType || token is Function
          ANNOTATION -> token is AnnotationType
          SERVICE -> token is Service
+         INTENT -> token is Intent
+         RELATIONSHIP -> token is Relationship
       }
    }
 }

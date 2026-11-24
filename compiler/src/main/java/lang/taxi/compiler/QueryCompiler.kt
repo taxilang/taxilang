@@ -8,9 +8,11 @@ import lang.taxi.TaxiParser.TypeReferenceContext
 import lang.taxi.accessors.Argument
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.fields.FieldTypeSpec
+import lang.taxi.compiler.ontology.requireNotConcept
 import lang.taxi.expressions.Expression
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.mutations.Mutation
+import lang.taxi.ontology.Intent
 import lang.taxi.query.*
 import lang.taxi.services.Operation
 import lang.taxi.services.OperationScope
@@ -105,25 +107,36 @@ internal class QueryCompiler(
 
    private fun parseMutation(mutationCtx: TaxiParser.MutationContext?): Either<List<CompilationError>, Mutation?> {
       if (mutationCtx == null) return Either.Right(null)
-      val memberReference = mutationCtx.memberReference()
+      // The call target is written as Service::operation, Service::operation(args),
+      // or as a bare name (call Purchase), which calls an intent.
+      val operationInvocation = mutationCtx.operationInvocation()
+      val serviceReference = operationInvocation?.typeReference() ?: mutationCtx.typeReference()
+      val memberReference = operationInvocation?.memberReference() ?: mutationCtx.memberReference()
 
-      return resolveServiceAndOperation(
-         mutationCtx.typeReference(),
-         memberReference.typeReference(),
-         operationTokenRequired = true,
-         memberReference
-      )
-         .flatMap { (service, operation) ->
+      val callTarget: Either<List<CompilationError>, Triple<Service, ServiceMember?, Intent?>> =
+         if (memberReference == null) {
+            resolveIntentProvider(serviceReference, mutationCtx)
+         } else {
+            resolveServiceAndOperation(
+               serviceReference,
+               memberReference.typeReference(),
+               operationTokenRequired = true,
+               memberReference
+            ).map { (service, operation) -> Triple(service, operation, null) }
+         }
+      return callTarget
+         .flatMap { (service, operation, intent) ->
             fun compilationError(message: String): Either<List<CompilationError>, Nothing> {
-               return listOf(CompilationError(memberReference.start, message)).left()
+               return listOf(CompilationError((memberReference ?: mutationCtx).start, message)).left()
             }
             if (operation !is Operation) return@flatMap compilationError("Mutations are only supported on operations")
 
             if (operation.scope != OperationScope.MUTATION) return@flatMap compilationError("Call statements are only valid with write operations.  Operation ${service.qualifiedName}::${operation.name} is not a write operation")
-            (service to operation).right()
-         }.flatMap { (service, operation) ->
+            if (operationInvocation != null) return@flatMap compilationError("Call statements do not accept arguments. Use call ${service.qualifiedName}::${operation.name}, and provide inputs in a given clause")
+            Triple(service, operation, intent).right()
+         }.flatMap { (service, operation, intent) ->
             when (val mutationProjection = mutationCtx.typeProjection()) {
-               null -> Triple(service, operation, null).right()
+               null -> Mutation(service, operation, null, mutationCtx.toCompilationUnits(), intent).right()
                else -> {
                   val mutationOperationResultExpression =
                      TypeExpression(operation.returnType, emptyList(), mutationProjection.toCompilationUnits())
@@ -131,20 +144,54 @@ internal class QueryCompiler(
                      mutationProjection,
                      DiscoveryType(mutationOperationResultExpression, emptyList()),
                      emptyList()
-                  ).flatMap { typeToProject ->
-                     Triple(service, operation, typeToProject).right()
+                  ).map { typeToProject ->
+                     Mutation(service, operation, typeToProject, mutationCtx.toCompilationUnits(), intent)
                   }
                }
             }
          }
-         .map { (service, operation, typeToProject) ->
-            Mutation(
-               service,
-               operation,
-               typeToProject,
-               mutationCtx.toCompilationUnits()
-            )
+   }
+
+   /**
+    * Finds the operation to call for `call Purchase`: the one operation that satisfies the intent.
+    *
+    * A service named without an operation (`call PurchasingApi`) keeps the error that explains
+    * how to name the operation, rather than being told it isn't an intent.
+    */
+   private fun resolveIntentProvider(
+      reference: TypeReferenceContext,
+      context: ParserRuleContext
+   ): Either<List<CompilationError>, Triple<Service, Operation, Intent>> {
+      fun error(code: ErrorCodes, message: String): Either<List<CompilationError>, Nothing> {
+         return listOf(Errors.withCode(code, message, reference.toCompilationUnit())).left()
+      }
+
+      val name = reference.qualifiedName()
+      val intent = tokenProcessor.resolveImportableToken(name, reference, SymbolKind.INTENT).getOrNull() as? Intent
+      if (intent == null) {
+         if (tokenProcessor.resolveImportableToken(name, reference, SymbolKind.SERVICE).getOrNull() is Service) {
+            // Reports that no operation was named
+            return resolveServiceAndOperation(reference, null, operationTokenRequired = true, context)
+               .flatMap { error("Expected an operation to call on ${reference.text}") }
          }
+         return error(
+            ErrorCodes.QUERY_CALL_TARGET_NOT_INTENT,
+            "${reference.text} is not an intent. Use call with the name of an intent (eg: call Purchase), or with a service and operation (eg: call PurchasingApi::purchase)"
+         )
+      }
+      val providers = tokenProcessor.ontology.providers(intent)
+      return when (providers.size) {
+         0 -> error(
+            ErrorCodes.QUERY_INTENT_NO_PROVIDER,
+            "No operation satisfies ${intent.qualifiedName}, so it can't be called. Declare 'satisfies ${reference.text}' on the operation that performs it"
+         )
+
+         1 -> providers.single().let { (service, operation) -> Triple(service, operation, intent).right() }
+         else -> error(
+            ErrorCodes.QUERY_INTENT_AMBIGUOUS,
+            "More than one operation satisfies ${intent.qualifiedName}: ${providers.joinToString { (service, operation) -> "${service.qualifiedName}::${operation.name}" }}. Call the one you want by name (eg: call ${providers.first().let { (service, operation) -> "${service.qualifiedName}::${operation.name}" }})"
+         )
+      }
    }
 
    /**
@@ -337,7 +384,9 @@ internal class QueryCompiler(
    ): Either<List<CompilationError>, Parameter> {
       require(factCtx.factDeclaration() != null) { "Expected the declared fact to have a value" }
       val factDeclaration = factCtx.factDeclaration()
-      return tokenProcessor.typeOrError(namespace, factDeclaration.typeReference()).flatMap { factType ->
+      return tokenProcessor.typeOrError(namespace, factDeclaration.typeReference()).flatMap { declaredType ->
+         requireNotConcept(declaredType, factDeclaration.typeReference(), "a fact in a given clause")
+      }.flatMap { factType ->
          try {
             tokenProcessor.expressionCompiler(scopedArguments = parameters)
                .compile(factDeclaration.expressionGroup(), factType)

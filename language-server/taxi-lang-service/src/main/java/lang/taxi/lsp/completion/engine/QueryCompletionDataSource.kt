@@ -2,6 +2,7 @@ package lang.taxi.lsp.completion.engine
 
 import lang.taxi.TaxiDocument
 import lang.taxi.lsp.CompilationResult
+import lang.taxi.ontology.Intent
 import lang.taxi.services.Operation
 import lang.taxi.services.QueryOperation
 import lang.taxi.services.Service
@@ -47,6 +48,13 @@ interface QueryCompletionDataSource {
     * - Orbital: resolves against its `Schema`.
     */
    fun service(name: String): Service?
+
+   /**
+    * The intents available to `call` directly, eg: `call Purchase`.
+    * - OSS: the compiled document's intents.
+    * - Orbital: the schema's intents.
+    */
+   fun intents(): List<Intent> = emptyList()
 
    /**
     * The members callable as `Service::member` - operations, query operations, streams and tables.
@@ -122,6 +130,9 @@ class CompilationResultQueryCompletionDataSource(
          ?: services.firstOrNull { it.qualifiedName.substringAfterLast('.') == name }
          ?: services.firstOrNull { it.qualifiedName.endsWith(name) }
    }
+
+   override fun intents(): List<Intent> =
+      documents.flatMap { it.intents }.distinctBy { it.qualifiedName }
 
    override fun modelsReturnableFromOperations(): List<Type> =
       services()

@@ -279,6 +279,12 @@ class OpenApiGenerator {
             VoidSchema().left()
          }
 
+         // A query for a concept (eg: find { Person }) returns whichever model satisfies it,
+         // so its shape isn't known here.  Describe it as any object.
+         is Concept -> {
+            ObjectSchema().description(type.typeDoc ?: type.toQualifiedName().typeName).left()
+         }
+
 
          else -> error("Unhandled branch in mapping type to schema")
       }

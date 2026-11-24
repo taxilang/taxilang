@@ -53,7 +53,15 @@ data class ObjectTypeDefinition(
    val partialOfType: Type? = null,
    override val typeDoc: String? = null,
    override val compilationUnit: CompilationUnit,
-   val definitionUnderConstruction: Boolean = false
+   val definitionUnderConstruction: Boolean = false,
+   /**
+    * The concepts and relationships this model declares it satisfies, in the order they were written.
+    * eg: `model Employee satisfies Person, worksFor` holds the Person concept and the worksFor relationship.
+    *
+    * This is only what was declared.  Whether the model actually satisfies a concept is decided by
+    * [lang.taxi.ontology.Satisfaction].
+    */
+   val satisfies: List<ImportableToken> = emptyList()
 ) : TypeDefinition, Documented {
 
 
@@ -69,9 +77,13 @@ data class ObjectTypeDefinition(
       // So, compare the source
       ObjectTypeDefinition::expressionSource,
       ObjectTypeDefinition::inheritedFromTypeNames,
+      ObjectTypeDefinition::satisfiesNames,
    )
 
    private val inheritedFromTypeNames = inheritsFrom.map { it.qualifiedName }
+
+   // Compare by name, as concepts and relationships can refer back to this type
+   private val satisfiesNames = satisfies.map { it.qualifiedName }
 
    private val expressionSource: String?
       get() {
@@ -251,6 +263,7 @@ data class ObjectType(
    private fun collectReferencedTypes(set: MutableSet<Type>): MutableSet<Type> {
       val inheritedTypes = this.definition?.inheritsFrom?.toList() ?: emptyList()
       set.addAll(inheritedTypes)
+      set.addAll(declaredSatisfies.filterIsInstance<Concept>())
       val fieldTypes = this.allFields
          .map { it.type }
          .filter { !set.contains(it) }
@@ -301,6 +314,16 @@ data class ObjectType(
    val inheritsFromNames: List<String>
       get() {
          return inheritsFrom.map { it.qualifiedName }
+      }
+
+   /**
+    * The concepts and relationships this model declares it satisfies.
+    * This is only what was declared - use [lang.taxi.ontology.Satisfaction] to find out whether
+    * the model actually satisfies a concept.
+    */
+   val declaredSatisfies: List<ImportableToken>
+      get() {
+         return definition?.satisfies ?: emptyList()
       }
 
    override fun getMember(name: String, permitImplicitResolution: Boolean): Either<String, Type> {
@@ -446,55 +469,63 @@ data class ObjectType(
       return type.inheritsFrom.map { it.toQualifiedName() }.plus(type.toQualifiedName())
    }
 
-   private fun doRecursiveLookupOfDescendantPathsOfType(
-      searchType: Type,
-      typesBeingChecked: MutableMap<Type, MutableList<String>>
-   ): List<String> {
-      if (typesBeingChecked.contains(this)) {
-         return typesBeingChecked[this]!!
-      }
-      val matchedPaths = mutableListOf<String>()
-      typesBeingChecked[this] = matchedPaths
-      val matches = this.allFields
-         .flatMap { field ->
-            val path = when {
-               field.type.isAssignableTo(searchType) && field.type !is PrimitiveType -> listOf(field.name)
-               field.type is ObjectType -> field.type.doRecursiveLookupOfDescendantPathsOfType(
-                  searchType,
-                  typesBeingChecked
-               )
-                  .map { "${field.name}.$it" }
+   /**
+    * Returns the path to every field under this type that [matches] accepts.
+    *
+    * The walk includes inherited fields, and goes into nested object types (named models and
+    * inline types) and into the member type of collections.  For each field, [matches] is called
+    * with the field's type, and then, if that didn't match and the field is a collection,
+    * with the collection's member type.  The walk doesn't go any further into a field that matches.
+    *
+    * Each type is walked once per call.  If a type is reached again, the paths found under it the first
+    * time are reused.  If a type is reached again while it's still being walked (a cycle), nothing
+    * under it is added.
+    */
+   fun fieldPaths(matches: (field: Field, type: Type) -> Boolean): List<FieldReference> {
+      return pathsUnderThisType(matches, mutableMapOf())
+         .map { path -> FieldReference(this, path) }
+   }
 
-               field.type is ArrayType -> {
-                  val memberType = field.type.memberType
-                  when {
-                     memberType.isAssignableTo(searchType) && memberType !is PrimitiveType -> listOf(field.name)
-                     memberType is ObjectType -> memberType.doRecursiveLookupOfDescendantPathsOfType(
-                        searchType,
-                        typesBeingChecked
-                     ).map { "${field.name}.$it" }
-
-                     else -> emptyList()
-                  }
+   private fun pathsUnderThisType(
+      matches: (field: Field, type: Type) -> Boolean,
+      typesWalked: MutableMap<Type, List<List<Field>>>
+   ): List<List<Field>> {
+      typesWalked[this]?.let { return it }
+      // Record this type as being walked, so a cycle back to it adds nothing
+      typesWalked[this] = emptyList()
+      val paths = this.allFields.flatMap { field ->
+         val fieldType = field.type
+         val pathsUnderField = when {
+            matches(field, fieldType) -> listOf(emptyList())
+            fieldType is ObjectType -> fieldType.pathsUnderThisType(matches, typesWalked)
+            fieldType is ArrayType -> {
+               val memberType = fieldType.memberType
+               when {
+                  matches(field, memberType) -> listOf(emptyList())
+                  memberType is ObjectType -> memberType.pathsUnderThisType(matches, typesWalked)
+                  else -> emptyList()
                }
-
-               else -> emptyList()
             }
-            path
+
+            else -> emptyList()
          }
-      matchedPaths.addAll(matches)
-      return matchedPaths
+         pathsUnderField.map { listOf(field) + it }
+      }
+      typesWalked[this] = paths
+      return paths
    }
 
 
    private val descendantLookupCache = ConcurrentHashMap<Type, List<String>>()
+
+   /**
+    * Returns the dot-separated paths to each field under this type whose type (or collection member type)
+    * is assignable to [type].  Fields with primitive types are never returned.
+    */
    fun getDescendantPathsOfType(type: Type): List<String> {
       return descendantLookupCache.getOrPut(type) {
-//         val assignable = if (this.isAssignableTo(type)) {
-//            listOf("this")
-//         } else emptyList()
-         doRecursiveLookupOfDescendantPathsOfType(type, mutableMapOf())
-//         assignable + recursiveLookup
+         fieldPaths { _, fieldType -> fieldType.isAssignableTo(type) && fieldType !is PrimitiveType }
+            .map { it.dottedPath }
       }
    }
 
@@ -569,7 +600,31 @@ data class FieldReference(
    val baseType: ObjectType,
    val path: List<Field>
 ) {
-   val description = "${baseType.toQualifiedName().typeName}." + path.joinToString(".") { it.name }
+   /**
+    * The field names on the path, separated by dots.  eg: `names.first`
+    */
+   val dottedPath: String
+      get() = path.joinToString(".") { it.name }
+
+   val description = "${baseType.toQualifiedName().typeName}." + dottedPath
+
+   /**
+    * The last field on the path - the one this reference points to.
+    */
+   val terminalField: Field
+      get() = path.last()
+
+   /**
+    * True if any field on the path is a collection, so the path can lead to many values.
+    */
+   val crossesCollection: Boolean
+      get() = path.any { it.type is ArrayType }
+
+   /**
+    * True if the last field on the path is declared optional (eg: `email: EmailAddress?`)
+    */
+   val terminalOptional: Boolean
+      get() = terminalField.nullable
 }
 
 data class Field(
@@ -635,7 +690,13 @@ data class Field(
     * eg: `transactions : Transaction[](limit: 20, orderBy: TransactionDate desc)`
     * Empty for non-collection fields.
     */
-   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY
+   val collectionOptions: CollectionOptions = CollectionOptions.EMPTY,
+
+   /**
+    * The concept members or relationships this field is bound to with `satisfies`.
+    * eg: `primary: EmailAddress satisfies Person::EmailAddress`
+    */
+   val memberBindings: List<MemberBinding> = emptyList()
 ) : Annotatable, Formattable, ConstraintTarget, Documented, NameTypePair, TokenDefinition {
 
    override val description: String = "field $name"
@@ -680,7 +741,15 @@ data class Field(
    // For equality - don't compare on the type (as this can cause stackOverflow when the type is an Object type)
    private val typeName = type.qualifiedName
    private val equality =
-      ImmutableEquality(this, Field::name, Field::typeName, Field::nullable, Field::annotations, Field::constraints)
+      ImmutableEquality(
+         this,
+         Field::name,
+         Field::typeName,
+         Field::nullable,
+         Field::annotations,
+         Field::constraints,
+         Field::memberBindings
+      )
 
    override fun equals(other: Any?) = equality.isEqualTo(other)
    override fun hashCode(): Int = equality.hash()

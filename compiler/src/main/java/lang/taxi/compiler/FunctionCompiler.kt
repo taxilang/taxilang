@@ -8,6 +8,7 @@ import lang.taxi.CompilationError
 import lang.taxi.Namespace
 import lang.taxi.TaxiParser
 import lang.taxi.TaxiParser.FunctionDeclarationContext
+import lang.taxi.compiler.ontology.requireNotConcept
 import lang.taxi.expressions.Expression
 import lang.taxi.functions.Function
 import lang.taxi.functions.FunctionDefinition
@@ -36,7 +37,9 @@ class FunctionCompiler(
                namespace,
                functionToken.nullableTypeReference().typeReference(),
                typeArguments
-            ).flatMap { returnType ->
+            ).flatMap {
+               requireNotConcept(it, functionToken.nullableTypeReference(), "a function return type")
+            }.flatMap { returnType ->
                val parsedParams = mutableListOf<lang.taxi.services.Parameter>()
                val parameters: List<lang.taxi.services.Parameter> =
                   functionToken.operationParameterList()?.operationParameter()

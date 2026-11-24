@@ -1,5 +1,6 @@
 # A blank line after a complete declaration is a top-level position, so the top-level language
-# snippets (type / model / enum / type alias / service) are offered.
+# snippets (type / model / enum / type alias / service / concept / intent /
+# relationship) are offered.
 source: |
   type FirstName inherits String
 
@@ -7,8 +8,11 @@ source: |
 expect:
   exact: true
   contains:
+    - "concept"
     - "enum"
+    - "intent"
     - "model"
+    - "relationship"
     - "service"
     - "type"
     - "type alias"

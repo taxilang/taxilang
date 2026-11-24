@@ -90,6 +90,8 @@ class KotlinGenerator(
             // Not supported
             null
          }
+         // Concepts can't be created, so there's nothing to generate
+         is Concept -> null
          else -> TODO("Type ${type.javaClass.name} not yet supported")
       }
    }

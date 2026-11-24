@@ -4,6 +4,8 @@ import com.google.common.collect.Maps
 import lang.taxi.CompilationException
 import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
+import lang.taxi.ontology.Intent
+import lang.taxi.services.Operation
 import lang.taxi.services.Service
 import lang.taxi.services.ServiceMember
 import lang.taxi.types.Annotation
@@ -51,6 +53,12 @@ object TestHelpers {
    }
 
    fun assertAreTheSame(generatedDoc: TaxiDocument, expectedDoc: TaxiDocument, generatedSource: String): TaxiDocument {
+      // TaxiDocument equality only compares types and services, so check intents and relationships separately
+      val ontologyErrors = diffNamed(generatedDoc.intents.toList(), expectedDoc.intents.toList(), "Intent", ::diffIntent) +
+         diffNamed(generatedDoc.relationships.toList(), expectedDoc.relationships.toList(), "Relationship", ::diffEqual)
+      if (ontologyErrors.isNotEmpty()) {
+         throw AssertionError("Generated docs did not match expected.  Errors:\n" + ontologyErrors.joinToString("\n") + "\n\nGenerated:\n${generatedSource}")
+      }
       if (generatedDoc == expectedDoc) return generatedDoc
 
       val typeErrors = diff(generatedDoc.types, expectedDoc.types) + expectedDoc.types.flatMap { type ->
@@ -156,7 +164,27 @@ object TestHelpers {
       if (generated.parameters != expected.parameters) {
          otherDifferences.add("${generated.name} has different parameters.  Expected: ${expected.parameters.joinToString { it.description }}  Actual: ${generated.parameters.joinToString { it.description }}")
       }
+      if (generated is Operation && expected is Operation) {
+         val generatedIntents = generated.satisfiedIntents.map { it.qualifiedName }
+         val expectedIntents = expected.satisfiedIntents.map { it.qualifiedName }
+         if (generatedIntents != expectedIntents) {
+            otherDifferences.add(error("${generated.name} satisfies different intents", expectedIntents, generatedIntents))
+         }
+      }
       return annotationDifferences + otherDifferences
+   }
+
+   private fun diffIntent(generated: Intent, expected: Intent): List<String> {
+      // Contract expressions remember where they were written, so compare them as taxi instead
+      fun signature(intent: Intent) = listOf(
+         intent.scope, intent.parameters, intent.returnType, intent.annotations, intent.typeDoc,
+         intent.contract?.returnTypeConstraints?.map { it.asTaxi() }
+      )
+      return if (signature(generated) != signature(expected)) listOf(error("${expected.qualifiedName} differs", signature(expected), signature(generated))) else emptyList()
+   }
+
+   private fun diffEqual(generated: Named, expected: Named): List<String> {
+      return if (generated != expected) listOf(error("${expected.qualifiedName} differs", expected, generated)) else emptyList()
    }
 
    private inline fun <reified T : Named> diff(generatedThings: Set<T>, expectedThings: Set<T>): List<String> {

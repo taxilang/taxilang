@@ -9,6 +9,7 @@ import lang.taxi.linter.rules.OperationWithInputShouldDeclareContract
 import lang.taxi.linter.rules.TypesShouldInheritRule
 import lang.taxi.linter.rules.TypesShouldNotHaveFieldsRule
 import lang.taxi.services.Operation
+import lang.taxi.types.Concept
 import lang.taxi.types.EnumType
 import lang.taxi.types.ObjectType
 import lang.taxi.types.Type
@@ -30,6 +31,8 @@ class Linter(
          is ObjectType -> rules.filterKeys { it is ModelLinterRule }.evaluate(type)
          is TypeAlias -> rules.filterKeys { it is TypeAliasLinterRule }.evaluate(type)
          is EnumType -> rules.filterKeys { it is EnumLinterRule }.evaluate(type)
+         // Concepts aren't models or scalar types, so none of the type rules apply
+         is Concept -> emptyList()
          else -> rules.filterKeys { it is TypeLinterRule }.evaluate(type)
       }
    }

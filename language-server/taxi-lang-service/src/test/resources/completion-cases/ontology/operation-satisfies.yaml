@@ -1,0 +1,20 @@
+# `operation ... satisfies <caret>` - an operation satisfies intents, so they're offered.
+source: |
+  type ProductSku inherits String
+  type OrderId inherits String
+  type FirstName inherits String
+  type LegalEntityName inherits String
+  concept Person { FirstName }
+  concept LegalEntity { LegalEntityName }
+  relationship worksFor: Person -> LegalEntity?
+  write intent Purchase(ProductSku): OrderId
+  model Confirmation { orderId: OrderId }
+  service PurchasingApi {
+     write operation buy(ProductSku): Confirmation satisfies Purchase
+  }
+  service OtherApi {
+     write operation buyAgain(ProductSku): Confirmation satisfies <caret>
+  }
+expect:
+  contains:
+    - "Purchase"

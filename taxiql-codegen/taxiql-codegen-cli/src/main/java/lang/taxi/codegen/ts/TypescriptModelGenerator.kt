@@ -2,6 +2,7 @@ package lang.taxi.codegen.ts
 
 import lang.taxi.codegen.GeneratedCode
 import lang.taxi.types.ArrayType
+import lang.taxi.types.Concept
 import lang.taxi.types.EnumType
 import lang.taxi.types.ObjectType
 import lang.taxi.types.PrimitiveType
@@ -67,7 +68,18 @@ class TypescriptModelGenerator(
          is ObjectType -> generateObjectType(type, generateAnonymousTypesInline)
          is EnumType -> generateEnumType(type)
          is PrimitiveType -> generateScalarType(type)
+         is Concept -> generateConceptType(type)
          else -> error("Unsupported type ${type::class.simpleName}")
+      }
+   }
+
+   /**
+    * A query for a concept (eg: find { Person }) returns whichever model satisfies it,
+    * so its shape isn't known here.  Describe it as any object.
+    */
+   private fun generateConceptType(type: Concept): GeneratedTypescriptType {
+      return buildIfAbsent(type) { tsName ->
+         GeneratedTypescriptType("export type $tsName = Record<string, unknown>;", tsName)
       }
    }
 
