@@ -13,11 +13,15 @@ import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
+import lang.taxi.compiler.ontology.RelationshipTraversalCompiler
+import lang.taxi.compiler.ontology.checkCriteriaOnConcept
 import lang.taxi.expressions.*
 import lang.taxi.functions.Function
+import lang.taxi.ontology.Relationship
 import lang.taxi.query.ConstraintBuilder
 import lang.taxi.query.DiscoveryType
 import lang.taxi.services.ServiceMember
+import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ExpressionConstraint
 import lang.taxi.types.*
 import lang.taxi.utils.*
@@ -782,6 +786,14 @@ class ExpressionCompiler(
                   )
                }
 
+               namedElements.size == 1 && namedElements.single().value is Relationship -> listOf(
+                  Errors.withCode(
+                     ErrorCodes.RELATIONSHIP_NOT_CALLABLE,
+                     "$tokenName is a relationship, so it can't be called. Follow it from the current projection scope with $tokenName::SomeType",
+                     readFunction.toCompilationUnit()
+                  )
+               ).left()
+
                namedElements.size == 2 -> {
                   if (namedElements[0].value is Type && namedElements[1].value is Function) {
                      // This is an extension function call
@@ -943,20 +955,34 @@ class ExpressionCompiler(
       if (argument.scalarAccessorExpression() == null) {
          return argument.createInternalError("Expected a scalar expression, but did not find one")
       }
-      return compileScalarAccessor(argument.scalarAccessorExpression()).map { accessor ->
+      return compileScalarAccessor(argument.scalarAccessorExpression()).flatMap { accessor ->
          require(accessor is Expression) { "Expected to receive an expression when parsing functionExpression" }
+         val constraints = listOf(ExpressionConstraint(accessor))
+         checkConceptCriteria(forceCompiledType, constraints, functionCall).map { constraints }
+      }.map { constraints ->
          // Note: We're intentionally not deferring to the typeExpressionBuilder here.
          // This is because we're not constructing a typeExpression that we want to wrap for stream { Foo } -> Stream<Foo>
          // It got really hard to detect reliably if we're inside a place that should / shouldn't wrap when
          // inside the builder. So, for now, I'm just not calling the builder when I don't need wrapping.
          // Can revisit this when needed, but need to ensure that we improve the logic inside StreamDecoratingTypedExpressionBuilder
          TypeExpression(
-            forceCompiledType, listOf(
-               ExpressionConstraint(accessor)
-            ),
+            forceCompiledType,
+            constraints,
             functionCall.toCompilationUnits()
          )
       }
+   }
+
+   private fun checkConceptCriteria(
+      type: Type,
+      constraints: List<Constraint>,
+      context: ParserRuleContext
+   ): Either<List<CompilationError>, Unit> {
+      if (Arrays.unwrapPossibleArrayType(type) !is Concept) return Unit.right()
+      // Until the ontology exists, declarations are compiling, and they can't use a concept here anyway
+      val ontology = tokenProcessor.ontologyOrNull ?: return Unit.right()
+      val errors = checkCriteriaOnConcept(type, constraints, scopes, ontology, context)
+      return if (errors.isEmpty()) Unit.right() else errors.left()
    }
 
    /**
@@ -1087,7 +1113,9 @@ class ExpressionCompiler(
             ConstraintBuilder(this).build(
                typeExpression.parameterConstraint(),
                type
-            ).map { constraints -> type to constraints }
+            ).flatMap { constraints ->
+               checkConceptCriteria(type, constraints, typeExpression).map { type to constraints }
+            }
          }
          .map { (type, constraints) -> typedExpressionBuilder.typedExpression(type, constraints, typeExpression) }
          .handleErrorWith { errors ->
@@ -1322,7 +1350,14 @@ class ExpressionCompiler(
       lhsExpressionGroup: ExpressionGroupContext,
       typeMemberReference: TaxiParser.MemberReferenceContext
    ): Either<List<CompilationError>, MemberTypeReferenceExpression> {
+      var lhsIsRelationship = false
       val compiledLhsExpression = compile(lhsExpressionGroup)
+         .handleErrorWith { errors ->
+            // A relationship name isn't a type, so compiling it fails.  If it is one, follow it instead.
+            RelationshipTraversalCompiler(tokenProcessor).compileTraversal(lhsExpressionGroup, scopes)
+               ?.also { lhsIsRelationship = true }
+               ?: errors.left()
+         }
       val sourceTypeReference =
          lhsExpressionGroup.expressionAtom()?.typeExpression()?.nullableTypeReference()?.typeReference()
       // The source is either a type, and sometimes with an argument selector
@@ -1347,7 +1382,11 @@ class ExpressionCompiler(
             }
 
             else -> {
-               if (sourceTypeReference == null) {
+               val lhsErrors = compiledLhsExpression.leftOrNull().orEmpty()
+               if ((sourceTypeReference == null || lhsIsRelationship) && lhsErrors.isNotEmpty()) {
+                  // The expression (or the relationship) couldn't be compiled, so report why
+                  lhsErrors.left()
+               } else if (sourceTypeReference == null) {
                   lhsExpressionGroup.createCompilationError("Expected either a type reference, an expression returning a type, or a variable name here")
                } else {
                   tokenProcessor.typeOrError(sourceTypeReference).map { type -> type to null }
@@ -1356,7 +1395,11 @@ class ExpressionCompiler(
             }
          }
       return source.flatMap { (sourceType, argumentSelector) ->
-         tokenProcessor.typeOrError(typeMemberReference.typeReference()).map { targetType ->
+         tokenProcessor.typeOrError(typeMemberReference.typeReference()).flatMap { targetType ->
+            RelationshipTraversalCompiler(tokenProcessor).checkMember(sourceExpression, targetType, typeMemberReference)
+               ?.let { return@flatMap listOf(it).left() }
+            targetType.right()
+         }.map { targetType ->
             val returnType = if (typeMemberReference.arrayMarker() != null) {
                ArrayType.of(targetType, typeMemberReference.typeReference().toCompilationUnit())
             } else {
@@ -1368,7 +1411,8 @@ class ExpressionCompiler(
                returnType,
                argumentSelector,
                sourceExpression,
-               typeMemberReference.toCompilationUnit()
+               // Cover the whole expression (eg: `request::ProductSku`, not just `::ProductSku`), as asTaxi() writes out its source
+               (typeMemberReference.parent as ParserRuleContext).toCompilationUnit()
             )
          }
       }

@@ -43,6 +43,9 @@ toplevelObject
     |   policyDeclaration
     |   functionDeclaration
     |   annotationTypeDeclaration
+    |   conceptDeclaration
+    |   intentDeclaration
+    |   relationshipDeclaration
     |   query
      // Allowing top-level expressions.
     // Not super-useful for real-world,
@@ -74,6 +77,7 @@ typeDeclaration
     :  typeDoc? annotation* typeModifier* typeKind identifier
          typeArguments?
         (K_Inherits listOfInheritedTypes)?
+        satisfiesClause?
         (typeBody | expressionTypeDeclaration)?
     ;
 
@@ -271,7 +275,12 @@ memberReference: '::' typeReference arrayMarker?;
 // fieldType usages allow richer syntax with additional features like
 // inline type definitions, optionality, aliases and accessors.
 // Other type usage sites are not as flexible (eg., return type of an operation)
-fieldTypeDeclaration: typeExpression? inlineInheritedType? accessor?;
+fieldTypeDeclaration: typeExpression? inlineInheritedType? memberBinding? accessor?;
+
+// Binds a field to a concept member (Person::EmailAddress), or to the
+// target end of a relationship (a bare relationship name).
+// eg:  primary: EmailAddress satisfies Person::EmailAddress
+memberBinding: K_Satisfies serviceOrMemberReferenceList;
 
 // A type expression is both a type, with optional contraints.
 // eg:
@@ -476,7 +485,15 @@ storesBody: 'stores' qualifiedName;
 
 
 serviceOperationDeclaration
-     : typeDoc? annotation* operationScope? 'operation'  operationSignature
+     : typeDoc? annotation* operationScope? 'operation'  operationSignature satisfiesClause?
+     ;
+
+// Declares the concepts or relationships a model satisfies,
+// or the intents an operation satisfies.
+// eg: model Human satisfies Person { ... }
+//     write operation doPurchase(Order): Receipt satisfies Purchase
+satisfiesClause
+     : K_Satisfies listOfInheritedTypes
      ;
 
 operationSignature
@@ -723,6 +740,49 @@ typeDoc : DOCUMENTATION;
 // : '[[' ('//' |  ~']]' | '"' | '\'')* ']]';
 
 
+// A concept names a set of things that belong together, without prescribing structure.
+// eg:
+// concept Person {
+//    FirstName,
+//    EmailAddress?,
+//    PhoneNumber[]
+// }
+conceptDeclaration
+    : typeDoc? annotation* K_Concept identifier
+        (K_Inherits listOfInheritedTypes)?
+        conceptBody
+    ;
+
+conceptBody
+    : '{' (conceptMember (',')?)* '}'
+    ;
+
+// Concept members are types, not named fields.
+// A member can also narrow a relationship declared on the concept (or an ancestor):
+// hasIssuer -> BondIssuer
+conceptMember
+    : typeDoc? annotation* nullableTypeReference
+    | typeDoc? annotation* identifier '->' nullableTypeReference
+    ;
+
+// An intent names an action, independent of the operations that perform it.
+// eg: write intent Purchase(request: ProductRequest): PurchaseConfirmation
+intentDeclaration
+    : typeDoc? annotation* operationScope? K_Intent operationSignature
+    ;
+
+// A relationship between two concepts.
+// eg: relationship worksFor: Person -> LegalEntity?
+relationshipDeclaration
+    : typeDoc? annotation* K_Relationship identifier ':' typeReference '->' nullableTypeReference relationshipBody?
+    ;
+
+// Reserved for relationship attributes. Must be empty for now.
+// Any content is accepted here, so the compiler can report it clearly (RELATIONSHIP_BODY_UNSUPPORTED)
+relationshipBody
+    : '{' (~'}')* '}'
+    ;
+
 lenientKeyword: 'lenient';
 defaultKeyword: 'default';
 
@@ -822,7 +882,8 @@ typeProjection: (K_As) expressionInputs? (anonymousTypeDefinition | typeReferenc
 //}
 anonymousTypeDefinition: annotation* typeBody arrayMarker? accessor? parameterConstraint?;
 
-mutation: K_Call ((typeReference memberReference) | operationInvocation) typeProjection?;
+// The member reference is optional so that an intent can be called directly (call Purchase).
+mutation: K_Call (operationInvocation | (typeReference memberReference?)) typeProjection?;
 
 operationInvocation: typeReference memberReference LPAREN argumentList? RPAREN;
 
@@ -845,7 +906,7 @@ BooleanLiteral
 // MP: 25-Mar-25: Unfortunately, allowing 'K_Extension' in the identifier group breaks the grammar parsing of
 // type extensions, so people are just gonna have to use backticks for that one.
 identifier:
-   K_Table | K_Stream |  K_Find | K_Map |  K_Except |  K_Filter | K_Query |  K_Read | K_Write | K_Declare | K_Type | K_Model | K_Alias | K_Partial | IdentifierToken
+   K_Table | K_Stream |  K_Find | K_Map |  K_Except |  K_Filter | K_Query |  K_Read | K_Write | K_Declare | K_Type | K_Model | K_Alias | K_Partial | K_Concept | K_Intent | K_Relationship | K_Satisfies | IdentifierToken
    // | K_Call        // These are excluded as they break parsing elsewhere in the grammar
    // | K_Extension   // These are excluded as they break parsing elsewhere in the grammar
    // | K_As          // These are excluded as they break parsing elsewhere in the grammar
@@ -922,6 +983,11 @@ K_Closed: 'closed';
 K_Inherits: 'inherits';
 
 K_Partial: 'partial';
+
+K_Concept: 'concept';
+K_Intent: 'intent';
+K_Relationship: 'relationship';
+K_Satisfies: 'satisfies';
 
 IdentifierToken
     :   Letter LetterOrDigit*

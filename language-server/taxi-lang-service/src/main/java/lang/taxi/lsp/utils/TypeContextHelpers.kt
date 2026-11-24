@@ -2,9 +2,11 @@ package lang.taxi.lsp.utils
 
 import lang.taxi.AmbiguousNameException
 import lang.taxi.Compiler
+import lang.taxi.TaxiDocument
 import lang.taxi.TaxiParser
 import lang.taxi.TaxiParser.*
 import lang.taxi.UndefinedSymbolException
+import lang.taxi.compiler.SymbolKind
 import lang.taxi.searchUpForRule
 import lang.taxi.types.PrimitiveType
 import lang.taxi.types.QualifiedName
@@ -49,4 +51,20 @@ fun getFieldType(context: ParserRuleContext, compiler: Compiler): QualifiedName?
       return null
    }
    return typeContext?.let { compiler.lookupTypeByName(it) }
+}
+
+/**
+ * Intents and relationships aren't types, but their names are written where a type name would be -
+ * eg: `call Purchase`, `satisfies worksFor` and `worksFor::LegalEntityName`.
+ *
+ * Returns the qualified name of the intent or relationship that [reference] names,
+ * or null if it names neither.
+ */
+fun Compiler.lookupIntentOrRelationshipName(reference: TypeReferenceContext, document: TaxiDocument): QualifiedName? {
+   val name = reference.qualifiedName().text
+   val intentName = lookupSymbolByName(name, reference, SymbolKind.INTENT).getOrNull()
+      ?.takeIf { document.containsIntent(it) }
+   val relationshipName = lookupSymbolByName(name, reference, SymbolKind.RELATIONSHIP).getOrNull()
+      ?.takeIf { document.containsRelationship(it) }
+   return (intentName ?: relationshipName)?.let { QualifiedName.from(it) }
 }

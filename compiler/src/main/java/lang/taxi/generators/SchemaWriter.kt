@@ -1,8 +1,11 @@
 package lang.taxi.generators
 
+import lang.taxi.NamespacedTaxiDocument
 import lang.taxi.TaxiDocument
 import lang.taxi.accessors.Accessor
 import lang.taxi.expressions.Expression
+import lang.taxi.ontology.Intent
+import lang.taxi.ontology.Relationship
 import lang.taxi.services.*
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.*
@@ -98,14 +101,19 @@ open class SchemaWriter(
             // typeDeclarations excludes any types in the schema that were present,
             // but we don't need to output. (eg., builtin types).
             // To prevent emitting empty schemas, check now and bail
-            if (typeDeclarations.isEmpty() && namespacedDoc.services.isEmpty()) {
+            if (typeDeclarations.isEmpty() && namespacedDoc.services.isEmpty()
+               && namespacedDoc.intents.isEmpty() && namespacedDoc.relationships.isEmpty()
+            ) {
                return@mapNotNull null
             }
 
-            val typesTaxiString = typeDeclarations.joinToString("\n\n").trim()
+            val relationshipDeclarations = namespacedDoc.relationships.map { generateRelationshipDeclaration(it, namespacedDoc.namespace) }
+            val intentDeclarations = namespacedDoc.intents.map { generateIntentDeclaration(it, namespacedDoc.namespace) }
+            val typesTaxiString = (typeDeclarations + relationshipDeclarations + intentDeclarations).joinToString("\n\n").trim()
 
             val requiredImportsInServices = findImportedTypesOnServices(namespacedDoc.services)
-            val requiredImports = (importedTypes + requiredImportsInServices).distinct()
+            val requiredImports = (importedTypes + requiredImportsInServices + findImportedRelationshipsInConcepts(namespacedDoc))
+               .distinctBy { it.qualifiedName }
             val imports = requiredImports.map { "import ${it.qualifiedName}" }
 
 
@@ -185,6 +193,16 @@ $taxiBlock
       }.distinct()
    }
 
+   /**
+    * A concept restriction names its relationship without a namespace (eg: `hasIssuer -> BondIssuer`),
+    * so a relationship from another namespace has to be imported.
+    */
+   private fun findImportedRelationshipsInConcepts(doc: NamespacedTaxiDocument): List<Relationship> {
+      return doc.types.filterIsInstance<Concept>()
+         .flatMap { concept -> concept.restrictions.map { it.relationship } }
+         .filter { it.toQualifiedName().namespace != doc.namespace }
+   }
+
    private fun getImportsAndTypes(doc: TaxiDocument): Pair<List<UnresolvedImportedType>, List<Type>> {
       val imports = doc.types.filterIsInstance<UnresolvedImportedType>()
       val types = doc.types.filter { it !is UnresolvedImportedType }
@@ -230,8 +248,59 @@ $operations
    }
 
    private fun generateOperationDeclaration(operation: Operation, namespace: String): String {
+      val returnType = operation.returnType.takeIf { it != VoidType.VOID }
+      val signature = generateSignature(operation.name, operation.parameters, returnType, operation.contract, namespace)
+      val satisfies = if (operation.satisfiedIntents.isNotEmpty()) {
+         " satisfies " + operation.satisfiedIntents.joinToString(", ") { nameRelativeTo(it, namespace) }
+      } else ""
+      val typeDoc = operation.typeDoc.asTypeDocBlock()
+      val annotations = generateAnnotations(operation)
+      val scope = if (!operation.scope.isDefault) operation.scope.token + " " else ""
+      return """$typeDoc
+$annotations
+${scope}operation $signature$satisfies""".trimIndent()
+         .trim()
+         .trimEmptyLines()
+   }
+
+   /**
+    * Written the same way as an operation, with `intent` in place of `operation`.
+    * eg: `write intent Purchase( request : ProductRequest ) : PurchaseConfirmation`
+    */
+   private fun generateIntentDeclaration(intent: Intent, namespace: String): String {
+      val signature = generateSignature(intent.toQualifiedName().typeName, intent.parameters, intent.returnType, intent.contract, namespace)
+      val scope = intent.scope?.let { it.token + " " } ?: ""
+      return """${intent.typeDoc.asTypeDocBlock()}
+${generateAnnotations(intent)}
+${scope}intent $signature""".trim()
+         .trimEmptyLines()
+   }
+
+   /**
+    * eg: `relationship worksFor : Person -> LegalEntity?`
+    */
+   private fun generateRelationshipDeclaration(relationship: Relationship, namespace: String): String {
+      val source = typeAsTaxi(relationship.source!!, namespace)
+      val target = typeAsTaxi(relationship.target!!, namespace, relationship.targetNullable)
+      return """${relationship.typeDoc.asTypeDocBlock()}
+${generateAnnotations(relationship)}
+relationship ${relationship.toQualifiedName().typeName} : $source -> $target""".trim()
+         .trimEmptyLines()
+   }
+
+   /**
+    * The part of an operation or intent after its keyword: the name, parameters, return type and return contract.
+    * eg: `findPerson( PersonId ) : Person`
+    */
+   private fun generateSignature(
+      name: String,
+      parameters: List<Parameter>,
+      returnType: Type?,
+      contract: OperationContract?,
+      namespace: String
+   ): String {
       var paramsHaveDocs = false
-      val paramsList = operation.parameters.map { param ->
+      val paramsList = parameters.map { param ->
          val constraintString = constraintString(param.constraints)
          val paramAnnotations = generateAnnotations(param) + " "
          val paramDocs = param.typeDoc.asTypeDocBlock()
@@ -252,23 +321,13 @@ $operations
          paramsList.joinToString(", ")
       }
 
-      val returnDeclaration = if (operation.returnType != VoidType.VOID) {
-         val returnType = typeAsTaxi(operation.returnType, namespace)
-         val returnContract = if (operation.contract != null) generateReturnContract(operation.contract!!) else ""
-         " : $returnType$returnContract"
+      val returnDeclaration = if (returnType != null) {
+         val returnContract = if (contract != null) generateReturnContract(contract) else ""
+         " : ${typeAsTaxi(returnType, namespace)}$returnContract"
       } else {
          ""
       }
-
-      val operationName = operation.name
-      val typeDoc = operation.typeDoc.asTypeDocBlock()
-      val annotations = generateAnnotations(operation)
-      val scope = if (!operation.scope.isDefault) operation.scope.token + " " else ""
-      return """$typeDoc
-$annotations
-${scope}operation $operationName( $params )$returnDeclaration""".trimIndent()
-         .trim()
-         .trimEmptyLines()
+      return "$name( $params )$returnDeclaration"
    }
 
    private fun generateReturnContract(contract: OperationContract): String {
@@ -293,8 +352,38 @@ ${scope}operation $operationName( $params )$returnDeclaration""".trimIndent()
          is EnumType -> generateEnumDeclaration(type, currentNamespace)
          is ArrayType -> "" // We don't generate top-level array types
          is TaxiStatementGenerator -> type.asTaxi()
+         is Concept -> generateConceptDeclaration(type, currentNamespace)
          else -> TODO("No schema writer defined for type $type")
       }
+   }
+
+   /**
+    * eg:
+    * ```
+    * concept Bond inherits Security {
+    *    CouponRate
+    *    MaturityDate?
+    *    hasIssuer -> BondIssuer
+    * }
+    * ```
+    */
+   private fun generateConceptDeclaration(type: Concept, currentNamespace: String): String {
+      val members = type.members.map { member ->
+         val memberType = typeAsTaxi(member.type, currentNamespace, member.nullable)
+         member.typeDoc.asTypeDocBlock() + generateAnnotations(member).appendNewlineIfNotEmpty() + memberType
+      }
+      val restrictions = type.restrictions.map { restriction ->
+         val target = typeAsTaxi(restriction.targetType, currentNamespace, restriction.nullable)
+         restriction.typeDoc.asTypeDocBlock() + generateAnnotations(restriction).appendNewlineIfNotEmpty() +
+            "${restriction.relationship.toQualifiedName().typeName} -> $target"
+      }
+      val body = (members + restrictions).joinToString("\n").prependIndent()
+      return """${type.typeDoc.asTypeDocBlock()}
+${generateAnnotations(type)}
+concept ${type.toQualifiedName().typeName.reservedWordEscaped()}${getInheritanceString(type, currentNamespace)} {
+$body
+}""".trim()
+         .trimEmptyLines()
    }
 
    private fun generateEnumDeclaration(type: EnumType, currentNamespace: String): String {
@@ -353,6 +442,9 @@ $enumValueDeclarations
          .joinToString(" ") { it.token }
 
       val inheritanceString = getInheritanceString(type, currentNamespace)
+      val satisfiesString = if (type.declaredSatisfies.isNotEmpty()) {
+         " satisfies " + type.declaredSatisfies.joinToString(", ") { nameRelativeTo(it, currentNamespace) }
+      } else ""
 
       // When writing formats, we only care about the ones declared on this type, not inherited elsewhere
       val inheritedFormats = type.inheritsFrom.flatMap { it.format ?: emptyList() }
@@ -361,10 +453,10 @@ $enumValueDeclarations
       val typeDoc = type.typeDoc.asTypeDocBlock()
       val annotations = generateAnnotations(type, declaredFormats)
 
-      val typeKind = if (type.fields.isEmpty()) "type" else "model"
+      val typeKind = if (type.fields.isEmpty() && type.declaredSatisfies.isEmpty()) "type" else "model"
       return """$typeDoc
          |$annotations
-         |$modifiers $typeKind ${type.toQualifiedName().typeName.reservedWordEscaped()}$inheritanceString $body"""
+         |$modifiers $typeKind ${type.toQualifiedName().typeName.reservedWordEscaped()}$inheritanceString$satisfiesString $body"""
          .trimMargin()
          .trimEmptyLines()
    }
@@ -389,10 +481,23 @@ $enumValueDeclarations
             accessorAsString(it)
          }
       } ?: ""
+      // eg: `satisfies Person::EmailAddress, worksFor`
+      val bindings = if (field.memberBindings.isNotEmpty()) {
+         " satisfies " + field.memberBindings.joinToString(", ") { binding ->
+            when (binding) {
+               is ConceptMemberBinding -> nameRelativeTo(binding.concept, currentNamespace) + "::" + typeAsTaxi(binding.memberType, currentNamespace)
+               is RelationshipBinding -> nameRelativeTo(binding.relationship, currentNamespace)
+            }
+         }
+      } else ""
       val annotations = generateAnnotations(field)
       val typeDoc = field.typeDoc.asTypeDocBlock()
 
-      return "$typeDoc $annotations ${field.name.reservedWordEscaped()} : $fieldTypeString $constraints $accessor".trim()
+      return "$typeDoc $annotations ${field.name.reservedWordEscaped()} : $fieldTypeString $constraints$bindings $accessor".trim()
+   }
+
+   private fun nameRelativeTo(named: Named, currentNamespace: String): String {
+      return named.toQualifiedName().qualifiedRelativeTo(currentNamespace)
    }
 
    private fun accessorAsString(accessor: Accessor): String {

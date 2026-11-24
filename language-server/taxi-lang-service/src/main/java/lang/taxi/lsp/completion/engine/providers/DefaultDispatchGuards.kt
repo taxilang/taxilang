@@ -42,6 +42,22 @@ internal fun CompletionContext.isInsideImportStatement(node: ParserRuleContext):
 }
 
 /**
+ * True when the caret sits in a `satisfies` list - on a model, an operation or a field.
+ * eg: `model Employee satisfies <caret>`
+ *
+ * While the list is still being typed it doesn't parse as a `satisfies` clause, so the text before the
+ * caret on the same line is checked as well.
+ */
+internal fun CompletionContext.isInsideSatisfies(node: ParserRuleContext): Boolean {
+   return node.ancestorOfType(TaxiParser.SatisfiesClauseContext::class.java) != null ||
+      node.ancestorOfType(TaxiParser.MemberBindingContext::class.java) != null ||
+      lineTextBeforeCaret?.let { SATISFIES_LIST_BEFORE_CARET.containsMatchIn(it) } == true
+}
+
+/** `satisfies`, then any names already in the list, then the name being typed. */
+private val SATISFIES_LIST_BEFORE_CARET = Regex("""\bsatisfies\s+([\w.:]+\s*,\s*)*[\w.]*$""")
+
+/**
  * The nearest ancestor of [type] (or [node] itself), searching strictly upward. Unlike
  * `searchUpForRule`, this never matches a sibling/child node, so a caret in a field does not resolve
  * an unrelated annotation or import declared elsewhere in the same document.

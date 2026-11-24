@@ -44,6 +44,20 @@ class TypeAndFunctionCompletionProvider(
       val typeCompletions = typeCompletionBuilder.getTypes(context.typeRepository, context.decorators)
       val functionCompletions =
          functionCompletionProvider.buildFunctions(context.compilationResult.documentOrEmpty, context.decorators)
-      return typeCompletions + functionCompletions
+      return typeCompletions + functionCompletions + satisfiesCompletions(context, node)
+   }
+
+   /**
+    * A `satisfies` list can name intents (on an operation) and relationships (on a model or field),
+    * as well as concepts.  Concepts are types, so they're already in the type list.
+    */
+   private fun satisfiesCompletions(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> {
+      if (!context.isInsideSatisfies(node)) return emptyList()
+      val relationships = listOfNotNull(context.lastSuccessfulCompilation?.document, context.document)
+         .flatMap { it.relationships }
+         .distinctBy { it.qualifiedName }
+      return (context.queryDataSource.intents() + relationships).map { token ->
+         typeCompletionBuilder.buildCompletionItem(token, token.toQualifiedName(), context.decorators)
+      }
    }
 }

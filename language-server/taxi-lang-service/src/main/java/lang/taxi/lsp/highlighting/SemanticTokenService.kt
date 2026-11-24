@@ -3,6 +3,12 @@ package lang.taxi.lsp.highlighting
 import lang.taxi.TaxiDocument
 import lang.taxi.TaxiLexer
 import lang.taxi.TaxiParser
+import lang.taxi.TaxiParser.ConceptDeclarationContext
+import lang.taxi.TaxiParser.ConceptMemberContext
+import lang.taxi.TaxiParser.IdentifierContext
+import lang.taxi.TaxiParser.IntentDeclarationContext
+import lang.taxi.TaxiParser.OperationSignatureContext
+import lang.taxi.TaxiParser.RelationshipDeclarationContext
 import lang.taxi.TaxiParser.TypeKindContext
 import lang.taxi.lsp.CompilationResult
 import lang.taxi.lsp.utils.compiledPolicyTarget
@@ -82,6 +88,10 @@ class SemanticTokenService {
          "excluding",
          "call",
          "with",
+         "concept",
+         "intent",
+         "relationship",
+         "satisfies",
       )
       val tokensToIndex: Map<TaxiSemanticTokenType, Int> = TaxiSemanticTokenType.values()
          .associateWith { SemanticTokenTypes.ALL.indexOf(it.tokenType) }
@@ -154,6 +164,8 @@ class SemanticTokenService {
                   token.type == TaxiLexer.BooleanLiteral -> TaxiSemanticTokenType.NUMERIC_LITERAL
                   token.type == TaxiLexer.DecimalLiteral -> TaxiSemanticTokenType.NUMERIC_LITERAL
                   token.type == TaxiLexer.StringLiteral -> TaxiSemanticTokenType.STRING_LITERAL
+                  // Soft keywords (like `table` or `intent`) can also be used as names.  Only colour them as keywords when they aren't.
+                  child.parent is IdentifierContext -> getIdentifierKind(child, token, documents)
                   keywords.contains(token.text) -> TaxiSemanticTokenType.KEYWORD
 
                   else -> {
@@ -194,9 +206,15 @@ class SemanticTokenService {
       if (policyTarget != null) {
          policyTargetTokenType(child, policyTarget, documents)?.let { return it }
       }
+      // The rule that this name belongs to - eg: the declaration it names
+      val owner = (child.parent as? IdentifierContext)?.parent
       return when {
          child.parent is TypeKindContext && token.text == "model" -> TaxiSemanticTokenType.MODEL
          child.parent is TypeKindContext && token.text == "type" -> TaxiSemanticTokenType.TYPE
+         owner is ConceptDeclarationContext -> TaxiSemanticTokenType.CONCEPT
+         owner is OperationSignatureContext && owner.parent is IntentDeclarationContext -> TaxiSemanticTokenType.INTENT
+         // A relationship's declaration, or a concept narrowing a relationship's target (hasIssuer -> BondIssuer)
+         owner is RelationshipDeclarationContext || owner is ConceptMemberContext -> TaxiSemanticTokenType.RELATIONSHIP
          else -> {
             // Unhandled - add a mapping for this
             // THis is a default.

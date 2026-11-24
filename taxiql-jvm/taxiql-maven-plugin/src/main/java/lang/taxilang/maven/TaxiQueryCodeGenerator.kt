@@ -17,6 +17,7 @@ import lang.taxi.query.Parameter
 import lang.taxi.query.QueryMode
 import lang.taxi.query.TaxiQlQuery as CompilerQuery
 import lang.taxi.types.ArrayType
+import lang.taxi.types.Concept
 import lang.taxi.types.ObjectType
 import lang.taxi.types.PrimitiveType
 import lang.taxi.types.QualifiedName
@@ -31,6 +32,11 @@ import javax.lang.model.element.Modifier
 private val UNARY_QUERY_CLASS = ClassName.get("lang.taxilang.jvm.core", "UnaryTaxiQlQuery")
 private val STREAMABLE_QUERY_CLASS = ClassName.get("lang.taxilang.jvm.core", "StreamableTaxiQlQuery")
 private val TYPE_REFERENCE_CLASS = ClassName.get("com.fasterxml.jackson.core.type", "TypeReference")
+private val MAP_OF_STRING_TO_OBJECT = ParameterizedTypeName.get(
+   ClassName.get("java.util", "Map"),
+   ClassName.get("java.lang", "String"),
+   ClassName.get("java.lang", "Object"),
+)
 
 /**
  * Compiles `.taxiql` query sources against a Taxi schema and generates Java source files.
@@ -41,6 +47,8 @@ private val TYPE_REFERENCE_CLASS = ClassName.get("com.fasterxml.jackson.core.typ
  *   - `stream { … }` → `implements StreamableTaxiQlQuery<T>`
  *   - `find { T }` → `implements UnaryTaxiQlQuery<T>`
  *   - `find { T[] }` → `implements UnaryTaxiQlQuery<List<T>>, StreamableTaxiQlQuery<T>`
+ *   - `find { C }`, where `C` is a concept → `implements UnaryTaxiQlQuery<Map<String, Object>>`.
+ *     A concept has no class of its own: the query returns whichever model satisfies it.
  *
  * This class is intentionally decoupled from Maven so that it can be unit-tested directly.
  */
@@ -97,10 +105,10 @@ class TaxiQueryCodeGenerator(private val schema: TaxiDocument) {
       // A non-streaming query that returns a collection should expose both interfaces
       val isArray = !isStream && returnType is ArrayType
 
-      val resultClassName: ClassName = if (element.anonymous) {
-         ClassName.get(queryName.namespace, "${queryName.typeName}Result")
-      } else {
-         ClassName.bestGuess(element.qualifiedName)
+      val resultClassName: TypeName = when {
+         element.anonymous -> ClassName.get(queryName.namespace, "${queryName.typeName}Result")
+         element is Concept -> MAP_OF_STRING_TO_OBJECT
+         else -> ClassName.bestGuess(element.qualifiedName)
       }
 
       val queryClassName = "${queryName.typeName}Query"
@@ -178,7 +186,7 @@ class TaxiQueryCodeGenerator(private val schema: TaxiDocument) {
    /**
     * `@Override public TypeReference<T> getStreamType() { return new TypeReference<T>() {}; }`
     */
-   private fun streamTypeMethod(elementClass: ClassName): MethodSpec {
+   private fun streamTypeMethod(elementClass: TypeName): MethodSpec {
       val typeRef = ParameterizedTypeName.get(TYPE_REFERENCE_CLASS, elementClass)
       return MethodSpec.methodBuilder("getStreamType")
          .addModifiers(Modifier.PUBLIC)
@@ -224,11 +232,7 @@ class TaxiQueryCodeGenerator(private val schema: TaxiDocument) {
    // -------------------------------------------------------------------------
 
    private fun argumentsMethod(parameters: List<Parameter>): MethodSpec {
-      val mapType = ParameterizedTypeName.get(
-         ClassName.get("java.util", "Map"),
-         ClassName.get("java.lang", "String"),
-         ClassName.get("java.lang", "Object"),
-      )
+      val mapType = MAP_OF_STRING_TO_OBJECT
       val builder = MethodSpec.methodBuilder("getArguments")
          .addModifiers(Modifier.PUBLIC)
          .addAnnotation(Override::class.java)

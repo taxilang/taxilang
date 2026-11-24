@@ -156,6 +156,9 @@ class TokenStore(
          is TaxiParser.PolicyDeclarationContext -> context.identifier().fullyQualified()
          is TaxiParser.NamedQueryContext -> context.queryName().identifier().fullyQualified()
          is TaxiParser.AnnotationTypeDeclarationContext -> context.identifier().fullyQualified()
+         is TaxiParser.ConceptDeclarationContext -> context.identifier().fullyQualified()
+         is TaxiParser.IntentDeclarationContext -> context.operationSignature().identifier().fullyQualified()
+         is TaxiParser.RelationshipDeclarationContext -> context.identifier().fullyQualified()
          is TaxiParser.InlineInheritedTypeContext -> {
             val fieldDeclaration = context.searchUpForRule<TaxiParser.FieldTypeDeclarationContext>()
             val declaredTypeName = fieldDeclaration?.typeExpression()?.nullableTypeReference()?.typeReference()

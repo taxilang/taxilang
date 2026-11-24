@@ -3,6 +3,7 @@ package lang.taxi.generators
 import com.winterbe.expekt.should
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
+import lang.taxi.testing.TestHelpers
 import lang.taxi.testing.shouldCompileTheSameAs
 import org.junit.jupiter.api.Test
 import kotlin.test.fail
@@ -378,6 +379,129 @@ annotation GeneratedSource {
          }
       """.trimIndent()
       generated.shouldCompileTheSameAs(expected)
+   }
+
+   @Test
+   fun `outputs concepts, relationships and restrictions`() {
+      val upstream = """
+         namespace fbc {
+            type Isin inherits String
+            type SecurityName inherits String
+            type LegalEntityId inherits String
+            type LegalEntityName inherits String
+
+            concept Security { Isin, SecurityName }
+            concept Issuer   { LegalEntityId, LegalEntityName }
+            [[ The issuer of a security ]]
+            relationship hasIssuer: Security -> Issuer?
+         }
+      """.trimIndent()
+      val downstream = """
+         import fbc.Security
+         import fbc.Issuer
+         import fbc.hasIssuer
+         namespace sec {
+            type CreditRating inherits String
+            type CouponRate inherits Decimal
+            type MaturityDate inherits Date
+            type Price inherits Decimal
+            type PhoneNumber inherits String
+
+            [[ An issuer with a credit rating ]]
+            @Rated
+            concept BondIssuer inherits Issuer { CreditRating }
+            concept Bond inherits Security {
+               [[ The annual coupon ]]
+               CouponRate,
+               MaturityDate?,
+               PhoneNumber[],
+               hasIssuer -> BondIssuer
+            }
+
+            model RefDataIssuer satisfies BondIssuer { id: fbc.LegalEntityId, name: fbc.LegalEntityName, rating: CreditRating }
+            model RefDataBond satisfies Bond, hasIssuer {
+               isin:     fbc.Isin
+               name:     fbc.SecurityName
+               coupon:   CouponRate
+               maturity: MaturityDate
+               phones:   PhoneNumber[]
+               issuer:   RefDataIssuer
+            }
+            model PricedBond satisfies Bond {
+               isin: fbc.Isin, name: fbc.SecurityName, coupon: CouponRate, maturity: MaturityDate, phones: PhoneNumber[], price: Price
+            }
+            model LegacyIssuance satisfies hasIssuer {
+               isin: fbc.Isin, name: fbc.SecurityName, issuerId: fbc.LegalEntityId, issuerName: fbc.LegalEntityName
+            }
+         }
+      """.trimIndent()
+      val schema = Compiler.forStrings(upstream, downstream).compile()
+      // Each namespace is written as its own source, with the imports it needs (eg: `import fbc.hasIssuer`)
+      val generated = SchemaWriter().generateSchemas(listOf(schema), SchemaWriter.ImportLocation.WriteImportsInline)
+      generated.single { it.contains("namespace sec") }.should.contain("import fbc.hasIssuer")
+      TestHelpers.expectToCompileTheSame(generated, listOf(upstream, downstream))
+   }
+
+   @Test
+   fun `outputs field bindings`() {
+      val source = """
+         type FirstName inherits String
+         type LastName inherits String
+         type DateOfBirth inherits Date
+         type EmailAddress inherits String
+         type PhoneNumber inherits String
+         type LegalEntityName inherits String
+
+         concept Person { FirstName, LastName, DateOfBirth, EmailAddress?, PhoneNumber[] }
+         concept LegalEntity { LegalEntityName }
+         relationship worksFor: Person -> LegalEntity?
+         relationship banksWith: Person -> LegalEntity[]
+
+         model Employer satisfies LegalEntity { name: LegalEntityName }
+
+         model Contact satisfies Person, worksFor, banksWith {
+            first: FirstName
+            last: LastName
+            dob: DateOfBirth
+            primary: EmailAddress satisfies Person::EmailAddress
+            secondary: EmailAddress
+            phones: PhoneNumber[]
+            employer: Employer? satisfies worksFor
+            banks: Employer[] satisfies banksWith
+         }
+      """.trimIndent()
+      val generated = source.compileAndRegenerateSource()
+      generated.shouldCompileTheSameAs(source)
+      generated.should.contain("satisfies Person::EmailAddress")
+   }
+
+   @Test
+   fun `outputs intents and the operations that satisfy them`() {
+      val source = """
+         type ProductSku inherits String
+         type CustomerId inherits String
+         type Quantity inherits Int
+         type OrderId inherits String
+
+         concept ProductRequest { ProductSku, CustomerId, Quantity }
+         concept PurchaseConfirmation { OrderId, ProductSku, Quantity }
+
+         [[ Purchase a product on behalf of a customer. ]]
+         write intent Purchase(request: ProductRequest): PurchaseConfirmation( ProductSku == request::ProductSku )
+         intent LookupOrder(OrderId): PurchaseConfirmation
+         intent Ping()
+
+         parameter model PurchaseOrder { sku: ProductSku, customer: CustomerId }
+         model PurchaseResponse satisfies PurchaseConfirmation { id: OrderId, sku: ProductSku, quantity: Quantity }
+
+         service PurchasingApi {
+            write operation doPurchase(PurchaseOrder, Quantity): PurchaseResponse satisfies Purchase
+            @UncheckedContract(reason = "Looked up by id")
+            operation lookup(OrderId): PurchaseResponse satisfies LookupOrder
+         }
+      """.trimIndent()
+      val generated = source.compileAndRegenerateSource()
+      generated.shouldCompileTheSameAs(source)
    }
 
 }

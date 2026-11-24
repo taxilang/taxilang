@@ -138,6 +138,16 @@ export type FilmId = number;
 export type PersonName = string;
             """.trimIndent())
       }
+
+      it("should describe a concept as any object") {
+         generatedTypescript("Person", """
+            type FirstName inherits String
+            concept Person { FirstName }
+         """)
+            .shouldGenerate("""
+export type Person = Record<string, unknown>;
+""".trimIndent())
+      }
    }
 
    xit("can generate typescript renaming the type of an anonymous type") {

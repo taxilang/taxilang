@@ -9,6 +9,7 @@ import lang.taxi.types.Annotation
 import lang.taxi.types.ArrayType
 import lang.taxi.types.Arrays
 import lang.taxi.types.CompilationUnit
+import lang.taxi.types.Concept
 import lang.taxi.types.Compiled
 import lang.taxi.types.Documented
 import lang.taxi.types.ImportableToken
@@ -83,15 +84,25 @@ data class TaxiQlQuery(
       }
 
 
+   /**
+    * The model the query projects to, or null if it doesn't project.
+    *
+    * Also null when it projects to a concept: a concept has no fields of its own, and the values
+    * are models that satisfy it, which are only known at runtime.  Read each value's own type instead.
+    */
    val projectedObjectType: ObjectType?
       get() {
-         return when (projectedType) {
+         val projected = when (projectedType) {
+            is StreamType -> projectedType.type
+            is ArrayType -> projectedType.type
+            else -> projectedType
+         }
+         return when (projected) {
             null -> null
-            is StreamType -> projectedType.type as ObjectType
-            is ArrayType -> projectedType.type as ObjectType
-            is ObjectType -> projectedType
+            is Concept -> null
+            is ObjectType -> projected
             else -> {
-               error("Cannot cast ${projectedType::class.simpleName} to ObjectType")
+               error("Cannot cast ${projected::class.simpleName} to ObjectType")
             }
          }
       }

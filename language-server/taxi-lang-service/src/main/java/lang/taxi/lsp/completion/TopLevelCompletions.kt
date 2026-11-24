@@ -85,7 +85,59 @@ object TopLevelCompletions {
         label = "service"
     }
 
+    private val concept = CompletionItem().apply {
+        insertText = """concept $1 {
+            |   $0
+            |}""".trimMargin()
+        kind = CompletionItemKind.Interface
+        insertTextFormat = InsertTextFormat.Snippet
+        documentation = Either.forRight(markdown("""Defines a new concept - a set of things that belong together,
+            |without saying how they're structured. Models satisfy concepts.
+            |
+            |examples:
+            |
+            |```
+            |concept Person {
+            |   FirstName,
+            |   EmailAddress?
+            |}
+            |```
+        """.trimMargin()))
+        label = "concept"
+    }
+
+    private val intent = CompletionItem().apply {
+        insertText = """intent $1($2): $0"""
+        kind = CompletionItemKind.Function
+        insertTextFormat = InsertTextFormat.Snippet
+        documentation = Either.forRight(markdown("""Defines an intent - an action, independent of the operations that perform it.
+            |Operations satisfy intents, and queries can `call` them.
+            |
+            |examples:
+            |
+            |```
+            |write intent Purchase(ProductSku): OrderId
+            |```
+        """.trimMargin()))
+        label = "intent"
+    }
+
+    private val relationship = CompletionItem().apply {
+        insertText = """relationship $1: $2 -> $0"""
+        kind = CompletionItemKind.Property
+        insertTextFormat = InsertTextFormat.Snippet
+        documentation = Either.forRight(markdown("""Defines a relationship between two concepts.
+            |
+            |examples:
+            |
+            |```
+            |relationship worksFor: Person -> LegalEntity?
+            |```
+        """.trimMargin()))
+        label = "relationship"
+    }
+
     val topLevelCompletionItems: List<CompletionItem> = listOf(
-            type, enum, typeAlias, service, model
+            type, enum, typeAlias, service, model, concept, intent, relationship
     )
 }

@@ -1,0 +1,22 @@
+# `field: Type satisfies <caret>` - a field binds to a concept member or a relationship, so concepts and
+# relationships are offered.
+source: |
+  type ProductSku inherits String
+  type OrderId inherits String
+  type FirstName inherits String
+  type LegalEntityName inherits String
+  concept Person { FirstName }
+  concept LegalEntity { LegalEntityName }
+  relationship worksFor: Person -> LegalEntity?
+  write intent Purchase(ProductSku): OrderId
+  model Confirmation { orderId: OrderId }
+  service PurchasingApi {
+     write operation buy(ProductSku): Confirmation satisfies Purchase
+  }
+  model Employee satisfies Person, worksFor {
+     name: FirstName satisfies <caret>
+  }
+expect:
+  contains:
+    - "Person"
+    - "worksFor"

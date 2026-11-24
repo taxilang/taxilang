@@ -18,6 +18,15 @@ export const SidebarLinks = [
     ],
   },
   {
+    title: 'Describing your domain',
+    links: [
+      {title: 'Overview', href: '/docs/language/ontology'},
+      {title: 'Concepts', href: '/docs/language/concepts'},
+      {title: 'Intents', href: '/docs/language/intents'},
+      {title: 'Relationships', href: '/docs/language/relationships'},
+    ],
+  },
+  {
     title: 'Working with data',
     links: [
       {title: 'Querying', href: '/docs/taxiql/querying'},
