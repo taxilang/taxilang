@@ -183,6 +183,19 @@ class NamingProfileAndReportSpec : DescribeSpec({
          result.shouldCompileWithoutErrors()
          result.document.relationships.single().qualifiedName shouldBe "acme.fi.BondFi"
       }
+
+      // Found importing QUDT, whose qudt:EnumeratedValue inherits dtype:EnumeratedValue
+      it("N-02 a term in no namespace that shares a name with a namespaced term gets a suffix, as the namespace would hide it") {
+         val result = importTurtle(
+            """
+            fi:Instrument a owl:Class ; rdfs:subClassOf <https://other.example/dtype#Instrument> .
+            <https://other.example/dtype#Instrument> a owl:Class .
+            """
+         )
+         result.shouldCompileWithoutErrors()
+         result.document.concept("acme.fi.Instrument").inheritsFrom.map { it.qualifiedName } shouldBe listOf("InstrumentDtype")
+         result.report.entries(ReportCode.NAME_COLLISION).single().taxiNames shouldBe listOf("Instrument", "InstrumentDtype")
+      }
    }
 
    describe("N-03 the profile file") {
