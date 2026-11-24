@@ -8,6 +8,7 @@ import lang.taxi.lsp.completion.engine.providers.EnumAndSynonymCompletionProvide
 import lang.taxi.lsp.completion.engine.providers.ExpressionCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.ImportStatementCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.MethodCallCompletionProvider
+import lang.taxi.lsp.completion.engine.providers.OntologyCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.PolicyCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.QueryCallCompletionProvider
 import lang.taxi.lsp.completion.engine.providers.QueryKeywordCompletionProvider
@@ -70,6 +71,9 @@ class CompletionProviderRegistry(
          // Policy targets (`against <caret>`, `against Svc::<caret>`) and rule keywords. The generic
          // type/function provider stands down in the target position.
          PolicyCompletionProvider(typeCompletionBuilder),
+         // Concept bodies, relationship declarations, and `::` after a concept or relationship.
+         // The generic type/function provider stands down in these slots.
+         OntologyCompletionProvider(typeCompletionBuilder),
          TopLevelCompletionProvider(),
          TypeAndFunctionCompletionProvider(typeCompletionBuilder),
       )

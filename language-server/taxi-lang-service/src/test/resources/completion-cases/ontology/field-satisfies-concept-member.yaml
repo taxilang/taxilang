@@ -1,0 +1,21 @@
+# `field: Type satisfies Person::<caret>` - binding a field to a member of Person, so only Person's
+# members (including those it inherits) are offered.
+source: |
+  type FirstName inherits String
+  type EmailAddress inherits String
+  type PhoneNumber inherits String
+  type LegalEntityName inherits String
+  concept Contactable { PhoneNumber? }
+  concept Person inherits Contactable { FirstName, EmailAddress? }
+  concept LegalEntity { LegalEntityName }
+  model Contact satisfies Person {
+     first: FirstName
+     primary: EmailAddress satisfies Person::<caret>
+     secondary: EmailAddress?
+  }
+expect:
+  contains:
+    - "EmailAddress"
+    - "FirstName"
+    - "PhoneNumber"
+  exact: true

@@ -17,9 +17,12 @@ class HoverServiceSpec : DescribeSpec({
       |type OrderId inherits String
       |type FirstName inherits String
       |type LegalEntityName inherits String
+      |type EmailAddress inherits String
+      |type Isin inherits String
       |
+      |concept Party { EmailAddress? }
       |[[ A human being ]]
-      |concept Person { FirstName }
+      |concept Person inherits Party { FirstName }
       |concept LegalEntity { LegalEntityName }
       |
       |[[ The organisation that a person works for ]]
@@ -31,11 +34,27 @@ class HoverServiceSpec : DescribeSpec({
       |model HrEmployer satisfies LegalEntity { name: LegalEntityName }
       |model HrEmployee satisfies Person, worksFor {
       |   first: FirstName
+      |   primary: EmailAddress satisfies Person::EmailAddress
+      |   secondary: EmailAddress?
       |   employer: HrEmployer?
       |}
       |model Confirmation { orderId: OrderId }
       |service PurchasingApi {
+      |   [[ Buys it now ]]
       |   write operation buy(ProductSku): Confirmation satisfies Purchase
+      |}
+      |
+      |concept Issuer { LegalEntityName }
+      |concept BondIssuer inherits Issuer { LegalEntityName }
+      |concept Security { Isin }
+      |relationship hasIssuer: Security -> Issuer?
+      |concept Bond inherits Security {
+      |   Isin,
+      |   hasIssuer -> BondIssuer
+      |}
+      |
+      |find { HrEmployee } as {
+      |   employerName: LegalEntityName? = worksFor::LegalEntityName
       |}
       |
       |given { ProductSku = 'ABC-123' }
@@ -84,6 +103,53 @@ class HoverServiceSpec : DescribeSpec({
       it("shows a relationship where it is declared") {
          val docs = hoverAt(positionOf("worksFor: Person", "worksFor"))
          docs.shouldStartWith("## relationship worksFor")
+      }
+
+      it("shows the member type in a field binding") {
+         val docs = hoverAt(positionOf("satisfies Person::EmailAddress", "EmailAddress"))
+         docs.shouldStartWith("## type EmailAddress")
+      }
+
+      it("shows a relationship that is followed in a query") {
+         val docs = hoverAt(positionOf("= worksFor::LegalEntityName", "worksFor"))
+         docs.shouldStartWith("## relationship worksFor")
+      }
+
+      it("shows the member type after a relationship that is followed in a query") {
+         val docs = hoverAt(positionOf("= worksFor::LegalEntityName", "LegalEntityName"))
+         docs.shouldStartWith("## type LegalEntityName")
+      }
+
+      it("shows the relationship that a concept narrows") {
+         val docs = hoverAt(positionOf("hasIssuer -> BondIssuer", "hasIssuer"))
+         docs.shouldStartWith("## relationship hasIssuer")
+      }
+
+      it("lists the concepts and relationships that a model satisfies") {
+         val docs = hoverAt(positionOf("model HrEmployee", "HrEmployee"))
+         docs.shouldStartWith("## model HrEmployee")
+         docs.shouldContain("### Satisfies\n\n * Person\n * worksFor")
+      }
+
+      it("lists a concept's members, including inherited ones, and the relationships that start from it") {
+         val docs = hoverAt(positionOf("concept Person", "Person"))
+         docs.shouldStartWith("## concept Person")
+         docs.shouldContain("### Members\n\n * EmailAddress?\n * FirstName")
+         docs.shouldContain("### Inheritance")
+         docs.shouldContain("### Relationships\n\n * worksFor: Person -> LegalEntity?")
+      }
+
+      it("shows a relationship that a concept narrows with its narrowed target") {
+         val docs = hoverAt(positionOf("concept Bond inherits Security", "Bond"))
+         docs.shouldContain("### Relationships\n\n * hasIssuer: Security -> BondIssuer")
+      }
+
+      it("shows the intents that an operation satisfies") {
+         val docs = hoverAt(positionOf("write operation buy", "buy"))
+         docs.shouldStartWith("## operation buy")
+         docs.shouldContain("write operation buy(ProductSku): Confirmation")
+         docs.shouldContain("Buys it now")
+         docs.shouldContain("### Satisfies\n\n * Purchase")
       }
    }
 })

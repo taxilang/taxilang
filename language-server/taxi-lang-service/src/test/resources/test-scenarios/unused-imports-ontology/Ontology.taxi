@@ -1,0 +1,18 @@
+namespace demo {
+   type FirstName inherits String
+   type EmailAddress inherits String
+   type LegalEntityName inherits String
+   type ProductSku inherits String
+   type OrderId inherits String
+   type PhoneNumber inherits String
+
+   concept Person {
+      FirstName,
+      EmailAddress?
+   }
+   concept LegalEntity {
+      LegalEntityName
+   }
+   relationship worksFor: Person -> LegalEntity?
+   write intent Purchase(ProductSku): OrderId
+}
