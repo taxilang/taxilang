@@ -1,3 +1,10 @@
+include:
+   # Lints design-notes/ and links a preview of them as a site from MRs that change them.
+   # See https://gitlab.com/vyne/design-notes-viewer.
+   - component: gitlab.com/vyne/design-notes-viewer/preview@0.1.1
+     inputs:
+        image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/node:22
+
 variables:
    # This will supress any download for dependencies and plugins or upload messages which would clutter the console log.
    # `showDateTime` will show the passed time in milliseconds. You need to specify `--batch-mode` to make this work.

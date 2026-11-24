@@ -12,6 +12,14 @@ Documentation for the project is located in the `docs2.0` directory. This is a N
 
 When updating documentation, look for the corresponding Markdown/MDX file in these directories.
 
+## Design notes
+
+Design notes live in `design-notes/` as Markdown, never HTML or MDX. Before writing one, read the
+conventions (status badges, spec IDs, `:::compare` for side-by-side code, `> [!NOTE]` callouts,
+mermaid) with `npx @orbitalhq/design-notes-viewer guide`, and run
+`npx @orbitalhq/design-notes-viewer lint` after. `npx @orbitalhq/design-notes-viewer dev` serves the
+notes as a site.
+
 ## Commit Conventions
 
 The project uses conventional commits for version control. When making commits:
