@@ -1,0 +1,599 @@
+package lang.taxi
+
+import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeInstanceOf
+import lang.taxi.expressions.RelationshipTraversal
+import lang.taxi.ontology.Cardinality
+import lang.taxi.ontology.EffectiveSignature
+import lang.taxi.query.TaxiQlQuery
+import lang.taxi.testing.TestHelpers
+import lang.taxi.types.MemberTypeReferenceExpression
+
+/**
+ * Relationships without a fixed source (or target), where concepts list the relationships they take part in.
+ * eg:
+ * ```
+ * relationship isIssuedBy -> Issuer[]
+ * concept FinancialInstrument { isIssuedBy }
+ * concept InsurancePolicy { isIssuedBy -> Insurer[] }
+ * ```
+ */
+class RelationshipParticipationSpec : DescribeSpec({
+   val scalars = """
+      type Isin inherits String
+      type PolicyNumber inherits String
+      type LicenseNumber inherits String
+      type LegalEntityId inherits String
+      type LegalEntityName inherits String
+      type InsurerCode inherits String
+      type LicensorCode inherits String
+   """.trimIndent()
+
+   val issuers = """
+      $scalars
+      concept Issuer   { LegalEntityId, LegalEntityName }
+      concept Insurer inherits Issuer { InsurerCode }
+      concept Licensor inherits Issuer { LicensorCode }
+   """.trimIndent()
+
+   fun List<CompilationError>.withCode(errorCode: ErrorCodes): List<CompilationError> {
+      shouldHaveErrorCode(errorCode)
+      return filter { it.errorCode == errorCode.errorCode }
+   }
+
+   fun String.errorsOf(): List<CompilationError> = this.validated().errors()
+
+   fun TaxiDocument.participants(relationship: String): List<String> =
+      satisfaction.participants(relationship(relationship)).map { it.qualifiedName }
+
+   fun TaxiDocument.signature(relationship: String, vararg concepts: String): EffectiveSignature =
+      satisfaction.effectiveSignature(relationship(relationship), concepts.map { concept(it) })
+
+   fun String.query(): TaxiQlQuery {
+      val (messages, queries) = Compiler(this, config = TestCompilerOptions.config).queriesWithErrorMessages()
+      messages.errors().map { "${it.errorCode}: ${it.detailMessage}" }.shouldBeEmpty()
+      return queries.single()
+   }
+
+   fun TaxiQlQuery.traversal(fieldName: String): RelationshipTraversal {
+      return projectedObjectType!!.field(fieldName).accessor.shouldBeInstanceOf<MemberTypeReferenceExpression>()
+         .sourceExpression.shouldBeInstanceOf<RelationshipTraversal>()
+   }
+
+   describe("a relationship's source is optional") {
+      it("compiles a relationship with no source") {
+         val doc = """
+            $issuers
+            relationship isIssuedBy -> Issuer[]
+            concept FinancialInstrument { Isin, isIssuedBy }
+         """.compiled()
+         val relationship = doc.relationship("isIssuedBy")
+         relationship.source.shouldBeNull()
+         relationship.declaredTarget.toString().shouldBe("Issuer[]")
+      }
+
+      it("still compiles a relationship with a source") {
+         val doc = """
+            $issuers
+            concept FinancialInstrument { Isin }
+            relationship isIssuedBy: FinancialInstrument -> Issuer[]
+         """.compiled()
+         doc.relationship("isIssuedBy").source.shouldBe(doc.concept("FinancialInstrument"))
+      }
+
+      it("still rejects a source that isn't a single concept") {
+         """
+            $issuers
+            concept FinancialInstrument { Isin }
+            relationship isIssuedBy: FinancialInstrument[] -> Issuer[]
+         """.errorsOf().shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_INVALID_SOURCE)
+      }
+   }
+
+   describe("a declared source is shorthand for the source listing the relationship") {
+      fun systems(relationshipDeclaration: String, instrumentBody: String) = """
+         $issuers
+         concept FinancialInstrument { $instrumentBody }
+         $relationshipDeclaration
+         concept Bond inherits FinancialInstrument { isIssuedBy -> Insurer }
+
+         model RefIssuer satisfies Insurer { id: LegalEntityId, name: LegalEntityName, code: InsurerCode }
+         model RefBond satisfies Bond, isIssuedBy { isin: Isin, issuer: RefIssuer }
+         model PricedBond satisfies Bond { isin: Isin }
+
+         find { PricedBond } as {
+            issuer: LegalEntityName = isIssuedBy::LegalEntityName
+         }
+      """.trimIndent()
+
+      val shorthand = systems("relationship isIssuedBy: FinancialInstrument -> Issuer[]", "Isin")
+      val longhand = systems("relationship isIssuedBy -> Issuer[]", "Isin, isIssuedBy")
+
+      it("both forms compile without errors") {
+         shorthand.errorsOf().shouldBeEmpty()
+         longhand.errorsOf().shouldBeEmpty()
+      }
+
+      it("both forms have the same participants, signatures, realisers and traversals") {
+         val docs = listOf(shorthand, longhand).map { Compiler(it, config = TestCompilerOptions.config).compile() }
+         docs.forEach { doc ->
+            doc.participants("isIssuedBy").shouldContainExactlyInAnyOrder("FinancialInstrument", "Bond")
+            doc.signature("isIssuedBy", "FinancialInstrument").toString().shouldBe("Issuer[]")
+            doc.signature("isIssuedBy", "Bond").toString().shouldBe("Insurer")
+            doc.satisfaction.realisers(doc.relationship("isIssuedBy")).map { it.model.qualifiedName to it.targetPath?.dottedPath }
+               .shouldContainExactly("RefBond" to "issuer")
+         }
+         val traversals = listOf(shorthand, longhand).map { it.query().traversal("issuer") }
+         traversals.map { it.signature.toString() }.shouldContainExactly("Insurer", "Insurer")
+         traversals.map { it.signature.cardinality }.shouldContainExactly(Cardinality.One, Cardinality.One)
+      }
+   }
+
+   describe("a concept body can list a relationship it takes part in") {
+      it("a bare name is a relationship, not a member") {
+         val doc = """
+            $issuers
+            relationship isIssuedBy -> Issuer[]
+            concept FinancialInstrument { Isin, isIssuedBy }
+         """.compiled()
+         val instrument = doc.concept("FinancialInstrument")
+         instrument.members.map { it.type.qualifiedName }.shouldContainExactly("Isin")
+         instrument.participations.map { it.relationship.qualifiedName }.shouldContainExactly("isIssuedBy")
+         instrument.restrictions.shouldBeEmpty()
+      }
+
+      it("taking part isn't a requirement: a model satisfies the concept without holding the relationship") {
+         val doc = """
+            $issuers
+            relationship isIssuedBy -> Issuer[]
+            concept FinancialInstrument { Isin, isIssuedBy }
+            model Instrument satisfies FinancialInstrument { isin: Isin }
+         """.compiled()
+         doc.satisfaction.satisfies(doc.model("Instrument"), doc.concept("FinancialInstrument")).shouldBe(true)
+         doc.satisfaction.realises(doc.model("Instrument"), doc.relationship("isIssuedBy")).shouldBe(false)
+      }
+
+      it("a name with a target narrows the relationship, and also takes part") {
+         val doc = """
+            $issuers
+            relationship isIssuedBy -> Issuer[]
+            concept InsurancePolicy { PolicyNumber, isIssuedBy -> Insurer[] }
+         """.compiled()
+         doc.participants("isIssuedBy").shouldContainExactly("InsurancePolicy")
+         doc.signature("isIssuedBy", "InsurancePolicy").toString().shouldBe("Insurer[]")
+      }
+
+      it("resolves a relationship imported from another namespace") {
+         val doc = Compiler.forStrings(
+            """
+               namespace fbc {
+                  type LegalEntityName inherits String
+                  concept Issuer { LegalEntityName }
+                  relationship isIssuedBy -> Issuer[]
+               }
+            """.trimIndent(),
+            """
+               import fbc.isIssuedBy
+               namespace sec {
+                  type Isin inherits String
+                  concept Security { Isin, isIssuedBy }
+               }
+            """.trimIndent()
+         ).compile()
+         doc.concept("sec.Security").participations.single().relationship.qualifiedName.shouldBe("fbc.isIssuedBy")
+      }
+
+      it("a declared source can also list the relationship, which changes nothing") {
+         val doc = """
+            $issuers
+            concept Security { Isin, hasIssuer }
+            relationship hasIssuer: Security -> Issuer?
+         """.compiled()
+         doc.participants("hasIssuer").shouldContainExactly("Security")
+         doc.concept("Security").participations.single().relationship.source.shouldBe(doc.concept("Security"))
+      }
+
+      it("rejects a cardinality on a bare relationship name") {
+         """
+            $issuers
+            relationship isIssuedBy -> Issuer[]
+            concept FinancialInstrument { Isin, isIssuedBy? }
+         """.errorsOf().withCode(ErrorCodes.CONCEPT_MEMBER_INVALID_TYPE)
+            .single().detailMessage.shouldContain("isIssuedBy -> SomeConcept?")
+      }
+
+      it("rejects listing a relationship twice") {
+         """
+            $issuers
+            relationship isIssuedBy -> Issuer[]
+            concept InsurancePolicy { PolicyNumber, isIssuedBy, isIssuedBy -> Insurer[] }
+         """.errorsOf().shouldHaveErrorCode(ErrorCodes.CONCEPT_DUPLICATE_MEMBER)
+      }
+
+      it("writes bare relationship names, and relationships with no source or target, back out") {
+         val source = """
+            $issuers
+            concept FinancialInstrument { Isin }
+            relationship hasHolder: FinancialInstrument -> Issuer?
+            relationship isIssuedBy -> Issuer[]
+            relationship isLicensedBy
+            concept Bond inherits FinancialInstrument {
+               [[ Bonds are issued ]]
+               isIssuedBy
+               isLicensedBy -> Licensor
+               hasHolder -> Insurer
+            }
+         """.trimIndent()
+         val doc = Compiler(source).compile()
+         val generated = lang.taxi.generators.SchemaWriter().generateSchemas(listOf(doc))
+         val written = generated.joinToString("\n")
+         written.shouldContain("relationship isIssuedBy -> Issuer[]")
+         written.shouldContain("relationship isLicensedBy\n")
+         TestHelpers.expectToCompileTheSame(generated, source)
+      }
+   }
+
+   describe("which concepts take part in a relationship") {
+      val doc = """
+         $issuers
+         concept Security { Isin }
+         concept Bond inherits Security { }
+         concept InsurancePolicy { PolicyNumber, isIssuedBy -> Insurer[] }
+         concept MotorPolicy inherits InsurancePolicy { }
+         concept License { LicenseNumber, isIssuedBy }
+         concept Unrelated { LegalEntityName }
+
+         relationship hasIssuer: Security -> Issuer?
+         relationship isIssuedBy -> Issuer[]
+      """.compiled()
+
+      it("the declared source and the concepts that inherit from it") {
+         doc.participants("hasIssuer").shouldContainExactlyInAnyOrder("Security", "Bond")
+      }
+
+      it("concepts that list the relationship, bare or narrowed, and the concepts that inherit from them") {
+         doc.participants("isIssuedBy").shouldContainExactlyInAnyOrder("InsurancePolicy", "MotorPolicy", "License")
+      }
+
+      it("a concept's relationships include those it is the declared source of") {
+         doc.satisfaction.relationshipsOf(doc.concept("Bond")).map { it.qualifiedName }.shouldContainExactly("hasIssuer")
+         doc.satisfaction.relationshipsOf(doc.concept("MotorPolicy")).map { it.qualifiedName }.shouldContainExactly("isIssuedBy")
+         doc.satisfaction.relationshipsOf(doc.concept("Unrelated")).shouldBeEmpty()
+      }
+
+      it("warns when no concept takes part in a relationship") {
+         val messages = """
+            $issuers
+            relationship isIssuedBy -> Issuer[]
+         """.validated()
+         messages.errors().shouldBeEmpty()
+         messages.warnings().withCode(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS)
+            .single().detailMessage.shouldContain("No concept takes part in relationship isIssuedBy")
+      }
+
+      it("doesn't warn about a relationship with a source") {
+         """
+            $issuers
+            concept Security { Isin }
+            relationship hasIssuer: Security -> Issuer?
+         """.validated().shouldBeEmpty()
+      }
+   }
+
+   describe("restrictions apply wherever a concept takes part") {
+      it("accepts narrowing a relationship declared on an unrelated concept") {
+         val doc = """
+            $issuers
+            concept Security { Isin }
+            relationship hasIssuer: Security -> Issuer?
+            concept InsurancePolicy { PolicyNumber, hasIssuer -> Insurer }
+         """.compiled()
+         doc.participants("hasIssuer").shouldContainExactlyInAnyOrder("Security", "InsurancePolicy")
+         doc.signature("hasIssuer", "InsurancePolicy").toString().shouldBe("Insurer")
+      }
+
+      it("still rejects widening the target") {
+         """
+            $issuers
+            relationship isIssuedBy -> Insurer[]
+            concept InsurancePolicy { PolicyNumber, isIssuedBy -> Issuer[] }
+         """.errorsOf().shouldHaveErrorCode(ErrorCodes.CONCEPT_RESTRICTION_WIDENS_TARGET)
+      }
+
+      it("still rejects widening the cardinality") {
+         """
+            $issuers
+            relationship isIssuedBy -> Issuer?
+            concept InsurancePolicy { PolicyNumber, isIssuedBy -> Insurer[] }
+         """.errorsOf().shouldHaveErrorCode(ErrorCodes.CONCEPT_RESTRICTION_WIDENS_CARDINALITY)
+      }
+
+      it("still rejects parents that narrow differently, unless the child restates it") {
+         val schema = """
+            $issuers
+            concept Reinsurer inherits Issuer { InsurerCode }
+            relationship isIssuedBy -> Issuer[]
+            concept InsurancePolicy { PolicyNumber, isIssuedBy -> Insurer[] }
+            concept Treaty { PolicyNumber, isIssuedBy -> Reinsurer[] }
+         """.trimIndent()
+         "$schema\nconcept ReinsuredPolicy inherits InsurancePolicy, Treaty { }".errorsOf()
+            .shouldHaveErrorCode(ErrorCodes.CONCEPT_RESTRICTION_CONFLICT)
+      }
+   }
+
+   describe("realisation follows participation") {
+      val schema = """
+         $issuers
+         relationship isIssuedBy -> Issuer[]
+         concept FinancialInstrument { Isin, isIssuedBy }
+         model RefIssuer satisfies Issuer { id: LegalEntityId, name: LegalEntityName }
+      """.trimIndent()
+
+      it("a model that satisfies a concept that takes part can realise the relationship") {
+         val doc = """
+            $schema
+            model Instrument satisfies FinancialInstrument, isIssuedBy { isin: Isin, issuers: RefIssuer[] }
+         """.compiled()
+         doc.satisfaction.realisationOf(doc.model("Instrument"), doc.relationship("isIssuedBy")).getOrNull()
+            .shouldNotBeNull().targetPath!!.dottedPath.shouldBe("issuers")
+      }
+
+      it("reports a model that satisfies no concept that takes part, naming the concepts that do") {
+         """
+            $schema
+            model Orphan satisfies isIssuedBy { isin: Isin, issuers: RefIssuer[] }
+         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_SOURCE_NOT_SATISFIED)
+            .single().detailMessage.shouldContain("any concept that takes part in it (FinancialInstrument)")
+      }
+
+      it("reports a model that declares a concept that takes part, but doesn't satisfy it") {
+         """
+            $schema
+            model Instrument satisfies FinancialInstrument, isIssuedBy { issuers: RefIssuer[] }
+         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_SOURCE_NOT_SATISFIED)
+            .single().detailMessage.shouldContain("no field provides Isin")
+      }
+   }
+
+   describe("traversal follows participation") {
+      val schema = """
+         $issuers
+         relationship isIssuedBy -> Issuer[]
+         concept FinancialInstrument { Isin, isIssuedBy }
+         concept InsurancePolicy { PolicyNumber, isIssuedBy -> Insurer }
+         concept Film { LegalEntityName }
+
+         model RefInsurer satisfies Insurer { id: LegalEntityId, name: LegalEntityName, code: InsurerCode }
+         model Policy satisfies InsurancePolicy, isIssuedBy { number: PolicyNumber, insurer: RefInsurer }
+         model PolicySummary satisfies InsurancePolicy { number: PolicyNumber }
+         model FilmRecord satisfies Film { name: LegalEntityName }
+      """.trimIndent()
+
+      it("from a concept that takes part, typed by that concept's narrowing") {
+         val instrument = "$schema\nfind { FinancialInstrument } as { issuers: LegalEntityName[] = isIssuedBy::LegalEntityName[] }"
+            .query().traversal("issuers")
+         instrument.signature.toString().shouldBe("Issuer[]")
+
+         val policy = "$schema\nfind { InsurancePolicy } as { insurer: InsurerCode = isIssuedBy::InsurerCode }"
+            .query().traversal("insurer")
+         policy.signature.toString().shouldBe("Insurer")
+      }
+
+      it("from a model that satisfies a concept that takes part") {
+         val inPlace = "$schema\nfind { Policy } as { insurer: InsurerCode = isIssuedBy::InsurerCode }".query().traversal("insurer")
+         inPlace.realisation.shouldNotBeNull().targetPath!!.dottedPath.shouldBe("insurer")
+
+         val found = "$schema\nfind { PolicySummary } as { insurer: InsurerCode = isIssuedBy::InsurerCode }".query().traversal("insurer")
+         found.realisation.shouldBeNull()
+      }
+
+      it("not from a concept that doesn't take part") {
+         "$schema\nfind { FilmRecord } as { issuer: LegalEntityName[] = isIssuedBy::LegalEntityName[] }".errorsOf()
+            .withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("concept that takes part in it (FinancialInstrument, InsurancePolicy)")
+      }
+   }
+
+   describe("a relationship's target is optional") {
+      val schema = """
+         $issuers
+         relationship isIssuedBy
+         concept FinancialInstrument { Isin, isIssuedBy -> Issuer[] }
+         concept License { LicenseNumber, isIssuedBy -> Licensor }
+      """.trimIndent()
+
+      it("compiles a relationship with neither a source nor a target") {
+         val doc = schema.compiled()
+         doc.relationship("isIssuedBy").target.shouldBeNull()
+         doc.relationship("isIssuedBy").declaredTarget.shouldBeNull()
+         doc.signature("isIssuedBy", "FinancialInstrument").toString().shouldBe("Issuer[]")
+         doc.signature("isIssuedBy", "License").toString().shouldBe("Licensor")
+         schema.errorsOf().shouldBeEmpty()
+      }
+
+      it("a concept can take its target from a concept it inherits from") {
+         """
+            $schema
+            concept Bond inherits FinancialInstrument { isIssuedBy }
+         """.errorsOf().shouldBeEmpty()
+      }
+
+      it("reports a concept that takes part with no target") {
+         """
+            $schema
+            concept Rating { LegalEntityName, isIssuedBy }
+         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_TARGET_UNKNOWN)
+            .single().detailMessage.shouldContain("Concept Rating takes part in isIssuedBy")
+      }
+
+      it("reports the declared source of a relationship with no target") {
+         """
+            $issuers
+            concept Rating { LegalEntityName }
+            relationship isIssuedBy: Rating
+         """.errorsOf().shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_TARGET_UNKNOWN)
+      }
+
+      it("traversal is typed by the scope's narrowing") {
+         val traversal = """
+            $schema
+            find { License } as { licensor: LicensorCode = isIssuedBy::LicensorCode }
+         """.trimIndent().query().traversal("licensor")
+         traversal.signature.toString().shouldBe("Licensor")
+         traversal.returnType.qualifiedName.shouldBe("Licensor")
+      }
+   }
+
+   describe("a model satisfying several concepts that narrow the same relationship") {
+      val schema = """
+         $issuers
+         relationship isIssuedBy -> Issuer[]
+         concept FinancialInstrument { Isin, isIssuedBy }
+         concept InsurancePolicy { PolicyNumber, isIssuedBy -> Insurer[] }
+         concept License { LicenseNumber, isIssuedBy -> Licensor[] }
+
+         model RefIssuer satisfies Issuer { id: LegalEntityId, name: LegalEntityName }
+         model RefInsurer satisfies Insurer { id: LegalEntityId, name: LegalEntityName, code: InsurerCode }
+         model RefLicensor satisfies Licensor { id: LegalEntityId, name: LegalEntityName, code: LicensorCode }
+      """.trimIndent()
+
+      it("uses the most specific target when one inherits from the other") {
+         val doc = """
+            $schema
+            model BondPolicy satisfies FinancialInstrument, InsurancePolicy { isin: Isin, number: PolicyNumber }
+         """.compiled()
+         doc.signature("isIssuedBy", "FinancialInstrument", "InsurancePolicy").toString().shouldBe("Insurer[]")
+         """
+            $schema
+            model BondPolicy satisfies FinancialInstrument, InsurancePolicy { isin: Isin, number: PolicyNumber }
+         """.errorsOf().shouldBeEmpty()
+      }
+
+      it("reports narrowings to unrelated targets on the model") {
+         """
+            $schema
+            model LicensedPolicy satisfies InsurancePolicy, License { number: PolicyNumber, license: LicenseNumber }
+         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_NARROWING_CONFLICT)
+            .single().detailMessage.shouldContain("InsurancePolicy narrows it to Insurer[], License narrows it to Licensor[]")
+      }
+
+      it("reports a realisation that is ambiguous between the concepts it could be realised as") {
+         """
+            $schema
+            model BondPolicy satisfies FinancialInstrument, InsurancePolicy, isIssuedBy {
+               isin: Isin
+               number: PolicyNumber
+               insurers: RefInsurer[]
+            }
+         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_SOURCE_AMBIGUOUS)
+            .single().detailMessage.shouldContain("as FinancialInstrument it leads to Issuer[], as InsurancePolicy it leads to Insurer[]")
+      }
+
+      it("a field bound to the relationship resolves the ambiguity") {
+         val source = """
+            $schema
+            model BondPolicy satisfies FinancialInstrument, InsurancePolicy, isIssuedBy {
+               isin: Isin
+               number: PolicyNumber
+               insurers: RefInsurer[] satisfies isIssuedBy
+            }
+         """
+         source.errorsOf().shouldBeEmpty()
+         val doc = source.compiled()
+         doc.satisfaction.realisationOf(doc.model("BondPolicy"), doc.relationship("isIssuedBy")).getOrNull()
+            .shouldNotBeNull().targetPath!!.dottedPath.shouldBe("insurers")
+      }
+
+      it("the bound field must still hold the most specific target") {
+         """
+            $schema
+            model BondPolicy satisfies FinancialInstrument, InsurancePolicy, isIssuedBy {
+               isin: Isin
+               number: PolicyNumber
+               issuers: RefIssuer[] satisfies isIssuedBy
+            }
+         """.errorsOf().shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_BINDING_TARGET_MISMATCH)
+      }
+
+      it("isn't ambiguous when the concepts see the relationship the same way") {
+         """
+            $schema
+            concept Rating { LegalEntityName, isIssuedBy }
+            model RatedInstrument satisfies FinancialInstrument, Rating, isIssuedBy {
+               isin: Isin
+               name: LegalEntityName
+               issuers: RefIssuer[]
+            }
+         """.errorsOf().shouldBeEmpty()
+      }
+   }
+
+   describe("the spec's existing examples compile unchanged") {
+      val exampleC = """
+         type Isin inherits String
+         type SecurityName inherits String
+         type CouponRate inherits Decimal
+         type MaturityDate inherits Date
+         type CreditRating inherits String
+         type LegalEntityId inherits String
+         type LegalEntityName inherits String
+         type Price inherits Decimal
+
+         // package fbc (upstream, shared)
+         concept Security { Isin, SecurityName }
+         concept Issuer   { LegalEntityId, LegalEntityName }
+         relationship hasIssuer: Security -> Issuer?
+
+         // package sec (downstream)
+         concept BondIssuer inherits Issuer { CreditRating }
+         concept Bond inherits Security {
+             CouponRate, MaturityDate,
+             hasIssuer -> BondIssuer
+         }
+
+         model RefDataIssuer satisfies BondIssuer { id: LegalEntityId, name: LegalEntityName, rating: CreditRating }
+         model RefDataBond   satisfies Bond, hasIssuer {
+             isin:     Isin
+             name:     SecurityName
+             coupon:   CouponRate
+             maturity: MaturityDate
+             issuer:   RefDataIssuer
+         }
+         model PricedBond satisfies Bond {
+             isin: Isin, name: SecurityName, coupon: CouponRate, maturity: MaturityDate, price: Price
+         }
+         model LegacyIssuance satisfies hasIssuer {
+             isin: Isin, name: SecurityName, issuerId: LegalEntityId, issuerName: LegalEntityName
+         }
+      """.trimIndent()
+
+      it("example C compiles, with Bond taking part in hasIssuer through Security") {
+         exampleC.validated().shouldBeEmpty()
+         val doc = exampleC.compiled()
+         doc.participants("hasIssuer").shouldContainExactlyInAnyOrder("Security", "Bond")
+         doc.satisfaction.realisers(doc.relationship("hasIssuer")).map { it.model.qualifiedName }
+            .shouldContainExactlyInAnyOrder("RefDataBond", "LegacyIssuance")
+      }
+
+      it("example C's query is typed by Bond's narrowing") {
+         val query = """
+            $exampleC
+            given { Isin = 'XS123' }
+            find { PricedBond } as {
+                price:  Price
+                issuer: LegalEntityName = hasIssuer::LegalEntityName
+                rating: CreditRating    = hasIssuer::CreditRating
+            }
+         """.trimIndent().query()
+         query.traversal("issuer").signature.toString().shouldBe("BondIssuer")
+         query.traversal("issuer").signature.cardinality.shouldBe(Cardinality.One)
+      }
+   }
+})

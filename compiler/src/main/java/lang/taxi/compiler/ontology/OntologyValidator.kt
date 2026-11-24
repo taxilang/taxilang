@@ -38,6 +38,8 @@ import org.antlr.v4.runtime.ParserRuleContext
  * Checks concepts and the models that satisfy them, once the whole schema has compiled:
  *
  * - the members and relationship restrictions a concept inherits from its parents merge without conflicts
+ * - every relationship a concept takes part in has a target, and every relationship has a concept that takes part in it
+ * - the concepts a model declares don't narrow the same relationship to unrelated targets
  * - field bindings (`satisfies Person::EmailAddress`, `satisfies worksFor`) refer to a member of a concept,
  *   or a relationship, the model declares
  * - each model satisfies every concept, and realises every relationship, it declares in `satisfies`
@@ -53,13 +55,16 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
     */
    fun validate(
       declarations: List<Pair<Type, ParserRuleContext>>,
-      services: List<Service> = emptyList()
+      services: List<Service> = emptyList(),
+      relationships: List<Pair<Relationship, ParserRuleContext>> = emptyList()
    ): List<CompilationError> {
       val typeErrors = declarations.flatMap { (type, context) ->
          when {
-            type is Concept && context is ConceptDeclarationContext -> checkInheritedMembers(type, context)
+            type is Concept && context is ConceptDeclarationContext ->
+               checkInheritedMembers(type, context) + checkTargetsKnown(type, context)
             type is ObjectType && context is TypeDeclarationContext ->
-               checkBindings(type) + checkSatisfaction(type, context) + checkRealisation(type, context)
+               checkBindings(type) + checkSatisfaction(type, context) + checkNarrowingConflicts(type, context) +
+                  checkRealisation(type, context)
             else -> emptyList()
          }
       }
@@ -70,7 +75,56 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
             checkUncheckedContract(service, operation) + checkIntents(service, operation)
          }
       }
-      return typeErrors + operationErrors
+      val relationshipWarnings = relationships.mapNotNull { (relationship, context) -> checkHasParticipants(relationship, context) }
+      return typeErrors + operationErrors + relationshipWarnings
+   }
+
+   /**
+    * A relationship that no concept takes part in can't be followed from anywhere.  That's allowed, but warned about.
+    */
+   private fun checkHasParticipants(relationship: Relationship, context: ParserRuleContext): CompilationError? {
+      if (!relationship.isDefined || satisfaction.participants(relationship).isNotEmpty()) return null
+      return Errors.withCode(
+         ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS,
+         "No concept takes part in relationship ${name(relationship)}, so it can't be followed from anywhere. Give it a source (relationship ${name(relationship)}: SomeConcept -> ...), or list it in a concept's body",
+         context.toCompilationUnit(),
+         Severity.WARNING
+      )
+   }
+
+   /**
+    * Every relationship a concept takes part in needs a target: declared on the relationship,
+    * or given by the concept (or a concept it inherits from) narrowing it.
+    */
+   private fun checkTargetsKnown(concept: Concept, context: ConceptDeclarationContext): List<CompilationError> {
+      return satisfaction.relationshipsWithoutTarget(concept).map { relationship ->
+         Errors.withCode(
+            ErrorCodes.RELATIONSHIP_TARGET_UNKNOWN,
+            "Concept ${name(concept)} takes part in ${name(relationship)}, but nothing says what it leads to: ${
+               name(relationship)
+            } doesn't declare a target, and ${name(concept)} doesn't narrow it. Give the target in ${name(concept)}'s body (eg: ${name(relationship)} -> SomeConcept)",
+            context.identifier().toCompilationUnit()
+         )
+      }
+   }
+
+   /**
+    * The concepts a model declares can each narrow a relationship.  When one narrowed target inherits from the other,
+    * the most specific is used.  When neither does, the model can't be both, and it's reported.
+    */
+   private fun checkNarrowingConflicts(model: ObjectType, context: TypeDeclarationContext): List<CompilationError> {
+      val location = context.satisfiesClause()?.toCompilationUnit() ?: context.toCompilationUnit()
+      return satisfaction.conflictingSignatures(model).map { signature ->
+         val narrowings = signature.targets.joinToString(", ") { target ->
+            "${target.declaredBy?.let { name(it) } ?: name(signature.relationship)} narrows it to ${target.target}"
+         }
+         Errors.withCode(
+            ErrorCodes.RELATIONSHIP_NARROWING_CONFLICT,
+            "${name(model)} satisfies concepts that narrow ${name(signature.relationship)} to unrelated targets ($narrowings). " +
+               "Neither target inherits from the other, so it isn't clear what ${name(signature.relationship)} leads to from ${name(model)}",
+            location
+         )
+      }
    }
 
    /**
@@ -415,12 +469,30 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
       val notRealised = "${name(model)} does not realise ${name(relationship)}"
       return when (failure) {
          is SatisfactionFailure.SourceNotSatisfied -> {
-            val reasons = failure.failures
-               .mapNotNull { toError(model, failure.source, it, satisfiesLocation)?.detailMessage }
-               .joinToString(" ")
+            val reasons = failure.concepts.flatMap { concept ->
+               failure.failures.mapNotNull { toError(model, concept, it, satisfiesLocation)?.detailMessage }
+            }.distinct().joinToString(" ")
+            val source = relationship.source
+            val concepts = when {
+               failure.concepts.isEmpty() -> "any concept that takes part in it, and no concept does"
+               failure.concepts.size == 1 && source != null && failure.concepts.single().qualifiedName == source.qualifiedName ->
+                  "${name(source)}, the relationship's source"
+               else -> "any concept that takes part in it (${failure.concepts.joinToString(", ") { name(it) }})"
+            }
             Errors.withCode(
                ErrorCodes.RELATIONSHIP_SOURCE_NOT_SATISFIED,
-               "$notRealised, as it doesn't satisfy ${name(failure.source)}, the relationship's source. $reasons",
+               "$notRealised, as it doesn't satisfy $concepts. $reasons".trim(),
+               satisfiesLocation
+            )
+         }
+
+         is SatisfactionFailure.SourceAmbiguous -> {
+            val views = failure.concepts.zip(failure.signatures).joinToString(", ") { (concept, signature) ->
+               "as ${name(concept)} it leads to $signature"
+            }
+            Errors.withCode(
+               ErrorCodes.RELATIONSHIP_SOURCE_AMBIGUOUS,
+               "$notRealised, as it is ambiguous: ${name(model)} satisfies several concepts that take part in ${name(relationship)}, and they see it differently ($views). Resolve with 'satisfies ${name(relationship)}' on the field that holds the target",
                satisfiesLocation
             )
          }
@@ -519,6 +591,7 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
          SatisfactionFailure.NotDeclared -> null
          // Only returned when checking relationships or intents
          is SatisfactionFailure.SourceNotSatisfied,
+         is SatisfactionFailure.SourceAmbiguous,
          is SatisfactionFailure.TargetNotSatisfied,
          is SatisfactionFailure.TargetAmbiguous,
          is SatisfactionFailure.InputNotSatisfied,

@@ -193,12 +193,12 @@ $taxiBlock
    }
 
    /**
-    * A concept restriction names its relationship without a namespace (eg: `hasIssuer -> BondIssuer`),
-    * so a relationship from another namespace has to be imported.
+    * A concept names the relationships it takes part in without a namespace (eg: `hasIssuer -> BondIssuer`,
+    * or `isIssuedBy`), so a relationship from another namespace has to be imported.
     */
    private fun findImportedRelationshipsInConcepts(doc: NamespacedTaxiDocument): List<Relationship> {
       return doc.types.filterIsInstance<Concept>()
-         .flatMap { concept -> concept.restrictions.map { it.relationship } }
+         .flatMap { concept -> concept.restrictions.map { it.relationship } + concept.participations.map { it.relationship } }
          .filter { it.toQualifiedName().namespace != doc.namespace }
    }
 
@@ -363,6 +363,7 @@ relationship ${relationship.toQualifiedName().typeName}$source$target""".trim()
     *    CouponRate
     *    MaturityDate?
     *    hasIssuer -> BondIssuer
+    *    isListedOn
     * }
     * ```
     */
@@ -376,7 +377,11 @@ relationship ${relationship.toQualifiedName().typeName}$source$target""".trim()
          restriction.typeDoc.asTypeDocBlock() + generateAnnotations(restriction).appendNewlineIfNotEmpty() +
             "${restriction.relationship.toQualifiedName().typeName} -> $target"
       }
-      val body = (members + restrictions).joinToString("\n").prependIndent()
+      val participations = type.participations.map { participation ->
+         participation.typeDoc.asTypeDocBlock() + generateAnnotations(participation).appendNewlineIfNotEmpty() +
+            participation.relationship.toQualifiedName().typeName
+      }
+      val body = (members + restrictions + participations).joinToString("\n").prependIndent()
       return """${type.typeDoc.asTypeDocBlock()}
 ${generateAnnotations(type)}
 concept ${type.toQualifiedName().typeName.reservedWordEscaped()}${getInheritanceString(type, currentNamespace)} {
