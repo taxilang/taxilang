@@ -1,11 +1,16 @@
 package lang.taxi.generators.rdf
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import org.eclipse.rdf4j.rio.RDFFormat
+import java.nio.file.Files
+import kotlin.io.path.writeText
 
 /**
  * Classes become concepts.  Test names start with the spec ID from rdf-to-taxi-by-example.
@@ -230,6 +235,50 @@ class ClassesSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {}
          """
+      }
+
+      // Ontology editors such as Protégé write RDF/XML this way, eg: every FIBO file
+      it("reads RDF/XML that declares entities in a DOCTYPE") {
+         val rdfXml = """
+            <?xml version="1.0"?>
+            <!DOCTYPE rdf:RDF [
+               <!ENTITY fi "https://ontology.acme.example/fi/">
+               <!ENTITY owl "http://www.w3.org/2002/07/owl#">
+            ]>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+                     xmlns:owl="&owl;">
+               <owl:Class rdf:about="&fi;Bond"/>
+            </rdf:RDF>
+         """.trimIndent()
+         RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("fi.rdf", rdfXml, RDFFormat.RDFXML))) shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+         """
+      }
+
+      it("doesn't read files that an RDF/XML entity points to") {
+         val secret = Files.createTempFile("secret", ".txt").apply { writeText("SECRET-CONTENT") }
+         val rdfXml = """
+            <?xml version="1.0"?>
+            <!DOCTYPE rdf:RDF [ <!ENTITY secret SYSTEM "${secret.toUri()}"> ]>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+                     xmlns:owl="http://www.w3.org/2002/07/owl#">
+               <owl:Class rdf:about="https://ontology.acme.example/fi/Bond">
+                  <rdfs:label>bond &secret;</rdfs:label>
+               </owl:Class>
+            </rdf:RDF>
+         """.trimIndent()
+         val result = RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("fi.rdf", rdfXml, RDFFormat.RDFXML)))
+         result.taxi.joinToString().shouldNotContain("SECRET-CONTENT")
+      }
+
+      it("names the file it can't read") {
+         val error = shouldThrow<RdfImportException> {
+            RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("broken.ttl", "fi:Bond a owl:Class")))
+         }
+         error.message.shouldStartWith("Can't read broken.ttl: ")
       }
    }
 })

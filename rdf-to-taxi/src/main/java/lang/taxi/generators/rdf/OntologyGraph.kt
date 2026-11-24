@@ -13,8 +13,12 @@ import org.eclipse.rdf4j.model.vocabulary.RDF
 import org.eclipse.rdf4j.model.vocabulary.RDFS
 import org.eclipse.rdf4j.model.vocabulary.SKOS
 import org.eclipse.rdf4j.model.vocabulary.XSD
+import org.eclipse.rdf4j.rio.ParserConfig
 import org.eclipse.rdf4j.rio.RDFFormat
+import org.eclipse.rdf4j.rio.RDFParseException
 import org.eclipse.rdf4j.rio.Rio
+import org.eclipse.rdf4j.rio.helpers.StatementCollector
+import org.eclipse.rdf4j.rio.helpers.XMLParserSettings
 import java.io.StringReader
 import java.nio.file.Path
 import kotlin.io.path.inputStream
@@ -68,10 +72,31 @@ internal class OntologyGraph(val model: Model) {
       fun load(sources: List<RdfSource>): OntologyGraph {
          val model = LinkedHashModel()
          sources.forEach { source ->
-            model.addAll(Rio.parse(StringReader(source.content), "", source.format))
+            val parser = Rio.createParser(source.format)
+               .setParserConfig(PARSER_CONFIG)
+               .setRDFHandler(StatementCollector(model))
+            try {
+               parser.parse(StringReader(source.content), "")
+            } catch (e: RDFParseException) {
+               throw RdfImportException("Can't read ${source.name}: ${e.message}")
+            }
          }
          return OntologyGraph(model)
       }
+
+      /**
+       * RDF/XML written by ontology editors such as Protégé declares entities in a DOCTYPE
+       * (eg: `<!ENTITY owl "http://www.w3.org/2002/07/owl#">`), and uses them to shorten IRIs.
+       * RDF4J rejects every DOCTYPE by default, so we allow them, but still refuse to load anything
+       * from outside the file: no external entities, and no external DTDs.
+       * Secure processing stays on, which limits how far entities can expand.
+       */
+      private val PARSER_CONFIG = ParserConfig()
+         .set(XMLParserSettings.DISALLOW_DOCTYPE_DECL, false)
+         .set(XMLParserSettings.LOAD_EXTERNAL_DTD, false)
+         .set(XMLParserSettings.EXTERNAL_GENERAL_ENTITIES, false)
+         .set(XMLParserSettings.EXTERNAL_PARAMETER_ENTITIES, false)
+         .set(XMLParserSettings.SECURE_PROCESSING, true)
 
       /**
        * Built-in terms that never become a declaration of their own.
