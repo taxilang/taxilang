@@ -1,0 +1,43 @@
+import demo.FirstName
+import demo.EmailAddress
+import demo.LegalEntityName
+import demo.ProductSku
+import demo.OrderId
+import demo.PhoneNumber
+import demo.Person
+import demo.LegalEntity
+import demo.worksFor
+import demo.Purchase
+
+namespace app {
+   model Employer satisfies LegalEntity {
+      name: LegalEntityName
+   }
+
+   model Employee satisfies Person, worksFor {
+      first: FirstName
+      primary: EmailAddress satisfies Person::EmailAddress
+      secondary: EmailAddress?
+      employer: Employer
+   }
+
+   model Confirmation {
+      orderId: OrderId
+   }
+
+   service PurchasingApi {
+      write operation buy(ProductSku): Confirmation satisfies Purchase
+   }
+
+   query EmployerNames {
+      find { Employee } as {
+         name: FirstName
+         employerName: LegalEntityName? = worksFor::LegalEntityName
+      }
+   }
+
+   query Buy {
+      given { ProductSku = 'ABC-123' }
+      call Purchase
+   }
+}

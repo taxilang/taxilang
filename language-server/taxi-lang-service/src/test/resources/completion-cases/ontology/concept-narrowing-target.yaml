@@ -1,0 +1,19 @@
+# `hasIssuer -> <caret>` in a concept - narrowing a relationship's target, so concepts are offered (and not other types).
+source: |
+  type Isin inherits String
+  type LegalName inherits String
+  concept Issuer { LegalName }
+  concept BondIssuer inherits Issuer { LegalName }
+  concept Security { Isin }
+  relationship hasIssuer: Security -> Issuer?
+  concept Bond inherits Security {
+     Isin,
+     hasIssuer -> <caret>
+  }
+expect:
+  contains:
+    - "BondIssuer"
+    - "Issuer"
+  absent:
+    - "hasIssuer"
+    - "Isin"

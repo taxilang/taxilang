@@ -795,12 +795,13 @@ class Compiler(
 
    fun usedTypedNamesInSource(sourceName: String): Set<QualifiedName> {
       val tokenStore = tokenProcessorWithImports.tokens.tokenStore
-      val typeReferences = tokenStore.getTypeReferencesForSourceName(sourceName).mapNotNull {
-         try {
-            tokenProcessorWithImports.lookupSymbolByName(it)
+      val typeReferences = tokenStore.getTypeReferencesForSourceName(sourceName).flatMap { typeReference ->
+         val typeName = try {
+            tokenProcessorWithImports.lookupSymbolByName(typeReference)
          } catch (error: CompilationException) {
             null
          }
+         listOfNotNull(typeName) + intentOrRelationshipNames(typeReference)
       }
       // Annotations (eg., @HttpOperation) are parsed as a qualifiedName rather than a typeReference,
       // but still resolve through the file's imports, so count them as usages too.
@@ -818,6 +819,23 @@ class Compiler(
       return (typeReferences + annotationReferences)
          .map { QualifiedName.from(it) }
          .toSet()
+   }
+
+   /**
+    * Intents and relationships aren't types, but their names are written where a type name would be -
+    * eg: `satisfies Purchase`, `call Purchase`, `satisfies worksFor` and `worksFor::LegalEntityName`.
+    * Returns the names of any intent or relationship that [typeReference] refers to.
+    */
+   private fun intentOrRelationshipNames(typeReference: TaxiParser.TypeReferenceContext): List<String> {
+      val name = typeReference.qualifiedName()?.text ?: return emptyList()
+      return listOf(SymbolKind.INTENT, SymbolKind.RELATIONSHIP).mapNotNull { symbolKind ->
+         try {
+            tokenProcessorWithImports.lookupSymbolByName(name, typeReference, symbolKind).getOrNull()
+               ?.takeIf { qualifiedName -> tokenProcessorWithImports.typeSystem.contains(qualifiedName, symbolKind) }
+         } catch (error: CompilationException) {
+            null
+         }
+      }
    }
 
    /**

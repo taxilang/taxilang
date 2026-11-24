@@ -30,5 +30,18 @@ object UnusedImportSpec : Spek({
          val messages = UnusedImport().computeInsightFor(source, compilationResult)
          messages.map { it.message }.should.equal(listOf("Import demo.FirstName is not used in this file"))
       }
+
+      // Intents and relationships aren't types, but their names are written where a type name would be:
+      // `satisfies worksFor`, `satisfies Purchase`, `worksFor::LegalEntityName` and `call Purchase`.
+      it("should not report imports of concepts, intents and relationships that are used, but still report genuinely unused imports") {
+         val (service, workspaceRoot) = documentServiceFor("test-scenarios/unused-imports-ontology")
+
+         val compilationResult = service.compile()
+         compilationResult.errors.filter { it.severity == lang.taxi.messages.Severity.ERROR }
+            .map { it.detailMessage }.should.be.empty
+         val source = URI.create(SourceNames.normalize(workspaceRoot.resolve("Usage.taxi").toString()))
+         val messages = UnusedImport().computeInsightFor(source, compilationResult)
+         messages.map { it.message }.should.equal(listOf("Import demo.PhoneNumber is not used in this file"))
+      }
    }
 })

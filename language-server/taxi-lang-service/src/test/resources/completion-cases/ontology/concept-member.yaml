@@ -1,0 +1,22 @@
+# `concept Person { <caret> }` - a concept member is a type, or a relationship that starts from the
+# concept (or a concept it inherits from) being narrowed with `->`. Relationships that start from
+# other concepts can't be narrowed here, so they're not offered.
+source: |
+  type FirstName inherits String
+  type LastName inherits String
+  type LegalEntityName inherits String
+  concept Party { FirstName }
+  concept LegalEntity { LegalEntityName }
+  relationship worksFor: Party -> LegalEntity?
+  relationship employs: LegalEntity -> Party[]
+  concept Person inherits Party {
+     FirstName,
+     <caret>
+  }
+expect:
+  contains:
+    - "LastName"
+    - "LegalEntity"
+    - "worksFor"
+  absent:
+    - "employs"

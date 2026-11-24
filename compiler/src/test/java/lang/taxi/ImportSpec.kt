@@ -83,6 +83,61 @@ service PersonService {
          usedNames.should.contain(QualifiedName.from("demo.PersonId"))
          usedNames.should.not.contain(QualifiedName.from("demo.FirstName"))
       }
+      it("counts imports of intents and relationships that are named where a type would be as used") {
+         val sourceA = """
+namespace demo {
+   type FirstName inherits String
+   type LegalEntityName inherits String
+   type ProductSku inherits String
+   type OrderId inherits String
+   concept Person { FirstName }
+   concept LegalEntity { LegalEntityName }
+   relationship worksFor: Person -> LegalEntity?
+   relationship employs: LegalEntity -> Person[]
+   write intent Purchase(ProductSku): OrderId
+   write intent Refund(OrderId): OrderId
+}
+        """.trimIndent()
+         val schemaA = Compiler(sourceA).compile()
+         val sourceB = """
+import demo.FirstName
+import demo.LegalEntityName
+import demo.ProductSku
+import demo.OrderId
+import demo.Person
+import demo.LegalEntity
+import demo.worksFor
+import demo.employs
+import demo.Purchase
+import demo.Refund
+
+namespace app {
+   model Employer satisfies LegalEntity { name: LegalEntityName }
+   model Employee satisfies Person, worksFor {
+      first: FirstName
+      employer: Employer
+   }
+   model Confirmation { orderId: OrderId }
+   service PurchasingApi {
+      write operation buy(ProductSku): Confirmation satisfies Purchase
+   }
+   query EmployerNames {
+      find { Employee } as {
+         employerName: LegalEntityName? = worksFor::LegalEntityName
+      }
+   }
+}
+        """.trimIndent()
+         val compiler = Compiler(sourceB, sourceName = "app.taxi", importSources = listOf(schemaA))
+         compiler.compile()
+
+         val usedNames = compiler.usedTypedNamesInSource("app.taxi")
+         usedNames.should.contain(QualifiedName.from("demo.worksFor"))
+         usedNames.should.contain(QualifiedName.from("demo.Purchase"))
+         usedNames.should.contain(QualifiedName.from("demo.Person"))
+         usedNames.should.not.contain(QualifiedName.from("demo.employs"))
+         usedNames.should.not.contain(QualifiedName.from("demo.Refund"))
+      }
       it("can import from another schema") {
          val sourceA = """
 namespace test {

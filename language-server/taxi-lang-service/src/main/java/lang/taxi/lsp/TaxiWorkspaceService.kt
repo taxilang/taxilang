@@ -1,6 +1,9 @@
 package lang.taxi.lsp
 
+import lang.taxi.TaxiParser
 import lang.taxi.lsp.gotoDefinition.toLocation
+import lang.taxi.toCompilationUnit
+import org.antlr.v4.runtime.ParserRuleContext
 import org.eclipse.lsp4j.DidChangeConfigurationParams
 import org.eclipse.lsp4j.DidChangeWatchedFilesParams
 import org.eclipse.lsp4j.DidChangeWorkspaceFoldersParams
@@ -20,20 +23,49 @@ class TaxiWorkspaceService(private val compilerService: TaxiCompilerService) : W
    override fun symbol(params: WorkspaceSymbolParams): CompletableFuture<Either<MutableList<out SymbolInformation>, MutableList<out WorkspaceSymbol>>> {
       val compiler = this.compilerService.lastCompilation()?.compiler
          ?: return CompletableFuture.completedFuture(Either.forLeft(mutableListOf()))
-      val typeNames = compiler.declaredTypeNames()
-      val symbols = typeNames.filter { it.fullyQualifiedName.contains(params.query, ignoreCase = true) }
-         .mapNotNull { qualifiedName ->
-            val compilationUnit = compiler.getDeclarationSource(qualifiedName)
-            compilationUnit?.let { compilationUnit ->
-               SymbolInformation(
-                  qualifiedName.fullyQualifiedName,
-                  SymbolKind.Class,
-                  compilationUnit.toLocation()
-               )
-            }
+      val tokens = compiler.tokens
+      val typeDeclarations = tokens.unparsedTypes.associate { (name, _, context) -> name to context }
+      val typeSymbols = compiler.declaredTypeNames().mapNotNull { qualifiedName ->
+         compiler.getDeclarationSource(qualifiedName)?.let { compilationUnit ->
+            Triple(qualifiedName.fullyQualifiedName, symbolKindOf(typeDeclarations[qualifiedName.fullyQualifiedName]), compilationUnit)
          }
+      }
+      // Services, intents and relationships aren't types, so are listed separately
+      val otherSymbols = (tokens.unparsedServices.map { (name, _, context) -> Triple(name, SymbolKind.Module, context) } +
+         tokens.unparsedIntents.map { (name, _, context) -> Triple(name, SymbolKind.Function, context) } +
+         tokens.unparsedRelationships.map { (name, _, context) -> Triple(name, SymbolKind.Property, context) })
+         // While a declaration is being typed, its name can be missing - the parser fills in a placeholder
+         .filterNot { (name, _, _) -> name.contains("<missing") }
+
+      val symbols = (typeSymbols + otherSymbols.map { (name, kind, context) ->
+         Triple(name, kind, declarationStart(context).toCompilationUnit())
+      })
+         .filter { (name, _, _) -> name.contains(params.query, ignoreCase = true) }
+         .map { (name, kind, compilationUnit) -> SymbolInformation(name, kind, compilationUnit.toLocation()) }
       return CompletableFuture.completedFuture(Either.forLeft(symbols.toMutableList()))
    }
+
+   private fun symbolKindOf(declaration: ParserRuleContext?): SymbolKind {
+      return when (declaration) {
+         is TaxiParser.ConceptDeclarationContext -> SymbolKind.Interface
+         is TaxiParser.EnumDeclarationContext -> SymbolKind.Enum
+         else -> SymbolKind.Class
+      }
+   }
+
+   /**
+    * Where a declaration starts, skipping any doc comment in front of it - the same place goto-definition goes to for a type.
+    */
+   private fun declarationStart(declaration: ParserRuleContext): ParserRuleContext {
+      if (declaration.typeDocChild() == null) return declaration
+      return declaration.children
+         .filterIsInstance<ParserRuleContext>()
+         .firstOrNull { it !is TaxiParser.TypeDocContext }
+         ?: declaration
+   }
+
+   private fun ParserRuleContext.typeDocChild(): TaxiParser.TypeDocContext? =
+      children?.filterIsInstance<TaxiParser.TypeDocContext>()?.firstOrNull()
 
    override fun didChangeWatchedFiles(params: DidChangeWatchedFilesParams) {
       // Reload sources if a new file was added or deleted.  Changes are handled in the compiler service
