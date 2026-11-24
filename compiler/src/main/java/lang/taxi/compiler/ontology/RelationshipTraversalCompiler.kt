@@ -35,7 +35,8 @@ import org.antlr.v4.runtime.RuleContext
  * Compiles a relationship name on the left of `::` in a projection field,
  * eg: `employer: LegalEntityName? = worksFor::LegalEntityName`, and checks the `::` members that follow it.
  *
- * Which models satisfy the relationship's source, and which realise it, come from [lang.taxi.ontology.Satisfaction].
+ * Which concepts take part in the relationship, which models satisfy them, and which realise it,
+ * come from [lang.taxi.ontology.Satisfaction].
  */
 internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenProcessor) {
 
@@ -43,8 +44,8 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
     * Compiles [lhs] as a relationship traversal from the current projection scope.
     * Returns null if [lhs] doesn't name a relationship, so the caller reports its own error.
     *
-    * The relationship is in scope when the projection scope's declared type is the relationship's source concept,
-    * a concept that inherits from it, or a model that satisfies it.  When several projection scopes are active,
+    * The relationship is in scope when the projection scope's declared type is a concept that takes part in it,
+    * or a model that satisfies a concept that takes part in it.  When several projection scopes are active,
     * the innermost one that qualifies is used.
     */
    fun compileTraversal(
@@ -60,15 +61,17 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
          .resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.RELATIONSHIP)
          .getOrNull() as? Relationship ?: return null
       // A relationship that didn't compile has already been reported
-      val source = relationship.source ?: return null
+      if (!relationship.isDefined) return null
       val name = relationship.toQualifiedName().typeName
 
       // The ontology is only null while types and services are still compiling, which is never inside a query
       val ontology = tokenProcessor.ontologyOrNull
       val projectionScopes = scopes.filterIsInstance<ProjectionFunctionScope>()
       if (projectionScopes.isEmpty() || ontology == null) {
+         val example = ontology?.participants(relationship)?.firstOrNull()?.toQualifiedName()?.typeName
+            ?: relationship.source?.toQualifiedName()?.typeName ?: "SomeConcept"
          return notInScope(
-            "$name is a relationship, and can only be followed in a field of a projection (eg: find { ${source.toQualifiedName().typeName} } as { field: SomeType = $name::SomeType })",
+            "$name is a relationship, and can only be followed in a field of a projection (eg: find { $example } as { field: SomeType = $name::SomeType })",
             lhs
          )
       }
@@ -78,9 +81,11 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
             lhs
          )
       }
-      val scope = projectionScopes.lastOrNull { scope -> isSourceOf(source, scopeType(scope), ontology) }
+      val scope = projectionScopes.lastOrNull { scope -> takesPart(relationship, scopeType(scope), ontology) }
          ?: return notInScope(
-            "$name is not in scope here. It can only be followed from a ${source.qualifiedName}, or a model that satisfies it, but the projection is over ${projectionScopes.last().type.toQualifiedName().parameterizedName}",
+            "$name is not in scope here. It can only be followed from a concept that takes part in it (${
+               ontology.participants(relationship).joinToString(", ") { it.qualifiedName }.ifEmpty { "there are none" }
+            }), or a model that satisfies one, but the projection is over ${projectionScopes.last().type.toQualifiedName().parameterizedName}",
             lhs
          )
 
@@ -91,7 +96,7 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
 
          else -> error("A scope of type ${scopeType::class.simpleName} can't be the source of a relationship")
       }
-      // Only when the relationship's target didn't compile, which has already been reported
+      // Only when the relationship's target didn't compile, or nothing gives it a target, which has already been reported
       if (signature.targets.isEmpty()) return null
       return RelationshipTraversal(relationship, scope, signature, realisation, lhs.toCompilationUnits()).right()
    }
@@ -158,10 +163,12 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
 
    private fun scopeType(scope: Argument): Type = Arrays.unwrapPossibleArrayType(scope.type)
 
-   private fun isSourceOf(source: Concept, scopeType: Type, ontology: Satisfaction): Boolean {
+   private fun takesPart(relationship: Relationship, scopeType: Type, ontology: Satisfaction): Boolean {
       return when (scopeType) {
-         is Concept -> scopeType.inheritsFrom(source)
-         is ObjectType -> ontology.satisfies(scopeType, source)
+         is Concept -> ontology.takesPart(scopeType, relationship)
+         is ObjectType -> ontology.declaredConcepts(scopeType).any { concept ->
+            ontology.takesPart(concept, relationship) && ontology.satisfies(scopeType, concept)
+         }
          else -> false
       }
    }

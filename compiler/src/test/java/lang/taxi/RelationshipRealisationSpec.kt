@@ -475,11 +475,13 @@ class RelationshipRealisationSpec : DescribeSpec({
          """.validated().errors().shouldBeEmpty()
       }
 
-      it("C16, 17a. rejects a bare relationship name as a member") {
-         """
+      it("17a. accepts a bare relationship name, which lists a relationship the concept takes part in") {
+         val doc = """
             $securities
             concept Bond inherits Security { CouponRate, hasIssuer }
-         """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_RELATIONSHIP_MEMBER_NEEDS_TARGET)
+         """.compiled()
+         doc.concept("Bond").participations.single().relationship.qualifiedName.shouldBe("hasIssuer")
+         doc.concept("Bond").members.map { it.type.qualifiedName }.shouldContainExactly("CouponRate")
       }
 
       it("C13, 17a. rejects a target that isn't a sub-concept of the relationship's target") {

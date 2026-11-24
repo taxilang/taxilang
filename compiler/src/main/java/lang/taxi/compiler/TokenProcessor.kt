@@ -2821,13 +2821,18 @@ class TokenProcessor(
       // the unnamed types that queries create later - and those never declare `satisfies`.
       satisfaction = Satisfaction(
          types = typeSystem.typeList(includeImportedTypes = true),
-         services = (importedServices() + services).toSet()
+         services = (importedServices() + services).toSet(),
+         relationships = (importSources.flatMap { it.relationships } + relationships).distinctBy { it.qualifiedName }
       )
       val declarations = tokens.unparsedTypes
          .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
          .filter { (qualifiedName, _, _) -> typeSystem.isDefined(qualifiedName) }
          .map { (qualifiedName, _, context) -> typeSystem.getType(qualifiedName) to context }
-      errors.addAll(OntologyValidator(satisfaction).validate(declarations, services))
+      val relationshipDeclarations = tokens.unparsedRelationships
+         .mapNotNull { (qualifiedName, _, context) ->
+            relationships.firstOrNull { it.qualifiedName == qualifiedName }?.let { it to context }
+         }
+      errors.addAll(OntologyValidator(satisfaction).validate(declarations, services, relationshipDeclarations))
    }
 
    private fun compileIntents() {
