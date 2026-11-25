@@ -425,20 +425,79 @@ class RelationshipParticipationSpec : DescribeSpec({
          """.errorsOf().shouldBeEmpty()
       }
 
-      it("reports a concept that takes part with no target") {
-         """
+      it("a concept can take part without narrowing it, and then has no target") {
+         val doc = """
             $schema
             concept Rating { LegalEntityName, isIssuedBy }
-         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_TARGET_UNKNOWN)
-            .single().detailMessage.shouldContain("Concept Rating takes part in isIssuedBy")
+         """.compiled()
+         doc.participants("isIssuedBy").shouldContainExactlyInAnyOrder("FinancialInstrument", "License", "Rating")
+         val signature = doc.signature("isIssuedBy", "Rating")
+         signature.targets.shouldBeEmpty()
+         signature.target.shouldBeNull()
+         signature.cardinality.shouldBeNull()
       }
 
-      it("reports the declared source of a relationship with no target") {
-         """
+      it("the declared source of a relationship with no target takes part, with no target") {
+         val source = """
             $issuers
             concept Rating { LegalEntityName }
             relationship isIssuedBy: Rating
-         """.errorsOf().shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_TARGET_UNKNOWN)
+         """
+         source.errorsOf().shouldBeEmpty()
+         source.compiled().participants("isIssuedBy").shouldContainExactly("Rating")
+      }
+
+      describe("a model realising a relationship that has no target") {
+         val ratings = """
+            $schema
+            type RatingScore inherits String
+            concept Rating { RatingScore, isIssuedBy }
+            model Agency satisfies Issuer { id: LegalEntityId, name: LegalEntityName }
+         """.trimIndent()
+
+         it("holds the target end in the field bound to the relationship") {
+            val doc = """
+               $ratings
+               model AgencyRating satisfies Rating, isIssuedBy {
+                  score: RatingScore
+                  agency: Agency satisfies isIssuedBy
+               }
+            """.compiled()
+            doc.satisfaction.realisationOf(doc.model("AgencyRating"), doc.relationship("isIssuedBy"))
+               .getOrNull().shouldNotBeNull().targetPath.shouldNotBeNull().dottedPath.shouldBe("agency")
+         }
+
+         it("accepts a bound field of any cardinality") {
+            """
+               $ratings
+               model AgencyRating satisfies Rating, isIssuedBy {
+                  score: RatingScore
+                  agencies: Agency[] satisfies isIssuedBy
+               }
+            """.errorsOf().shouldBeEmpty()
+         }
+
+         it("reports a model that doesn't say which field holds the target end") {
+            """
+               $ratings
+               model AgencyRating satisfies Rating, isIssuedBy {
+                  score: RatingScore
+                  agency: Agency
+               }
+            """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_TARGET_NOT_SATISFIED)
+               .single().detailMessage.shouldContain("isIssuedBy has no target as AgencyRating sees it, so nothing says which field holds it. Add 'satisfies isIssuedBy'")
+         }
+
+         it("reports a bound field that isn't a model") {
+            """
+               $ratings
+               model AgencyRating satisfies Rating, isIssuedBy {
+                  score: RatingScore
+                  agencyId: LegalEntityId satisfies isIssuedBy
+               }
+            """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_BINDING_TARGET_MISMATCH)
+               .single().detailMessage.shouldContain("as its type is not a model")
+         }
       }
 
       it("traversal is typed by the scope's narrowing") {

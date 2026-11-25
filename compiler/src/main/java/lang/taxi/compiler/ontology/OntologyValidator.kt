@@ -38,7 +38,7 @@ import org.antlr.v4.runtime.ParserRuleContext
  * Checks concepts and the models that satisfy them, once the whole schema has compiled:
  *
  * - the members and relationship restrictions a concept inherits from its parents merge without conflicts
- * - every relationship a concept takes part in has a target, and every relationship has a concept that takes part in it
+ * - every relationship has a concept that takes part in it
  * - the concepts a model declares don't narrow the same relationship to unrelated targets
  * - field bindings (`satisfies Person::EmailAddress`, `satisfies worksFor`) refer to a member of a concept,
  *   or a relationship, the model declares
@@ -61,7 +61,7 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
       val typeErrors = declarations.flatMap { (type, context) ->
          when {
             type is Concept && context is ConceptDeclarationContext ->
-               checkInheritedMembers(type, context) + checkTargetsKnown(type, context)
+               checkInheritedMembers(type, context)
             type is ObjectType && context is TypeDeclarationContext ->
                checkBindings(type) + checkSatisfaction(type, context) + checkNarrowingConflicts(type, context) +
                   checkRealisation(type, context)
@@ -90,22 +90,6 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
          context.toCompilationUnit(),
          Severity.WARNING
       )
-   }
-
-   /**
-    * Every relationship a concept takes part in needs a target: declared on the relationship,
-    * or given by the concept (or a concept it inherits from) narrowing it.
-    */
-   private fun checkTargetsKnown(concept: Concept, context: ConceptDeclarationContext): List<CompilationError> {
-      return satisfaction.relationshipsWithoutTarget(concept).map { relationship ->
-         Errors.withCode(
-            ErrorCodes.RELATIONSHIP_TARGET_UNKNOWN,
-            "Concept ${name(concept)} takes part in ${name(relationship)}, but nothing says what it leads to: ${
-               name(relationship)
-            } doesn't declare a target, and ${name(concept)} doesn't narrow it. Give the target in ${name(concept)}'s body (eg: ${name(relationship)} -> SomeConcept)",
-            context.identifier().toCompilationUnit()
-         )
-      }
    }
 
    /**
@@ -509,6 +493,12 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
             )
          }
 
+         is SatisfactionFailure.TargetNotBound -> Errors.withCode(
+            ErrorCodes.RELATIONSHIP_TARGET_NOT_SATISFIED,
+            "$notRealised: ${name(relationship)} has no target as ${name(model)} sees it, so nothing says which field holds it. Add 'satisfies ${name(relationship)}' to the field that holds the other end",
+            satisfiesLocation
+         )
+
          is SatisfactionFailure.TargetNotSatisfied -> toTargetError(notRealised, failure.signature, failure.failure, satisfiesLocation)
          else -> null
       }
@@ -544,13 +534,18 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
             )
          }
 
-         is SatisfactionFailure.BindingMismatch -> Errors.withCode(
-            ErrorCodes.RELATIONSHIP_BINDING_TARGET_MISMATCH,
-            "${describeField(failure.path)} is bound to ${name(signature.relationship)}, but can't hold its target end, as ${
+         is SatisfactionFailure.BindingMismatch -> {
+            val reason = if (signature.targets.isEmpty() && failure.reason == RejectionReason.WrongType) {
+               "its type is not a model"
+            } else {
                describeReason(failure.reason, failure.member)
-            }. ${targetEnd.replaceFirstChar { it.uppercase() }}",
-            failure.binding.compilationUnit
-         )
+            }
+            Errors.withCode(
+               ErrorCodes.RELATIONSHIP_BINDING_TARGET_MISMATCH,
+               "${describeField(failure.path)} is bound to ${name(signature.relationship)}, but can't hold its target end, as $reason. ${targetEnd.replaceFirstChar { it.uppercase() }}",
+               failure.binding.compilationUnit
+            )
+         }
 
          is SatisfactionFailure.DuplicateBinding -> Errors.withCode(
             ErrorCodes.RELATIONSHIP_BINDING_DUPLICATE,
@@ -576,7 +571,12 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
       } else {
          ", as restricted by ${restrictedBy.joinToString(" and ") { it.qualifiedName }}"
       }
-      return "its target is $signature (${signature.cardinality.description})$restriction"
+      val cardinality = signature.cardinality
+      return when {
+         signature.targets.isEmpty() && cardinality == null -> "it has no target"
+         signature.targets.isEmpty() -> "it has no target, and holds ${cardinality!!.description}$restriction"
+         else -> "its target is $signature (${cardinality?.description})$restriction"
+      }
    }
 
    private fun toError(
@@ -592,6 +592,7 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
          // Only returned when checking relationships or intents
          is SatisfactionFailure.SourceNotSatisfied,
          is SatisfactionFailure.SourceAmbiguous,
+         is SatisfactionFailure.TargetNotBound,
          is SatisfactionFailure.TargetNotSatisfied,
          is SatisfactionFailure.TargetAmbiguous,
          is SatisfactionFailure.InputNotSatisfied,

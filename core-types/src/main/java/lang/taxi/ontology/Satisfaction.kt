@@ -16,6 +16,7 @@ import lang.taxi.types.FieldReference
 import lang.taxi.types.MemberBinding
 import lang.taxi.types.Modifier
 import lang.taxi.types.ObjectType
+import lang.taxi.types.PrimitiveType
 import lang.taxi.types.RelationshipBinding
 import lang.taxi.types.Type
 import lang.taxi.types.annotation
@@ -176,18 +177,22 @@ sealed class MemberConflict {
  *
  * [targets] are the concepts the target end must satisfy.  When restrictions narrow the target along one line
  * of inheritance, only the most specific is kept, so there's a single target.  There's more than one only when
- * restrictions from unrelated concepts narrow it to concepts that don't inherit from each other.
- * [cardinality] is the narrowest cardinality of the declaration and the restrictions, and
+ * restrictions from unrelated concepts narrow it to concepts that don't inherit from each other: the target end
+ * must then satisfy all of them, and there's no single [target].  It's empty when neither the relationship nor
+ * any restriction says what the relationship leads to (eg: `relationship isIssuedBy`).
+ *
+ * [cardinality] is the narrowest cardinality of the declaration and the restrictions, or null when none of them
+ * gives one, because the relationship has no target and nothing narrows it.
  * [cardinalityRestrictedBy] is the concept whose restriction set it (null when it's the declared cardinality).
  */
 data class EffectiveSignature(
    val relationship: Relationship,
    val targets: List<RelationshipTarget>,
-   val cardinality: Cardinality,
+   val cardinality: Cardinality?,
    val cardinalityRestrictedBy: Concept?
 ) {
    /**
-    * The target concept, when there's a single one.
+    * The target concept, when there's a single one.  Null when there's no target, or several unrelated ones.
     */
    val target: Type?
       get() = targets.singleOrNull()?.target?.type
@@ -198,7 +203,10 @@ data class EffectiveSignature(
    val restrictedBy: List<Concept>
       get() = (targets.mapNotNull { it.declaredBy } + listOfNotNull(cardinalityRestrictedBy)).distinctBy { it.qualifiedName }
 
-   override fun toString(): String = targets.joinToString(" and ") { cardinality.describe(it.target.type) }
+   override fun toString(): String {
+      if (targets.isEmpty()) return "no target"
+      return targets.joinToString(" and ") { (cardinality ?: it.target.cardinality).describe(it.target.type) }
+   }
 }
 
 /**
@@ -326,6 +334,14 @@ sealed class SatisfactionFailure {
    ) : SatisfactionFailure()
 
    /**
+    * The relationship has no target, as the model sees it, so nothing says which of the model's fields holds the
+    * target end.  The model must bind that field with `satisfies <relationship>`.
+    */
+   data class TargetNotBound(
+      val signature: EffectiveSignature
+   ) : SatisfactionFailure()
+
+   /**
     * More than one part of the model could be the relationship's target end: several fields ([paths]),
     * or a field and the model's own fields ([flat]).
     */
@@ -423,7 +439,7 @@ class Satisfaction(
    private val realisationByModelAndRelationship =
       ConcurrentHashMap<Pair<String, String>, Either<List<SatisfactionFailure>, RelationshipRealisation>>()
    private val realisersByRelationship = ConcurrentHashMap<String, List<RelationshipRealisation>>()
-   private val realisersBySignature = ConcurrentHashMap<Triple<String, Set<String>, Cardinality>, List<RelationshipRealisation>>()
+   private val realisersBySignature = ConcurrentHashMap<Triple<String, Set<String>, Cardinality?>, List<RelationshipRealisation>>()
    private val providersByIntent = ConcurrentHashMap<String, List<Pair<Service, Operation>>>()
    private val participantsByRelationship = ConcurrentHashMap<String, List<Concept>>()
    private val relationshipsByConcept = ConcurrentHashMap<String, List<Relationship>>()
@@ -596,7 +612,7 @@ class Satisfaction(
          EffectiveSignature(
             relationship,
             targets,
-            narrowest?.target?.cardinality ?: Cardinality.One,
+            narrowest?.target?.cardinality,
             narrowest?.declaredBy
          )
       }
@@ -648,17 +664,6 @@ class Satisfaction(
          .distinctBy { it.qualifiedName }
          .map { relationship -> effectiveSignature(relationship, declared) }
          .filter { it.targets.size > 1 }
-   }
-
-   /**
-    * The relationships [concept] takes part in, without a target: the relationship doesn't declare one,
-    * and neither the concept nor any concept it inherits from narrows it.
-    * eg: `concept License { isIssuedBy }`, with `relationship isIssuedBy`.
-    */
-   fun relationshipsWithoutTarget(concept: Concept): List<Relationship> {
-      return relationshipsOf(concept).filter { relationship ->
-         relationship.isDefined && effectiveSignature(relationship, listOf(concept)).targets.isEmpty()
-      }
    }
 
    /**
@@ -1087,16 +1092,15 @@ class Satisfaction(
     */
    private fun findTargetEnd(model: ObjectType, signature: EffectiveSignature): Either<SatisfactionFailure, RelationshipRealisation> {
       val targets = signature.targets.map { it.target }
-      if (targets.isEmpty()) {
-         // Only when the relationship isn't defined, which has already been reported
-         return SatisfactionFailure.NotDeclared.left()
-      }
-      val evaluation = Evaluation()
-      // The target end, treated as a member of the model
-      val targetEnd = EffectiveMember(targets.first().type, signature.cardinality)
       val bindsThis = { binding: MemberBinding ->
          binding is RelationshipBinding && binding.relationship.qualifiedName == signature.relationship.qualifiedName
       }
+      if (targets.isEmpty()) {
+         return findTargetEndWithoutTarget(model, signature, bindsThis)
+      }
+      val evaluation = Evaluation()
+      // The target end, treated as a member of the model.  A relationship with a target always has a cardinality.
+      val targetEnd = EffectiveMember(targets.first().type, signature.cardinality ?: Cardinality.One)
       val provides = { fieldType: Type -> targets.all { target -> providesMember(fieldType, target, evaluation) } }
       val nested = bindMember(model, targetEnd, bindsThis, provides, relationshipEnd = true)
 
@@ -1107,7 +1111,7 @@ class Satisfaction(
 
       // Fields that hold the target are the nested end, so they aren't part of a flat end
       val fieldsHoldingTarget = model.fieldPaths { _, fieldType -> provides(fieldType) }
-      val flatTarget = if (signature.cardinality == Cardinality.Many) null else targets.map { target ->
+      val flatTarget = if (targetEnd.cardinality == Cardinality.Many) null else targets.map { target ->
          val concept = target.type as? Concept ?: return@map null
          projectOnto(model, concept, evaluation, excluded = fieldsHoldingTarget).getOrNull()
       }.takeIf { projections -> projections.all { it != null } }?.filterNotNull()
@@ -1130,6 +1134,40 @@ class Satisfaction(
             }
          }
       )
+   }
+
+   /**
+    * Finds where [model] holds the target end of a relationship that has no target, as [signature] describes it.
+    * Nothing says what the target end is, so the model must say which field holds it, by binding the field with
+    * `satisfies <relationship>`.  The field's type must be a model.  When a restriction gave the relationship a
+    * cardinality, the field must have it too.
+    */
+   private fun findTargetEndWithoutTarget(
+      model: ObjectType,
+      signature: EffectiveSignature,
+      bindsThis: (MemberBinding) -> Boolean
+   ): Either<SatisfactionFailure, RelationshipRealisation> {
+      val boundPaths = boundPaths(model, bindsThis)
+      // Stands in for the target end in failures: anything a model can hold
+      val targetEnd = EffectiveMember(PrimitiveType.ANY, signature.cardinality ?: Cardinality.Many)
+      if (boundPaths.isEmpty()) {
+         return SatisfactionFailure.TargetNotBound(signature).left()
+      }
+      if (boundPaths.size > 1) {
+         return SatisfactionFailure.TargetNotSatisfied(signature, SatisfactionFailure.DuplicateBinding(targetEnd, boundPaths)).left()
+      }
+      val path = boundPaths.single()
+      val reason = when {
+         modelOrNull(Arrays.unwrapPossibleArrayType(path.terminalField.type)) == null -> RejectionReason.WrongType
+         signature.cardinality != null -> cardinalityRejection(path, targetEnd, relationshipEnd = true)
+         else -> null
+      }
+      return if (reason == null) {
+         RelationshipRealisation(model, signature.relationship, path).right()
+      } else {
+         val binding = path.terminalField.memberBindings.first(bindsThis)
+         SatisfactionFailure.TargetNotSatisfied(signature, SatisfactionFailure.BindingMismatch(targetEnd, path, binding, reason)).left()
+      }
    }
 
    /**

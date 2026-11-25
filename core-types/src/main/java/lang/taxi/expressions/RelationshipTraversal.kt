@@ -53,7 +53,7 @@ data class RelationshipTraversal(
  */
 fun Expression.traversalCardinality(): Cardinality? {
    return when (this) {
-      is RelationshipTraversal -> signature.cardinality
+      is RelationshipTraversal -> signature.cardinality ?: Cardinality.ZeroOrOne
       is MemberTypeReferenceExpression -> {
          val sourceCardinality = sourceExpression?.traversalCardinality() ?: return null
          if (returnType is ArrayType) Cardinality.Many else sourceCardinality
