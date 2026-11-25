@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
@@ -327,6 +328,23 @@ class ClassesSpec : DescribeSpec({
          """.trimIndent()
          val result = RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("fi.rdf", rdfXml, RDFFormat.RDFXML)))
          result.taxi.joinToString().shouldNotContain("SECRET-CONTENT")
+      }
+
+      it("resolves relative IRIs in a file against the file's own address") {
+         val file = Files.createTempDirectory("rdf-base").resolve("fi.rdf")
+         file.writeText(
+            """
+            <?xml version="1.0"?>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns:owl="http://www.w3.org/2002/07/owl#">
+               <owl:Class rdf:about="#Bond"/>
+            </rdf:RDF>
+            """.trimIndent()
+         )
+         val result = RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource.fromFile(file)))
+         val bond = result.reported(ReportCode.CONCEPT).single().single()
+         bond.shouldStartWith("file:")
+         bond.shouldEndWith("$file#Bond")
       }
 
       it("names the file it can't read") {

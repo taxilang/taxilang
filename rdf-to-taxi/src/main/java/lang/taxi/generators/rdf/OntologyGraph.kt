@@ -27,8 +27,14 @@ import kotlin.io.path.name
 /**
  * An RDF document to import: its content, and the syntax it's written in.
  * [name] is used in the import report.
+ * [baseUri] is the document's own address, used to resolve relative IRIs such as `rdf:about="#Bond"`.
  */
-data class RdfSource(val name: String, val content: String, val format: RDFFormat = RDFFormat.TURTLE) {
+data class RdfSource(
+   val name: String,
+   val content: String,
+   val format: RDFFormat = RDFFormat.TURTLE,
+   val baseUri: String = ""
+) {
    companion object {
       /**
        * Reads a file, choosing the syntax from its extension (eg: `.ttl`, `.rdf`, `.owl`, `.nt`).
@@ -40,7 +46,7 @@ data class RdfSource(val name: String, val content: String, val format: RDFForma
                if (path.name.endsWith(".owl")) RDFFormat.RDFXML else error("Can't tell the RDF syntax of ${path.name} from its extension")
             }
          val content = path.inputStream().use { it.readBytes().toString(Charsets.UTF_8) }
-         return RdfSource(path.name, content, format)
+         return RdfSource(path.name, content, format, path.toUri().toString())
       }
    }
 }
@@ -76,7 +82,7 @@ internal class OntologyGraph(val model: Model) {
                .setParserConfig(PARSER_CONFIG)
                .setRDFHandler(StatementCollector(model))
             try {
-               parser.parse(StringReader(source.content), "")
+               parser.parse(StringReader(source.content), source.baseUri)
             } catch (e: RDFParseException) {
                throw RdfImportException("Can't read ${source.name}: ${e.message}")
             }
