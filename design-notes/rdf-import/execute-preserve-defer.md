@@ -223,9 +223,9 @@ in this group: Taxi has union types, so `D1 or D2` narrows to `D1 | D2` when it 
 
 ### P-05 · How axioms are preserved
 
-:status[open]
+:status[designed]
 
-**Candidate:** a repeatable `@Axiom` annotation in the importer's `lang.taxi.formats.rdf` package, holding
+A repeatable `@Axiom` annotation in the importer's `lang.taxi.formats.rdf` package, holding
 the axiom in OWL Manchester syntax with full IRIs.
 
 - On a relationship line in a concept body when the axiom is a restriction on that relationship, so it sits
@@ -244,7 +244,8 @@ the axiom in OWL Manchester syntax with full IRIs.
 - **Keep the source ontology in the package.** Worth doing as well, for deferred constructs
   ([D-01](#d-01) to [D-05](#d-05)) and round-tripping, but not instead.
 
-Open: Manchester syntax or Turtle. Manchester is shorter and readable; Turtle is what most RDF tooling reads.
+**Syntax:** OWL Manchester syntax, with full IRIs in angle brackets so the string stands on its own. It's
+shorter and easier to read than Turtle. RDF tooling that needs Turtle can still be given the source ontology.
 
 ### D-01 · Disjoint classes
 
