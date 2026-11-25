@@ -264,7 +264,8 @@ internal class TermText(private val graph: OntologyGraph, private val language: 
    }
 
    /**
-    * Docs end at `]]`, so it can't appear inside them.
+    * Docs end at `]]`, so it can't appear inside them.  Every `]` followed by another gets a space after it,
+    * so a longer run such as `]]]` is broken up too.
     */
-   private fun cleanText(text: String): String = text.trim().replace("]]", "] ]")
+   private fun cleanText(text: String): String = text.trim().replace(Regex("\\](?=\\])"), "] ")
 }

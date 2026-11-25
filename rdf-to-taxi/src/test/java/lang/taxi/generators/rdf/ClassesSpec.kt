@@ -130,6 +130,16 @@ class ClassesSpec : DescribeSpec({
          result.document.objectType("acme.fi.Isin").typeDoc shouldBe "has ISIN\n\nThe ISIN of an instrument."
          result.document.relationship("acme.fi.hasGuarantor").typeDoc shouldBe "has guarantor"
       }
+
+      it("C-02 a run of closing brackets in a label can't end the doc block") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class ; rdfs:label "A]]]B"@en .
+            """
+         )
+         result.shouldCompileWithoutErrors()
+         result.document.concept("acme.fi.Bond").typeDoc shouldBe "A] ] ]B"
+      }
    }
 
    describe("C-03 subclasses become inheritance") {
