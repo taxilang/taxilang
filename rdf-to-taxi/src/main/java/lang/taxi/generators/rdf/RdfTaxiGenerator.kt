@@ -137,7 +137,7 @@ private class OntologyImport(
          unstated = unstated
       ).compute(report)
       val document = buildDocument(terms, conceptBodies, sourcesLeftOut)
-      val taxi = schemaWriter.generateSchemas(listOf(document))
+      val taxi = schemaWriter.generateSchemas(listOf(document), SchemaWriter.ImportLocation.WriteImportsInline)
       val packages = packaging.buildPackages(document, sourceIris, schemaWriter)
       val lock = buildLock(packages, packaging)
       val changes = previousLock?.let { ChangeSummary.between(it, lock) }
