@@ -156,6 +156,7 @@ internal class OntologyReading(
          ReportCode.SUBCLASS_CYCLE
       )
       collapsedClasses = readCollapsedClasses(hierarchyOfDeclaredClasses)
+      checkFallbacks()
 
       val (propertyHierarchy, baseTypes) = readDatatypeProperties()
       readDatatypePropertyDomains()
@@ -207,13 +208,35 @@ internal class OntologyReading(
       val inBoth = profile.enums.intersect(profile.collapse.toSet()).map { "enums and collapse: $it" }
       val fallbacks = listOfNotNull(profile.missingDomain?.let { "missingDomain" to it }, profile.missingRange?.let { "missingRange" to it })
       val staleFallbacks = fallbacks.filterNot { (_, fallback) -> graph.mentions(iri(fallback)) }.map { (setting, fallback) -> "$setting: $fallback" }
-      val fallbacksNotConcepts = fallbacks.filter { (_, fallback) -> fallback in profile.enums || fallback in profile.collapse }
-         .map { (setting, fallback) -> "$setting: $fallback is an enum or a collapsed class, so can't be the end of a relationship" }
-      if (stale.isNotEmpty() || inBoth.isNotEmpty() || staleFallbacks.isNotEmpty() || fallbacksNotConcepts.isNotEmpty()) {
-         val problems = ((stale + staleFallbacks).map { "$it isn't in the ontology" } + inBoth.map { "$it is listed as both" } + fallbacksNotConcepts)
-         throw RdfImportException("The import profile doesn't match the ontology:\n" + problems.joinToString("\n") { " - $it" })
+      if (stale.isNotEmpty() || inBoth.isNotEmpty() || staleFallbacks.isNotEmpty()) {
+         val problems = ((stale + staleFallbacks).map { "$it isn't in the ontology" } + inBoth.map { "$it is listed as both" })
+         throw profileMismatch(problems)
       }
    }
+
+   /**
+    * The profile's `missingDomain` and `missingRange` must name a class that becomes a concept:
+    * not an enum (listed in the profile, or defined with `owl:oneOf`), a collapsed class, a datatype or a built-in class such as owl:Thing.
+    * Checked once the enums and collapsed classes are known.
+    */
+   private fun checkFallbacks() {
+      val problems = listOfNotNull(profile.missingDomain?.let { "missingDomain" to it }, profile.missingRange?.let { "missingRange" to it })
+         .mapNotNull { (setting, fallback) ->
+            val fallbackIri = iri(fallback)
+            when {
+               isValueClass(fallbackIri) -> "$setting: $fallback is an enum or a collapsed class, so can't be the end of a relationship"
+               graph.isBuiltInClass(fallbackIri) || graph.isDatatype(fallbackIri) ->
+                  "$setting: $fallback is a built-in class or a datatype, so can't be the end of a relationship"
+               else -> null
+            }
+         }
+      if (problems.isNotEmpty()) {
+         throw profileMismatch(problems)
+      }
+   }
+
+   private fun profileMismatch(problems: List<String>) =
+      RdfImportException("The import profile doesn't match the ontology:\n" + problems.joinToString("\n") { " - $it" })
 
    /**
     * Records that a class is used.  A class that isn't declared in the loaded files is still emitted (as an empty concept),

@@ -141,6 +141,20 @@ class LinksSpec : DescribeSpec({
          }.message!!.shouldContain("missingDomain: https://ontology.acme.example/fi/Party isn't in the ontology")
       }
 
+      it("L-02 a fallback class that won't be a concept is an error") {
+         val ontology = """
+            $classes
+            fi:Bond a owl:Class ; rdfs:subClassOf owl:Thing .
+            fi:Currency a owl:Class ; owl:oneOf ( fi:USD fi:EUR ) .
+         """
+         shouldThrow<RdfImportException> {
+            importTurtle(ontology, acmeProfile.copy(missingRange = fi("Currency")))
+         }.message!!.shouldContain("missingRange: https://ontology.acme.example/fi/Currency is an enum or a collapsed class")
+         shouldThrow<RdfImportException> {
+            importTurtle(ontology, acmeProfile.copy(missingDomain = "http://www.w3.org/2002/07/owl#Thing"))
+         }.message!!.shouldContain("missingDomain: http://www.w3.org/2002/07/owl#Thing is a built-in class or a datatype")
+      }
+
       it("L-02 a property with several domains uses the first in IRI order, and is reported") {
          val result = importTurtle(
             """
