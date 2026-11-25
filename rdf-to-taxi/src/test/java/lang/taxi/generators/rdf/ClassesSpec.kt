@@ -347,6 +347,25 @@ class ClassesSpec : DescribeSpec({
          bond.shouldEndWith("$file#Bond")
       }
 
+      it("reads a file in the encoding it declares") {
+         val file = Files.createTempDirectory("rdf-encoding").resolve("fi.rdf")
+         file.writeText(
+            """
+            <?xml version="1.0" encoding="UTF-16"?>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+                     xmlns:owl="http://www.w3.org/2002/07/owl#">
+               <owl:Class rdf:about="https://ontology.acme.example/fi/Bond">
+                  <rdfs:label xml:lang="en">obligação</rdfs:label>
+               </owl:Class>
+            </rdf:RDF>
+            """.trimIndent(),
+            Charsets.UTF_16
+         )
+         val result = RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource.fromFile(file)))
+         result.document.concept("acme.fi.Bond").typeDoc shouldBe "obligação"
+      }
+
       it("names the file it can't read") {
          val error = shouldThrow<RdfImportException> {
             RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("broken.ttl", "fi:Bond a owl:Class")))

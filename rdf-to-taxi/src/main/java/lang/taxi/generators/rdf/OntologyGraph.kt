@@ -19,22 +19,46 @@ import org.eclipse.rdf4j.rio.RDFParseException
 import org.eclipse.rdf4j.rio.Rio
 import org.eclipse.rdf4j.rio.helpers.StatementCollector
 import org.eclipse.rdf4j.rio.helpers.XMLParserSettings
+import org.eclipse.rdf4j.rio.RDFParser
+import java.io.ByteArrayInputStream
 import java.io.StringReader
 import java.nio.file.Path
-import kotlin.io.path.inputStream
 import kotlin.io.path.name
+import kotlin.io.path.readBytes
 
 /**
  * An RDF document to import: its content, and the syntax it's written in.
  * [name] is used in the import report.
  * [baseUri] is the document's own address, used to resolve relative IRIs such as `rdf:about="#Bond"`.
  */
-data class RdfSource(
+class RdfSource private constructor(
    val name: String,
-   val content: String,
-   val format: RDFFormat = RDFFormat.TURTLE,
-   val baseUri: String = ""
+   private val content: Content,
+   val format: RDFFormat,
+   val baseUri: String
 ) {
+   /**
+    * A document that has already been read as text.
+    */
+   constructor(name: String, content: String, format: RDFFormat = RDFFormat.TURTLE, baseUri: String = "") :
+      this(name, Content.Text(content), format, baseUri)
+
+   private sealed class Content {
+      data class Text(val text: String) : Content()
+
+      /**
+       * The bytes of a file.  The parser works out their encoding, eg: from an XML declaration or a byte order mark.
+       */
+      class Bytes(val bytes: ByteArray) : Content()
+   }
+
+   internal fun parseWith(parser: RDFParser) {
+      when (content) {
+         is Content.Text -> parser.parse(StringReader(content.text), baseUri)
+         is Content.Bytes -> parser.parse(ByteArrayInputStream(content.bytes), baseUri)
+      }
+   }
+
    companion object {
       /**
        * Reads a file, choosing the syntax from its extension (eg: `.ttl`, `.rdf`, `.owl`, `.nt`).
@@ -45,8 +69,7 @@ data class RdfSource(
             .orElseGet {
                if (path.name.endsWith(".owl")) RDFFormat.RDFXML else error("Can't tell the RDF syntax of ${path.name} from its extension")
             }
-         val content = path.inputStream().use { it.readBytes().toString(Charsets.UTF_8) }
-         return RdfSource(path.name, content, format, path.toUri().toString())
+         return RdfSource(path.name, Content.Bytes(path.readBytes()), format, path.toUri().toString())
       }
    }
 }
@@ -82,7 +105,7 @@ internal class OntologyGraph(val model: Model) {
                .setParserConfig(PARSER_CONFIG)
                .setRDFHandler(StatementCollector(model))
             try {
-               parser.parse(StringReader(source.content), source.baseUri)
+               source.parseWith(parser)
             } catch (e: RDFParseException) {
                throw RdfImportException("Can't read ${source.name}: ${e.message}")
             }
