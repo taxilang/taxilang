@@ -216,8 +216,14 @@ internal class OntologyGraph(val model: Model) {
          literal.label.trim().toIntOrNull()
       }
 
+   /**
+    * True when the value is a boolean true, written either as `true` or as `1`.
+    */
    fun isTrue(subject: Resource, predicate: IRI): Boolean =
-      objects(subject, predicate).filterIsInstance<Literal>().any { it.label.trim().equals("true", ignoreCase = true) }
+      objects(subject, predicate).filterIsInstance<Literal>().any { literal ->
+         val label = literal.label.trim()
+         label.equals("true", ignoreCase = true) || label == "1"
+      }
 }
 
 /**

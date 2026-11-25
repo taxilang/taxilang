@@ -140,6 +140,17 @@ class ClassesSpec : DescribeSpec({
          result.shouldCompileWithoutErrors()
          result.document.concept("acme.fi.Bond").typeDoc shouldBe "A] ] ]B"
       }
+
+      it("C-02 owl:deprecated written as 1 marks the term deprecated, as true does") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class ; owl:deprecated "1"^^xsd:boolean .
+            fi:Loan a owl:Class ; owl:deprecated "0"^^xsd:boolean .
+            """
+         )
+         result.shouldCompileWithoutErrors()
+         result.reported(ReportCode.DEPRECATED).shouldContainExactly(listOf(listOf(fi("Bond"))))
+      }
    }
 
    describe("C-03 subclasses become inheritance") {
