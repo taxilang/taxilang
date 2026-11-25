@@ -153,8 +153,7 @@ internal class OntologyReading(
          declaredClasses + undeclaredClasses,
          statedClassParents,
          report,
-         ReportCode.SUBCLASS_CYCLE,
-         removeRedundantParents = true
+         ReportCode.SUBCLASS_CYCLE
       )
       collapsedClasses = readCollapsedClasses(hierarchyOfDeclaredClasses)
 
@@ -163,11 +162,16 @@ internal class OntologyReading(
       val relationshipEnds = readObjectProperties()
 
       // Classes found while reading properties are referenced but not declared, so have no parents of their own
-      val classHierarchy = hierarchyOfDeclaredClasses.withTerms(undeclaredClasses)
+      val fullClassHierarchy = hierarchyOfDeclaredClasses.withTerms(undeclaredClasses)
       val conceptClasses = (declaredClasses + undeclaredClasses)
          .filterNot { it in enumClasses || it in collapsedClasses }
          .sortedWith(iriOrder)
-      val conceptHierarchy = conceptHierarchy(classHierarchy, conceptClasses.toSet())
+      val conceptSet = conceptClasses.toSet()
+      // Links between concepts are reported as redundant once the concept hierarchy is worked out
+      val classHierarchy = fullClassHierarchy.withoutRedundantParents { child, parent ->
+         if (child !in conceptSet || parent !in conceptSet) reportRedundantParent(child, parent)
+      }
+      val conceptHierarchy = conceptHierarchy(classHierarchy, fullClassHierarchy, conceptSet)
 
       val collapsed = collapsedTypes(classHierarchy, propertyHierarchy, baseTypes)
       val droppedValueProperties = valuePropertiesToDrop(collapsed.second, propertyHierarchy)
@@ -472,10 +476,16 @@ internal class OntologyReading(
          .toSortedSet(iriOrder)
    }
 
+   private fun reportRedundantParent(child: IRI, parent: IRI) {
+      report.add(ReportCode.REDUNDANT_SUPERCLASS, listOf(child.stringValue(), parent.stringValue()))
+   }
+
    /**
     * Keeps the links between concepts.  A link between a concept and an enum or collapsed class can't be expressed, so is reported.
+    * A parent is only left out as redundant when it's still an ancestor through another concept, once enums and
+    * collapsed classes are taken out.  [fullClassHierarchy] holds every stated link, so that can be worked out.
     */
-   private fun conceptHierarchy(classHierarchy: Hierarchy, concepts: Set<IRI>): Hierarchy {
+   private fun conceptHierarchy(classHierarchy: Hierarchy, fullClassHierarchy: Hierarchy, concepts: Set<IRI>): Hierarchy {
       classHierarchy.parents.forEach { (child, parents) ->
          parents.forEach { parent ->
             val bothCollapsed = child in collapsedClasses && parent in collapsedClasses
@@ -488,7 +498,7 @@ internal class OntologyReading(
             }
          }
       }
-      return classHierarchy.restrictedTo(concepts)
+      return fullClassHierarchy.restrictedTo(concepts).withoutRedundantParents(::reportRedundantParent)
    }
 
    /**

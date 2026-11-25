@@ -16,35 +16,19 @@ internal class Hierarchy private constructor(
        * Builds the hierarchy from the parents the ontology states.
        *
        * Where terms are each other's ancestors, the link that closes the loop is left out, and reported as [cycleCode].
-       * When [removeRedundantParents] is set, a parent that's already an ancestor through another parent is left out
-       * (as happens in an ontology that has been through a reasoner), so each `inherits` list is as short as it can be.
        */
       fun build(
          terms: Collection<IRI>,
          statedParents: Map<IRI, List<IRI>>,
          report: ImportReportBuilder,
-         cycleCode: ReportCode,
-         removeRedundantParents: Boolean = false
+         cycleCode: ReportCode
       ): Hierarchy {
          val sortedTerms = terms.sortedBy { it.stringValue() }
          val parents = sortedTerms.associateWith { term ->
             statedParents[term].orEmpty().filter { it != term }.distinct().sortedBy { it.stringValue() }.toMutableList()
          }
          removeCycles(sortedTerms, parents, report, cycleCode)
-         val acyclic = Hierarchy(sortedTerms, parents)
-         if (!removeRedundantParents) {
-            return acyclic
-         }
-         val reduced = parents.mapValues { (term, termParents) ->
-            termParents.filter { parent ->
-               val redundant = termParents.any { other -> other != parent && parent in acyclic.ancestors(other) }
-               if (redundant) {
-                  report.add(ReportCode.REDUNDANT_SUPERCLASS, listOf(term.stringValue(), parent.stringValue()))
-               }
-               !redundant
-            }
-         }
-         return Hierarchy(sortedTerms, reduced)
+         return Hierarchy(sortedTerms, parents)
       }
 
       private fun removeCycles(
@@ -100,6 +84,24 @@ internal class Hierarchy private constructor(
          terms.filter { it in kept },
          parents.filterKeys { it in kept }.mapValues { (_, termParents) -> termParents.filter { it in kept } }
       )
+   }
+
+   /**
+    * The same hierarchy, without parents that are already ancestors through another parent
+    * (as happens in an ontology that has been through a reasoner), so each `inherits` list is as short as it can be.
+    * [onRedundant] is called for each link left out.
+    */
+   fun withoutRedundantParents(onRedundant: (term: IRI, parent: IRI) -> Unit): Hierarchy {
+      val reduced = parents.mapValues { (term, termParents) ->
+         termParents.filter { parent ->
+            val redundant = termParents.any { other -> other != parent && parent in ancestors(other) }
+            if (redundant) {
+               onRedundant(term, parent)
+            }
+            !redundant
+         }
+      }
+      return Hierarchy(terms, reduced)
    }
 
    fun parentsOf(term: IRI): List<IRI> = parents[term].orEmpty()

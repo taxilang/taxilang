@@ -242,6 +242,23 @@ class ClassesSpec : DescribeSpec({
          result.reported(ReportCode.SUBCLASS_CYCLE).shouldContainExactly(listOf(listOf(fi("Bond"))))
       }
 
+      it("C-03 a parent is kept when the other path to it runs through an enum") {
+         val result = importTurtle(
+            """
+            fi:Base a owl:Class .
+            fi:Currency a owl:Class ; rdfs:subClassOf fi:Base ; owl:oneOf ( fi:USD ) .
+            fi:Child a owl:Class ; rdfs:subClassOf fi:Base , fi:Currency .
+            """
+         )
+         result.shouldCompileWithoutErrors()
+         result.document.concept("acme.fi.Child").inheritsFrom.map { it.qualifiedName }.shouldContainExactly("acme.fi.Base")
+         result.reported(ReportCode.REDUNDANT_SUPERCLASS).shouldBeEmpty()
+         result.reported(ReportCode.PARENT_NOT_A_CONCEPT).shouldContainExactly(
+            listOf(fi("Child"), fi("Currency")),
+            listOf(fi("Currency"), fi("Base"))
+         )
+      }
+
       it("C-03 classes that are each other's subclasses lose one link, and are reported") {
          val result = importTurtle(
             """
