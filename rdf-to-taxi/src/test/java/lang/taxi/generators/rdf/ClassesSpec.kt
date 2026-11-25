@@ -225,6 +225,23 @@ class ClassesSpec : DescribeSpec({
          result.reported(ReportCode.REDUNDANT_SUPERCLASS).shouldContainExactly(listOf(listOf(fi("Bond"), fi("FinancialInstrument"))))
       }
 
+      it("C-03 an anonymous parent that contains itself is read once, and reported") {
+         val result = importTurtle(
+            """
+            fi:DebtInstrument a owl:Class .
+            fi:Bond a owl:Class ; rdfs:subClassOf _:parent .
+            _:parent owl:intersectionOf ( _:parent fi:DebtInstrument ) .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument {}
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {}
+         """
+         result.reported(ReportCode.SUBCLASS_CYCLE).shouldContainExactly(listOf(listOf(fi("Bond"))))
+      }
+
       it("C-03 classes that are each other's subclasses lose one link, and are reported") {
          val result = importTurtle(
             """

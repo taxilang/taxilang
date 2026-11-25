@@ -295,13 +295,24 @@ internal class OntologyReading(
     */
    private fun readSuperclasses(classIri: IRI): List<IRI> {
       val parents = mutableListOf<IRI>()
+      // Anonymous classes being read, so one that contains itself is noticed rather than read forever
+      val reading = mutableSetOf<Resource>()
       fun visit(value: Value) {
          when (value) {
             is IRI -> if (value != classIri && referenceClass(value, classIri)) parents.add(value)
             is Resource -> when (val expression = graph.classExpression(value)) {
                is ClassExpression.Restriction -> readRestriction(classIri, expression.node)
                is ClassExpression.Intersection -> {
+                  if (!reading.add(expression.node)) {
+                     report.add(
+                        ReportCode.SUBCLASS_CYCLE,
+                        classIri.stringValue(),
+                        detail = "an anonymous class among the parents of ${classIri.localName} contains itself, so it was read once"
+                     )
+                     return
+                  }
                   expression.members.forEach { visit(it) }
+                  reading.remove(expression.node)
                   graph.markUsed(expression.node)
                }
                else -> dropClassExpression(expression, listOf(classIri), "a parent of ${classIri.localName}")
