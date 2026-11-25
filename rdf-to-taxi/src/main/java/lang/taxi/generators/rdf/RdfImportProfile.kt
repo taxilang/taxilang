@@ -3,6 +3,7 @@ package lang.taxi.generators.rdf
 import com.typesafe.config.Config
 import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
+import lang.taxi.generators.TypeFilters
 import lang.taxi.ontology.Cardinality
 import java.nio.file.Path
 
@@ -134,6 +135,17 @@ data class RdfImportProfile(
     */
    val baseDirectory: Path? = null
 ) {
+   init {
+      // Declarations in Taxi's own namespaces are left out when schemas are written, so they'd silently disappear
+      val reserved = (namespaces.values + defaultNamespace).filter { TypeFilters.isStdLibNamespace(it) }.distinct().sorted()
+      if (reserved.isNotEmpty()) {
+         throw RdfImportException(
+            "Can't import into ${reserved.joinToString(", ")}: namespaces starting with lang.taxi, taxi.stdlib or taxi.http " +
+               "are reserved for Taxi's own declarations. Choose another namespace in the profile."
+         )
+      }
+   }
+
    companion object {
       const val DEFAULT_OPAQUE_LOCAL_NAME = "^[A-Za-z]+_[0-9]+$"
 

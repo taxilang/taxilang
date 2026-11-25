@@ -244,6 +244,14 @@ class NamingProfileAndReportSpec : DescribeSpec({
          shouldThrow<RdfImportException> { RdfImportProfile.load(missing) }.message shouldContain "doesn't exist"
       }
 
+      it("N-03 a namespace reserved for Taxi's own declarations is rejected, as nothing written into it would be kept") {
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \"lang.taxi.example\"") }
+            .message shouldContain "Can't import into lang.taxi.example"
+         shouldThrow<RdfImportException> {
+            acmeProfile.copy(namespaces = mapOf(FI to "taxi.stdlib.fi"))
+         }.message shouldContain "Can't import into taxi.stdlib.fi"
+      }
+
       it("N-03 a setting with a value the importer doesn't understand is an import error") {
          shouldThrow<RdfImportException> { RdfImportProfile.parse("unstatedCardinality: \"single\"") }
             .message shouldContain "unstatedCardinality must be one of many, optional"

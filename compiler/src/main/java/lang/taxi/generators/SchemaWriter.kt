@@ -35,10 +35,13 @@ object TypeFilters {
       "taxi.http"
    )
    val EVERYTHING: TypeFilter = { true }
-   val EXCLUDE_STD_LIB: TypeFilter = { type ->
-      val namespace = type.toQualifiedName().namespace
-      excludedNamespaces.none { namespace == it || namespace.startsWith(it) }
-   }
+   val EXCLUDE_STD_LIB: TypeFilter = { type -> !isStdLibNamespace(type.toQualifiedName().namespace) }
+
+   /**
+    * True for the namespaces of Taxi's own declarations, which [EXCLUDE_STD_LIB] leaves out of generated schemas.
+    */
+   fun isStdLibNamespace(namespace: String): Boolean =
+      excludedNamespaces.any { namespace == it || namespace.startsWith(it) }
 }
 
 open class SchemaWriter(
