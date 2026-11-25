@@ -151,7 +151,8 @@ ${getSource(operation)}
                .map { relationship ->
                   val signature = satisfaction.effectiveSignature(relationship, listOf(type))
                   val source = relationship.source ?: type
-                  "${relationship.toQualifiedName().typeName}: ${source.toQualifiedName().shortDisplayName} -> $signature"
+                  val target = if (signature.targets.isEmpty()) "" else " -> $signature"
+                  "${relationship.toQualifiedName().typeName}: ${source.toQualifiedName().shortDisplayName}$target"
                }
             listOf(listSection("Members", members), listSection("Relationships", relationships))
                .filter { it.isNotEmpty() }

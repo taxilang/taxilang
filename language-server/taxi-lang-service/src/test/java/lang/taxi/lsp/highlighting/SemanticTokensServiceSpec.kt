@@ -64,6 +64,24 @@ class SemanticTokensServiceSpec :  DescribeSpec({
          )
       }
 
+      it("highlights relationships in a concept body, listed on their own or narrowed, but not member types") {
+         // The concept at the end is the one checked
+         val highlights = highlightsOf(
+            "type Isin inherits String concept Issuer {} relationship isIssuedBy relationship hasIssuer " +
+               "concept Bond { Isin, isIssuedBy, hasIssuer -> Issuer }"
+         )
+         highlights.takeLast(6).shouldBe(
+            listOf(
+               "concept".length to "keyword",
+               "Bond".length to "interface",
+               "Isin".length to "entityName",
+               "isIssuedBy".length to "property",
+               "hasIssuer".length to "property",
+               "Issuer".length to "entityName"
+            )
+         )
+      }
+
       it("highlights satisfies as a keyword, but not a field that is called intent") {
          highlightsOf("model Friend satisfies Person { intent : Person }").shouldBe(
             listOf(

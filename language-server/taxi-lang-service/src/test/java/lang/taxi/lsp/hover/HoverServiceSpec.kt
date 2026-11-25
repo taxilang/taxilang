@@ -3,6 +3,7 @@ package lang.taxi.lsp.hover
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import lang.taxi.lsp.LspServicesConfig
 import lang.taxi.lsp.document
@@ -51,6 +52,11 @@ class HoverServiceSpec : DescribeSpec({
       |concept Bond inherits Security {
       |   Isin,
       |   hasIssuer -> BondIssuer
+      |}
+      |
+      |relationship isRatedBy
+      |concept CreditRating {
+      |   isRatedBy
       |}
       |
       |find { HrEmployee } as {
@@ -142,6 +148,17 @@ class HoverServiceSpec : DescribeSpec({
       it("shows a relationship that a concept narrows with its narrowed target") {
          val docs = hoverAt(positionOf("concept Bond inherits Security", "Bond"))
          docs.shouldContain("### Relationships\n\n * hasIssuer: Security -> BondIssuer")
+      }
+
+      it("shows a relationship that a concept lists on its own") {
+         val docs = hoverAt(positionOf("   isRatedBy", "isRatedBy"))
+         docs.shouldStartWith("## relationship isRatedBy")
+      }
+
+      it("shows a relationship with no target without an arrow") {
+         val docs = hoverAt(positionOf("concept CreditRating", "CreditRating"))
+         docs.shouldContain("### Relationships\n\n * isRatedBy: CreditRating")
+         docs.shouldNotContain("isRatedBy: CreditRating ->")
       }
 
       it("shows the intents that an operation satisfies") {

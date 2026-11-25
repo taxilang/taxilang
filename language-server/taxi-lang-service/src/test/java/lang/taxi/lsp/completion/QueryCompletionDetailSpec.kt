@@ -79,4 +79,28 @@ class QueryCompletionDetailSpec : DescribeSpec({
          getFilms.docText()!! shouldContain "Returns the films for a studio"
       }
    }
+
+   describe("relationships in a concept body") {
+      it("offers every relationship, with the ones the concept takes part in first") {
+         val items = complete(
+            """
+            type Isin inherits String
+            concept Issuer {}
+            concept Security { Isin }
+            relationship aboutSomethingElse
+            relationship isIssuedBy
+            relationship hasHolder: Security -> Issuer
+            concept Bond inherits Security {
+               isIssuedBy
+               <caret>
+            }
+            """.trimIndent()
+         )
+         val relationships = items.filter { it.label in setOf("aboutSomethingElse", "isIssuedBy", "hasHolder") }
+            .sortedBy { it.sortText }
+            .map { it.label }
+         relationships.take(2).toSet() shouldBe setOf("isIssuedBy", "hasHolder")
+         relationships.last() shouldBe "aboutSomethingElse"
+      }
+   }
 })

@@ -10,6 +10,9 @@ import lang.taxi.TaxiParser.IntentDeclarationContext
 import lang.taxi.TaxiParser.OperationSignatureContext
 import lang.taxi.TaxiParser.RelationshipDeclarationContext
 import lang.taxi.TaxiParser.TypeKindContext
+import lang.taxi.findNamespace
+import lang.taxi.types.Concept
+import lang.taxi.types.QualifiedName
 import lang.taxi.lsp.CompilationResult
 import lang.taxi.lsp.utils.compiledPolicyTarget
 import lang.taxi.lsp.utils.enclosingPolicyTarget
@@ -218,11 +221,31 @@ class SemanticTokenService {
          owner is OperationSignatureContext && owner.parent is IntentDeclarationContext -> TaxiSemanticTokenType.INTENT
          // A relationship's declaration, or a concept narrowing a relationship's target (hasIssuer -> BondIssuer)
          owner is RelationshipDeclarationContext || owner is ConceptMemberContext -> TaxiSemanticTokenType.RELATIONSHIP
+         // A relationship a concept lists on its own (isIssuedBy), which reads like a member type
+         owner is TaxiParser.QualifiedNameContext && isRelationshipListedInConcept(owner, documents) -> TaxiSemanticTokenType.RELATIONSHIP
          else -> {
             // Unhandled - add a mapping for this
             // THis is a default.
             TaxiSemanticTokenType.ENTITY_NAME
          }
+      }
+   }
+
+   /**
+    * True if [name] is a relationship listed on its own in a concept body - eg: `isIssuedBy` in
+    * `concept Bond { Isin, isIssuedBy }`.  It parses like a member type, so the compiled concept says which it is.
+    */
+   private fun isRelationshipListedInConcept(name: TaxiParser.QualifiedNameContext, documents: List<TaxiDocument>): Boolean {
+      val member = name.parent?.parent?.parent as? ConceptMemberContext ?: return false
+      if (member.nullableTypeReference()?.typeReference()?.qualifiedName() !== name) return false
+      val declaration = member.parent?.parent as? ConceptDeclarationContext ?: return false
+      val conceptName = QualifiedName(declaration.findNamespace(), declaration.identifier().text).fullyQualifiedName
+      val concept = documents.firstNotNullOfOrNull { document ->
+         if (document.containsType(conceptName)) document.type(conceptName) as? Concept else null
+      } ?: return false
+      return concept.participations.any { participation ->
+         val relationshipName = participation.relationship.toQualifiedName()
+         name.text == relationshipName.fullyQualifiedName || name.text == relationshipName.typeName
       }
    }
 
