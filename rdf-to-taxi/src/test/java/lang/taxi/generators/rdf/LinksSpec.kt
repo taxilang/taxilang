@@ -77,6 +77,24 @@ class LinksSpec : DescribeSpec({
       }
    }
 
+   describe("L-01 a term that is both a class and an object property") {
+      it("L-01 is imported as a class, and no relationship is written for it, which is reported") {
+         val result = importTurtle(
+            """
+            $classes
+            fi:Issuer a owl:Class , owl:ObjectProperty ; rdfs:domain fi:DebtInstrument ; rdfs:range fi:LegalEntity .
+            """
+         )
+         result.shouldCompileWithoutErrors()
+         result.document.concept("acme.fi.Issuer")
+         result.document.relationships.shouldBeEmpty()
+         result.report.entries(ReportCode.RELATIONSHIP_NAME_TAKEN).single().let { entry ->
+            entry.iris shouldBe listOf(fi("Issuer"))
+            entry.taxiName shouldBe "acme.fi.Issuer"
+         }
+      }
+   }
+
    describe("L-02 a property with no domain") {
       it("L-02 a property with no domain is not emitted, and is reported as DOMAIN_MISSING") {
          val result = importTurtle(

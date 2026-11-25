@@ -143,6 +143,11 @@ internal class TermNames(
    private fun isReservedForAnother(qualifiedName: String, keys: Collection<String>): Boolean =
       heldNames[qualifiedName]?.let { it !in keys } ?: false
 
+   /**
+    * True when a declaration with this key has been named.
+    */
+   fun isNamed(key: String): Boolean = key in qualifiedNamesByKey
+
    fun qualifiedName(iri: IRI): String = qualifiedName(iri.stringValue())
 
    fun qualifiedName(key: String): String =

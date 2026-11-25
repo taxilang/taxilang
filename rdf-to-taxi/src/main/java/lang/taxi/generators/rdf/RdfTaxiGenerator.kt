@@ -123,17 +123,17 @@ private class OntologyImport(
    fun run(sourceNames: List<String>, schemaWriter: SchemaWriter): RdfImportResult {
       val terms = OntologyReading(graph, profile, report, unstated).read()
       val packaging = Packaging(graph, text, profile, report)
-      assignNames(terms)
+      val relationshipEnds = assignNames(terms)
 
       val conceptBodies = ConceptBodies(
          hierarchy = terms.conceptHierarchy,
          valueFacts = terms.valueFacts,
          linkFacts = terms.linkFacts,
          functionalProperties = terms.functionalProperties,
-         relationships = terms.relationshipEnds,
+         relationships = relationshipEnds,
          unstated = unstated
       ).compute(report)
-      val document = buildDocument(terms, conceptBodies)
+      val document = buildDocument(terms, relationshipEnds, conceptBodies)
       val taxi = schemaWriter.generateSchemas(listOf(document))
       val packages = packaging.buildPackages(document, sourceIris, schemaWriter)
       val lock = buildLock(packages, packaging)
@@ -205,8 +205,11 @@ private class OntologyImport(
    /**
     * Classes are named first, so they keep their names when something else wants the same one.
     * Then datatype properties, the synthesized types (which are named after a class and a property), and relationships.
+    *
+    * Returns the relationships to write: an object property that is also a class or a datatype property is
+    * imported as that, and reported, as a relationship can't share its name.
     */
-   private fun assignNames(terms: OntologyTerms) {
+   private fun assignNames(terms: OntologyTerms): Map<RelationshipKey, RelationshipEnds> {
       val classes = (terms.conceptClasses + terms.enums.map { it.iri } + terms.collapsed.map { it.iri }).sortedBy { it.stringValue() }
       val enums = terms.enums.map { it.iri }.toSet()
       val collapsed = terms.collapsed.map { it.iri }.toSet()
@@ -236,7 +239,16 @@ private class OntologyImport(
             declarationKind = DeclarationKind.SYNTHESIZED_TYPE
          )
       })
-      names.assign(terms.relationshipEnds.keys.map { key ->
+      val (alreadyNamed, relationshipEnds) = terms.relationshipEnds.entries.partition { (key, _) -> names.isNamed(key.nameKey) }
+      alreadyNamed.forEach { (key, _) ->
+         report.add(
+            ReportCode.RELATIONSHIP_NAME_TAKEN,
+            key.property.stringValue(),
+            detail = "${key.property.localName} is also declared as a class or a datatype property, and imported as that, so no relationship was written",
+            taxiName = names.qualifiedName(key.nameKey)
+         )
+      }
+      names.assign(relationshipEnds.map { (key, _) ->
          val member = key.unionMember
          if (member == null) {
             names.requestFor(key.property, TermKind.OBJECT_PROPERTY, DeclarationKind.RELATIONSHIP)
@@ -253,6 +265,7 @@ private class OntologyImport(
             )
          }
       })
+      return relationshipEnds.associate { it.key to it.value }
    }
 
    /**
@@ -260,7 +273,11 @@ private class OntologyImport(
     */
    private val sourceIris = mutableMapOf<String, String>()
 
-   private fun buildDocument(terms: OntologyTerms, conceptBodies: Map<IRI, ConceptBody>): TaxiDocument {
+   private fun buildDocument(
+      terms: OntologyTerms,
+      relationshipEnds: Map<RelationshipKey, RelationshipEnds>,
+      conceptBodies: Map<IRI, ConceptBody>
+   ): TaxiDocument {
       // Concepts refer to each other, and to relationships that refer back to them, so they're created empty and defined last
       val concepts = terms.conceptClasses.associateWith { Concept.undefined(names.qualifiedName(it)) }
       val enums = terms.enums.associate { it.iri to buildEnum(it) }
@@ -297,7 +314,7 @@ private class OntologyImport(
          is MemberType.Synthesized -> synthesizedTypes.getValue(type.owner to type.property)
       }
 
-      val relationships = terms.relationshipEnds.mapValues { (key, ends) ->
+      val relationships = relationshipEnds.mapValues { (key, ends) ->
          report.add(ReportCode.RELATIONSHIP, key.property.stringValue(), taxiName = names.qualifiedName(key.nameKey))
          Relationship(
             names.qualifiedName(key.nameKey),
@@ -311,7 +328,7 @@ private class OntologyImport(
             )
          )
       }
-      terms.relationshipEnds.keys.groupBy { it.property }.filterValues { it.size > 1 }.forEach { (property, keys) ->
+      relationshipEnds.keys.groupBy { it.property }.filterValues { it.size > 1 }.forEach { (property, keys) ->
          report.addWithNames(
             ReportCode.IRI_DUPLICATE,
             listOf(property.stringValue()),

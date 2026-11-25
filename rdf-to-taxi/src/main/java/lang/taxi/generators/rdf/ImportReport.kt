@@ -73,6 +73,7 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    PACKAGE_CYCLE(ReportBucket.NEEDS_DECISION, "Packages that depend on each other"),
    UNION_RANGE_DROPPED(ReportBucket.NEEDS_DECISION, "An object property whose range is a union. There's no root concept to point to, so no relationship was written"),
    IRI_DUPLICATE(ReportBucket.NEEDS_DECISION, "Several declarations that carry the same @Iri"),
+   RELATIONSHIP_NAME_TAKEN(ReportBucket.NEEDS_DECISION, "An object property that is also declared as a class or a datatype property. It was imported as that, and no relationship was written"),
    DOMAIN_NOT_A_CONCEPT(ReportBucket.NEEDS_DECISION, "An object property whose domain became an enum or a semantic type, so no relationship was written"),
    GENERIC_PROPERTY_AMBIGUOUS(ReportBucket.NEEDS_DECISION, "A class that inherits two synthesized subtypes of the same property, and restates the property itself"),
    GENERIC_PROPERTY_SPLIT(ReportBucket.NEEDS_DECISION, "A datatype property used by unrelated classes, given a synthesized subtype for each"),
