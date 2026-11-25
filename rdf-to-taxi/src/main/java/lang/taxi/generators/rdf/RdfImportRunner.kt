@@ -67,6 +67,7 @@ class RdfImportRunner(private val profile: RdfImportProfile) {
       val written = buildList {
          addAll(RdfImportWriter.writeReport(result, options.outputDirectory))
          if (!blocked) {
+            RdfImportWriter.removeObsoletePackages(previousLock, result, options.outputDirectory)
             addAll(RdfImportWriter.writePackages(result, options.outputDirectory))
             add(RdfImportWriter.writeFile(lockFile, result.lock.toJson()))
          }

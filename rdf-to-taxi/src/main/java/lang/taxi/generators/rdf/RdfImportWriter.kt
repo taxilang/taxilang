@@ -1,5 +1,7 @@
 package lang.taxi.generators.rdf
 
+import com.typesafe.config.ConfigException
+import com.typesafe.config.ConfigFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -19,6 +21,31 @@ object RdfImportWriter {
    fun writePackages(result: RdfImportResult, outputDirectory: Path): List<Path> {
       val packages = listOfNotNull(result.annotationsPackage) + result.packages
       return packages.flatMap { generatedPackage -> writePackage(generatedPackage, outputDirectory) }
+   }
+
+   /**
+    * Removes the directories of packages the previous import wrote (as recorded in its lock file) that this import
+    * no longer has, so their declarations don't linger.  A directory is only removed when its `taxi.conf` still
+    * names that package, so anything else in the output directory is left alone.
+    * Returns the directories removed.
+    */
+   fun removeObsoletePackages(previousLock: NameLock?, result: RdfImportResult, outputDirectory: Path): List<Path> {
+      val current = (listOfNotNull(result.annotationsPackage) + result.packages).map { it.name }.toSet()
+      return previousLock?.packages?.keys.orEmpty()
+         .filter { it !in current }
+         .map { packageName -> packageName to outputDirectory.resolve(GeneratedPackage.directoryNameFor(packageName)) }
+         .filter { (packageName, directory) -> packageNameIn(directory) == packageName }
+         .map { (_, directory) -> directory.also { it.toFile().deleteRecursively() } }
+   }
+
+   private fun packageNameIn(directory: Path): String? {
+      val taxiConf = directory.resolve("taxi.conf")
+      if (!taxiConf.exists()) return null
+      return try {
+         ConfigFactory.parseFile(taxiConf.toFile()).let { if (it.hasPath("name")) it.getString("name") else null }
+      } catch (e: ConfigException) {
+         null
+      }
    }
 
    private fun writePackage(generatedPackage: GeneratedPackage, outputDirectory: Path): List<Path> {

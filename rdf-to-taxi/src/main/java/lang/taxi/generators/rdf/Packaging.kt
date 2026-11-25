@@ -38,13 +38,18 @@ data class GeneratedPackage(
 ) {
    companion object {
       const val SOURCE_ROOT = "src/"
+
+      /**
+       * The directory a package is written to, inside the output directory.  eg: `acme-ontology-fi` for `acme/ontology-fi`.
+       */
+      fun directoryNameFor(packageName: String): String = packageName.replace('/', '-')
    }
 
    /**
     * The directory the package is written to, inside the output directory.  eg: `acme-ontology-fi` for `acme/ontology-fi`.
     */
    val directoryName: String
-      get() = name.replace('/', '-')
+      get() = directoryNameFor(name)
 
    val taxiConf: String
       get() = ConfigWriter().writeMinimal(

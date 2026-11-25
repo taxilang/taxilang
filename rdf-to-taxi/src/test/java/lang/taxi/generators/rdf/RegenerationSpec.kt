@@ -10,6 +10,7 @@ import lang.taxi.Compiler
 import lang.taxi.messages.Severity
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.exists
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
@@ -190,6 +191,28 @@ class RegenerationSpec : DescribeSpec({
          val outcome = run(directory, baseline = directory.resolve("out/${RdfImportWriter.REPORT_JSON_FILE}"))
          outcome.succeeded shouldBe false
          outcome.needsDecision!!.increasedCodes.keys shouldBe setOf(ReportCode.UNDECLARED_TERM)
+      }
+
+      it("N-05 a package the ontology no longer has is removed from the output, and other directories are left alone") {
+         val twoModules = """
+            $PREFIXES
+            <https://ontology.acme.example/fi/> a owl:Ontology .
+            fi:Bond a owl:Class .
+            <https://ontology.acme.example/party/> a owl:Ontology .
+            party:LegalEntity a owl:Class .
+         """.trimIndent()
+         val packages = """packages { "acme/ontology-fi": ["https://ontology.acme.example/fi/"], "acme/ontology-party": ["https://ontology.acme.example/party/"] }"""
+         val directory = project(twoModules, packages)
+         run(directory).succeeded shouldBe true
+         directory.resolve("out/acme-ontology-party/taxi.conf").exists() shouldBe true
+         Files.createDirectories(directory.resolve("out/hand-written"))
+         directory.resolve("out/hand-written/notes.txt").writeText("keep me")
+
+         directory.resolve("fi.ttl").writeText(release2026_3)
+         run(directory, allowBreaking = true).succeeded shouldBe true
+         directory.resolve("out/acme-ontology-party").exists() shouldBe false
+         directory.resolve("out/acme-ontology-fi/taxi.conf").exists() shouldBe true
+         directory.resolve("out/hand-written/notes.txt").readText() shouldBe "keep me"
       }
    }
 })
