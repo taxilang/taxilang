@@ -456,6 +456,19 @@ class LinksSpec : DescribeSpec({
          result.reported(ReportCode.INVERSE_DROPPED).shouldContainExactly(listOf(listOf(fi("hasIssuer"), fi("isIssuerOf"))))
       }
 
+      it("L-05 an end found through an inverse can come from the other end of the same property") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class .
+            fi:relatesTo a owl:ObjectProperty ; owl:inverseOf fi:relatedFrom ; rdfs:range fi:Bond .
+            fi:relatedFrom a owl:ObjectProperty ; rdfs:subPropertyOf fi:relatesTo .
+            """
+         )
+         result.reported(ReportCode.DOMAIN_MISSING).shouldBeEmpty()
+         result.document.relationship("acme.fi.relatesTo").source?.qualifiedName shouldBe "acme.fi.Bond"
+         result.document.relationship("acme.fi.relatedFrom").source?.qualifiedName shouldBe "acme.fi.Bond"
+      }
+
       it("L-05 an inverse stated from either side is counted once") {
          val result = importTurtle(
             """

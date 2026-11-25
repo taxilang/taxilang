@@ -593,10 +593,10 @@ internal class OntologyReading(
        * A property's own domain (or range).  Failing that, its parent property's, and failing that,
        * the range (or domain) of its inverse.
        */
-      fun resolve(property: IRI, end: End, visited: Set<IRI>): EndValue? {
-         if (property in visited) return null
+      fun resolve(property: IRI, end: End, visited: Set<Pair<IRI, End>>): EndValue? {
+         if (property to end in visited) return null
          statedEnds[property]?.get(end)?.let { return it }
-         val seen = visited + property
+         val seen = visited + (property to end)
          hierarchy.parentsOf(property).firstNotNullOfOrNull { resolve(it, end, seen) }?.let { return it }
          return inverses[property].orEmpty().firstNotNullOfOrNull { resolve(it, end.opposite, seen) }
       }
