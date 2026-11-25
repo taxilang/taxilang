@@ -1,6 +1,7 @@
 package lang.taxi.generators.rdf
 
 import com.typesafe.config.Config
+import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
 import lang.taxi.ontology.Cardinality
 import java.nio.file.Path
@@ -136,13 +137,32 @@ data class RdfImportProfile(
    companion object {
       const val DEFAULT_OPAQUE_LOCAL_NAME = "^[A-Za-z]+_[0-9]+$"
 
+      /**
+       * Reads a profile file.  Throws [RdfImportException] when the file doesn't exist or can't be read,
+       * rather than importing with an empty profile.
+       */
       fun load(path: Path): RdfImportProfile {
-         val config = ConfigFactory.parseFile(path.toFile()).resolve()
-         return fromConfig(config, path.toAbsolutePath().parent)
+         if (!path.toFile().isFile) {
+            throw RdfImportException("The import profile $path doesn't exist")
+         }
+         return readingConfig("the import profile $path") {
+            fromConfig(ConfigFactory.parseFile(path.toFile()).resolve(), path.toAbsolutePath().parent)
+         }
       }
 
       fun parse(hocon: String, baseDirectory: Path? = null): RdfImportProfile {
-         return fromConfig(ConfigFactory.parseString(hocon).resolve(), baseDirectory)
+         return readingConfig("the import profile") { fromConfig(ConfigFactory.parseString(hocon).resolve(), baseDirectory) }
+      }
+
+      /**
+       * Turns HOCON syntax errors and settings of the wrong type into an [RdfImportException].
+       */
+      private fun <T> readingConfig(description: String, read: () -> T): T {
+         return try {
+            read()
+         } catch (e: ConfigException) {
+            throw RdfImportException("Can't read $description: ${e.message}")
+         }
       }
 
       private fun fromConfig(config: Config, baseDirectory: Path?): RdfImportProfile {
@@ -278,7 +298,7 @@ enum class UnstatedCardinality(val cardinality: Cardinality) {
    companion object {
       fun parse(value: String): UnstatedCardinality {
          return entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
-            ?: error("unstatedCardinality must be one of ${entries.joinToString { it.name.lowercase() }}, but was \"$value\"")
+            ?: throw RdfImportException("unstatedCardinality must be one of ${entries.joinToString { it.name.lowercase() }}, but was \"$value\"")
       }
    }
 }

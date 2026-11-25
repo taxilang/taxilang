@@ -1,5 +1,6 @@
 package lang.taxi.generators.rdf
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
@@ -236,6 +237,18 @@ class NamingProfileAndReportSpec : DescribeSpec({
 
       it("N-03 everything has a default") {
          RdfImportProfile.parse("") shouldBe RdfImportProfile()
+      }
+
+      it("N-03 a profile file that doesn't exist is an error, rather than an empty profile") {
+         val missing = Files.createTempDirectory("rdf-import").resolve("ontology-imprt.conf")
+         shouldThrow<RdfImportException> { RdfImportProfile.load(missing) }.message shouldContain "doesn't exist"
+      }
+
+      it("N-03 a setting with a value the importer doesn't understand is an import error") {
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("unstatedCardinality: \"single\"") }
+            .message shouldContain "unstatedCardinality must be one of many, optional"
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("allowBreakingChanges: \"perhaps\"") }
+            .message shouldContain "allowBreakingChanges"
       }
 
       it("N-03 the longest matching namespace IRI wins") {
