@@ -133,6 +133,13 @@ internal class OntologyReading(
     */
    private val valueLinkTargets = mutableMapOf<IRI, IRI>()
 
+   /**
+    * Restrictions on properties that aren't declared: the class, the property, and what the restriction says.
+    * Another class's restriction may show the property is a datatype property, so these are only applied
+    * once every class has been read.
+    */
+   private val restrictionsOnUndeclaredProperties = mutableListOf<Triple<IRI, IRI, PropertyFacts>>()
+
    private val valueFacts = mutableMapOf<IRI, MutableMap<MemberType, MemberFacts>>()
    private val linkFacts = mutableMapOf<IRI, MutableMap<IRI, PropertyFacts>>()
 
@@ -141,6 +148,7 @@ internal class OntologyReading(
       readDroppedAxioms()
 
       val statedClassParents = declaredClasses.associateWith { classIri -> readSuperclasses(classIri) }
+      readRestrictionsOnUndeclaredProperties()
       val hierarchyOfDeclaredClasses = Hierarchy.build(
          declaredClasses + undeclaredClasses,
          statedClassParents,
@@ -406,10 +414,24 @@ internal class OntologyReading(
             addValueFacts(classIri, MemberType.OfProperty(property), facts, property)
          }
 
-         else -> reportUndeclared(
-            property,
-            "used in a restriction on ${classIri.stringValue()}, but not declared as a datatype or object property, so the restriction was left out"
-         )
+         else -> restrictionsOnUndeclaredProperties.add(Triple(classIri, property, facts))
+      }
+   }
+
+   /**
+    * A restriction on a property that isn't declared is used when a restriction somewhere else showed the property
+    * is a datatype property.  Otherwise it's left out, and the property reported.
+    */
+   private fun readRestrictionsOnUndeclaredProperties() {
+      restrictionsOnUndeclaredProperties.forEach { (classIri, property, facts) ->
+         if (property in datatypeProperties) {
+            addValueFacts(classIri, MemberType.OfProperty(property), facts, property)
+         } else {
+            reportUndeclared(
+               property,
+               "used in a restriction on ${classIri.stringValue()}, but not declared as a datatype or object property, so the restriction was left out"
+            )
+         }
       }
    }
 

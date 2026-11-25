@@ -286,6 +286,28 @@ class ValuesSpec : DescribeSpec({
          """
          result.reported(ReportCode.UNDECLARED_TERM).shouldContainExactly(listOf(listOf(fi("hasCallDate"))))
       }
+
+      it("V-02 a restriction read before the one that shows an undeclared property is a datatype property is still used") {
+         // fi:Agreement is read before fi:Bond, whose restriction shows hasCallDate holds dates
+         val result = importTurtle(
+            """
+            fi:Agreement a owl:Class ; rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:hasCallDate ; owl:cardinality 1 ] .
+            fi:Bond a owl:Class ; rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:hasCallDate ; owl:allValuesFrom xsd:date ] .
+            """,
+            acmeProfile.copy(keepGeneric = listOf(fi("hasCallDate")))
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/hasCallDate")
+            type CallDate inherits Date
+            @Iri("https://ontology.acme.example/fi/Agreement")
+            concept Agreement { CallDate }
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond { CallDate[] }
+         """
+         result.reported(ReportCode.UNDECLARED_TERM).shouldContainExactly(listOf(listOf(fi("hasCallDate"))))
+      }
    }
 
    describe("V-03 sub-properties of values become type inheritance") {
