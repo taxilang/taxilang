@@ -150,6 +150,19 @@ class RegenerationSpec : DescribeSpec({
          outcome.result.changes!!.changes.first { it.key == fi("Identifier") }.change shouldBe ChangeKind.KIND_CHANGED
       }
 
+      it("N-05 a new class that wants a datatype property's locked name doesn't rename the property") {
+         val directory = project("$PREFIXES\nfi:hasCode a owl:DatatypeProperty ; rdfs:range xsd:string .")
+         run(directory).succeeded shouldBe true
+
+         directory.resolve("fi.ttl").writeText("$PREFIXES\nfi:hasCode a owl:DatatypeProperty ; rdfs:range xsd:string .\nfi:Code a owl:Class .")
+         val outcome = run(directory)
+         outcome.succeeded shouldBe true
+         outcome.result.lock.lookup(fi("hasCode"))!!.name shouldBe "acme.fi.Code"
+         outcome.result.lock.lookup(fi("Code"))!!.name shouldBe "acme.fi.CodeFi"
+         outcome.result.changes!!.changes.map { it.change to it.key }.shouldContainExactly(ChangeKind.ADDED to fi("Code"))
+         outcome.result.shouldCompileWithoutErrors()
+      }
+
       it("N-05 the same ontology, profile and lock file give byte-identical output") {
          val directory = project(release2026_3)
          val first = directory.resolve("first")

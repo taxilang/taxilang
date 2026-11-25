@@ -210,14 +210,19 @@ private class OntologyImport(
       val classes = (terms.conceptClasses + terms.enums.map { it.iri } + terms.collapsed.map { it.iri }).sortedBy { it.stringValue() }
       val enums = terms.enums.map { it.iri }.toSet()
       val collapsed = terms.collapsed.map { it.iri }.toSet()
-      names.assign(classes.map { classIri ->
-         val declarationKind = when (classIri) {
-            in enums -> DeclarationKind.ENUM
-            in collapsed -> DeclarationKind.SEMANTIC_TYPE
-            else -> DeclarationKind.CONCEPT
-         }
-         names.requestFor(classIri, TermKind.CLASS, declarationKind)
-      })
+      fun classKind(classIri: IRI) = when (classIri) {
+         in enums -> DeclarationKind.ENUM
+         in collapsed -> DeclarationKind.SEMANTIC_TYPE
+         else -> DeclarationKind.CONCEPT
+      }
+      // Later batches go first here, so a key that is also named in an earlier batch is held for that one
+      names.reserveLockedNames(
+         terms.relationshipEnds.keys.associate { it.nameKey to DeclarationKind.RELATIONSHIP } +
+            terms.synthesizedTypes.associate { it.key to DeclarationKind.SYNTHESIZED_TYPE } +
+            terms.datatypeProperties.associate { it.stringValue() to DeclarationKind.SEMANTIC_TYPE } +
+            classes.associate { it.stringValue() to classKind(it) }
+      )
+      names.assign(classes.map { classIri -> names.requestFor(classIri, TermKind.CLASS, classKind(classIri)) })
       names.assign(terms.datatypeProperties.map { names.requestFor(it, TermKind.DATATYPE_PROPERTY, DeclarationKind.SEMANTIC_TYPE) })
       names.assign(terms.synthesizedTypes.map { synthesized ->
          NameRequest(

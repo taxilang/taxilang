@@ -61,7 +61,8 @@ internal data class NameRequest(
  * or built-in types get a `_` suffix.
  *
  * Names are given out in batches: classes first, then datatype properties, then synthesized types, then relationships.
- * A name taken in an earlier batch is kept.  When names clash:
+ * A name taken in an earlier batch is kept.  A name kept from the lock file is held for its declaration from the start,
+ * so nothing new in an earlier batch can take it.  When names clash:
  * - a datatype property that clashes with a class gets a `Value` suffix (eg: `IsinValue`)
  * - otherwise, every declaration that wants the name gets a suffix from its namespace (eg: `BondFi` and `BondParty`)
  * - if that still clashes, they're numbered
@@ -114,11 +115,33 @@ internal class TermNames(
    /**
     * The name the lock file gives a declaration, if it should be kept.
     */
-   private fun lockedName(request: NameRequest): String? {
-      if (request.key in profile.names) return null
-      val locked = lock?.lookup(request.key) ?: return null
-      return locked.name.takeIf { locked.kind == request.declarationKind }
+   private fun lockedName(request: NameRequest): String? = lockedName(request.key, request.declarationKind)
+
+   private fun lockedName(key: String, declarationKind: DeclarationKind): String? {
+      if (key in profile.names) return null
+      val locked = lock?.lookup(key) ?: return null
+      return locked.name.takeIf { locked.kind == declarationKind }
    }
+
+   /**
+    * Names from the lock file held for the declarations this import will name, keyed by the name, with the key of
+    * the declaration that holds it.
+    */
+   private val heldNames = mutableMapOf<String, String>()
+
+   /**
+    * Holds the lock file's names for every declaration this import will name, before any batch is named.
+    * Without this, a new class (named in the first batch) could take the locked name of an existing property
+    * (named in a later batch), renaming the property.
+    */
+   fun reserveLockedNames(declarations: Map<String, DeclarationKind>) {
+      declarations.forEach { (key, declarationKind) ->
+         lockedName(key, declarationKind)?.let { name -> heldNames.putIfAbsent(name, key) }
+      }
+   }
+
+   private fun isReservedForAnother(qualifiedName: String, keys: Collection<String>): Boolean =
+      heldNames[qualifiedName]?.let { it !in keys } ?: false
 
    fun qualifiedName(iri: IRI): String = qualifiedName(iri.stringValue())
 
@@ -151,7 +174,8 @@ internal class TermNames(
 
       fun qualifiedNameOf(request: NameRequest) = qualify(request.namespace, current.getValue(request.key))
       fun isTaken(qualifiedName: String, exceptKey: String) =
-         qualifiedName in requestsByQualifiedName || pending.any { it.key != exceptKey && qualifiedNameOf(it) == qualifiedName }
+         qualifiedName in requestsByQualifiedName || isReservedForAnother(qualifiedName, listOf(exceptKey)) ||
+            pending.any { it.key != exceptKey && qualifiedNameOf(it) == qualifiedName }
 
       // A declaration in no namespace can't be referred to from inside a namespace that declares the same short name:
       // there, the short name finds the namespace's own declaration.  So that's a clash too.
@@ -187,7 +211,9 @@ internal class TermNames(
 
       while (true) {
          val clashing = pending.groupBy { qualifiedNameOf(it) }
-            .filter { (qualifiedName, requests) -> requests.size > 1 || qualifiedName in requestsByQualifiedName }
+            .filter { (qualifiedName, requests) ->
+               requests.size > 1 || qualifiedName in requestsByQualifiedName || isReservedForAnother(qualifiedName, requests.map { it.key })
+            }
          if (clashing.isEmpty()) {
             if (resolveShadowing()) continue else break
          }
@@ -212,8 +238,10 @@ internal class TermNames(
                   }
                }
             } else {
-               // Suffixes haven't separated them, so number them.  The first keeps its name, unless an earlier batch has it.
-               val toNumber = if (holder == null) requests.drop(1) else requests
+               // Suffixes haven't separated them, so number them.  The first keeps its name, unless an earlier batch has it,
+               // or the lock file holds it for something else.
+               val nameIsHeld = holder != null || isReservedForAnother(qualifiedName, requests.map { it.key })
+               val toNumber = if (nameIsHeld) requests else requests.drop(1)
                toNumber.forEach { request ->
                   val base = current.getValue(request.key)
                   val number = generateSequence(2) { it + 1 }
