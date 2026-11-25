@@ -39,7 +39,6 @@ import org.antlr.v4.runtime.ParserRuleContext
  *
  * - the members and relationship restrictions a concept inherits from its parents merge without conflicts
  * - every relationship has a concept that takes part in it
- * - the concepts a model declares don't narrow the same relationship to unrelated targets
  * - field bindings (`satisfies Person::EmailAddress`, `satisfies worksFor`) refer to a member of a concept,
  *   or a relationship, the model declares
  * - each model satisfies every concept, and realises every relationship, it declares in `satisfies`
@@ -63,7 +62,7 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
             type is Concept && context is ConceptDeclarationContext ->
                checkInheritedMembers(type, context)
             type is ObjectType && context is TypeDeclarationContext ->
-               checkBindings(type) + checkSatisfaction(type, context) + checkNarrowingConflicts(type, context) +
+               checkBindings(type) + checkSatisfaction(type, context) +
                   checkRealisation(type, context)
             else -> emptyList()
          }
@@ -90,25 +89,6 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
          context.toCompilationUnit(),
          Severity.WARNING
       )
-   }
-
-   /**
-    * The concepts a model declares can each narrow a relationship.  When one narrowed target inherits from the other,
-    * the most specific is used.  When neither does, the model can't be both, and it's reported.
-    */
-   private fun checkNarrowingConflicts(model: ObjectType, context: TypeDeclarationContext): List<CompilationError> {
-      val location = context.satisfiesClause()?.toCompilationUnit() ?: context.toCompilationUnit()
-      return satisfaction.conflictingSignatures(model).map { signature ->
-         val narrowings = signature.targets.joinToString(", ") { target ->
-            "${target.declaredBy?.let { name(it) } ?: name(signature.relationship)} narrows it to ${target.target}"
-         }
-         Errors.withCode(
-            ErrorCodes.RELATIONSHIP_NARROWING_CONFLICT,
-            "${name(model)} satisfies concepts that narrow ${name(signature.relationship)} to unrelated targets ($narrowings). " +
-               "Neither target inherits from the other, so it isn't clear what ${name(signature.relationship)} leads to from ${name(model)}",
-            location
-         )
-      }
    }
 
    /**
@@ -470,17 +450,6 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
             )
          }
 
-         is SatisfactionFailure.SourceAmbiguous -> {
-            val views = failure.concepts.zip(failure.signatures).joinToString(", ") { (concept, signature) ->
-               "as ${name(concept)} it leads to $signature"
-            }
-            Errors.withCode(
-               ErrorCodes.RELATIONSHIP_SOURCE_AMBIGUOUS,
-               "$notRealised, as it is ambiguous: ${name(model)} satisfies several concepts that take part in ${name(relationship)}, and they see it differently ($views). Resolve with 'satisfies ${name(relationship)}' on the field that holds the target",
-               satisfiesLocation
-            )
-         }
-
          is SatisfactionFailure.TargetAmbiguous -> {
             val candidates = failure.paths.map { describeField(it) } +
                listOfNotNull(if (failure.flat) "the model's own fields" else null)
@@ -591,7 +560,6 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
          SatisfactionFailure.NotDeclared -> null
          // Only returned when checking relationships or intents
          is SatisfactionFailure.SourceNotSatisfied,
-         is SatisfactionFailure.SourceAmbiguous,
          is SatisfactionFailure.TargetNotBound,
          is SatisfactionFailure.TargetNotSatisfied,
          is SatisfactionFailure.TargetAmbiguous,

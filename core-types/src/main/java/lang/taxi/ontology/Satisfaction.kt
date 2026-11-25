@@ -312,18 +312,6 @@ sealed class SatisfactionFailure {
    ) : SatisfactionFailure()
 
    /**
-    * The model realises the relationship, and satisfies several unrelated concepts that take part in it,
-    * each of which sees the relationship differently.  It isn't clear which of them the model realises it as,
-    * so a field must be bound to the relationship with `satisfies`.
-    * [signatures] is the relationship as seen from each of the [concepts].
-    */
-   data class SourceAmbiguous(
-      val relationship: Relationship,
-      val concepts: List<Concept>,
-      val signatures: List<EffectiveSignature>
-   ) : SatisfactionFailure()
-
-   /**
     * The model doesn't hold the relationship's target end, as [signature] describes it.
     * [failure] is why the target end couldn't be found, treating it as a member of the model:
     * [MemberNotSatisfied], [BindingMismatch] or [DuplicateBinding].
@@ -650,23 +638,6 @@ class Satisfaction(
    }
 
    /**
-    * The relationships that the concepts a model declares see differently, in ways that can't be combined:
-    * one concept narrows the target to a concept that doesn't inherit from the target another narrows it to.
-    * eg: a model that satisfies both `FinancialInstrument { isIssuedBy -> Issuer[] }` and
-    * `License { isIssuedBy -> Licensor[] }`, where `Issuer` and `Licensor` are unrelated.
-    *
-    * When the narrowed targets are on one line of inheritance, the most specific is used, and the relationship
-    * isn't returned here.
-    */
-   fun conflictingSignatures(model: ObjectType): List<EffectiveSignature> {
-      val declared = declaredConcepts(model)
-      return declared.flatMap { relationshipsOf(it) }
-         .distinctBy { it.qualifiedName }
-         .map { relationship -> effectiveSignature(relationship, declared) }
-         .filter { it.targets.size > 1 }
-   }
-
-   /**
     * The concepts a model declares it satisfies: those in its `satisfies` list, plus the declared source concept of
     * each relationship in the list.
     */
@@ -727,8 +698,7 @@ class Satisfaction(
     *
     * The type must be a model that lists the relationship in `satisfies`.  The relationship's target and
     * cardinality are its [effectiveSignature] for the concepts the model declares.  The model must:
-    *  - satisfy a concept that takes part in the relationship (see [takesPart]).  When it satisfies several unrelated
-    *    concepts that take part, and they narrow the relationship differently, a field must be bound to the relationship, and
+    *  - satisfy a concept that takes part in the relationship (see [takesPart]), and
     *  - hold the target end in exactly one way, either:
     *     - nested: one field whose type is a model that satisfies the target, with the target's cardinality
     *       (`T` needs a field that is neither optional nor inside a collection, `T?` a field that isn't inside
@@ -737,6 +707,8 @@ class Satisfaction(
     *       A flat model can't hold a `T[]` target.
     *
     * A field bound to the relationship with `satisfies` is the target end, and nothing else is considered.
+    * When the concepts the model declares narrow the target to several unrelated concepts, the target end must satisfy
+    * all of them.  When the relationship has no target, as the model sees it, the target end must be a bound field.
     */
    fun realisationOf(type: Type, relationship: Relationship): Either<List<SatisfactionFailure>, RelationshipRealisation> {
       val model = type as? ObjectType ?: return listOf(SatisfactionFailure.NotDeclared).left()
@@ -1049,7 +1021,6 @@ class Satisfaction(
          val sourceFailures = participating.flatMap { concept -> satisfactionOf(model, concept).fold({ it }, { emptyList() }) }
          failures.add(SatisfactionFailure.SourceNotSatisfied(relationship, reported, sourceFailures))
       }
-      sourceAmbiguity(model, relationship, satisfied)?.let { failures.add(it) }
       val signature = effectiveSignature(relationship, declared)
       val realisation = findTargetEnd(model, signature).fold({ failures.add(it); null }, { it })
       return if (failures.isEmpty()) {
@@ -1057,33 +1028,6 @@ class Satisfaction(
       } else {
          failures.left()
       }
-   }
-
-   /**
-    * When the model satisfies several concepts that take part in the relationship, none of which inherits from
-    * another, and they see the relationship differently, it isn't clear which of them the model realises it as.
-    * That's resolved by binding the target field with `satisfies <relationship>`, in the same way as an
-    * ambiguous concept member.  The bound field must then hold the target as all of them see it.
-    */
-   private fun sourceAmbiguity(
-      model: ObjectType,
-      relationship: Relationship,
-      sources: List<Concept>
-   ): SatisfactionFailure.SourceAmbiguous? {
-      val mostSpecific = sources.filter { concept ->
-         sources.none { other -> other.qualifiedName != concept.qualifiedName && other.inheritsFrom(concept) }
-      }
-      if (mostSpecific.size < 2) return null
-      val signatures = mostSpecific.map { effectiveSignature(relationship, listOf(it)) }
-      val seenTheSame = signatures
-         .map { signature -> signature.targets.map { it.target.type.qualifiedName }.toSet() to signature.cardinality }
-         .distinct().size == 1
-      if (seenTheSame) return null
-      val bound = boundPaths(model) { binding ->
-         binding is RelationshipBinding && binding.relationship.qualifiedName == relationship.qualifiedName
-      }
-      if (bound.isNotEmpty()) return null
-      return SatisfactionFailure.SourceAmbiguous(relationship, mostSpecific, signatures)
    }
 
    /**

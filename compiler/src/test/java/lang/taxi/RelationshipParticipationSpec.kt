@@ -535,27 +535,60 @@ class RelationshipParticipationSpec : DescribeSpec({
          """.errorsOf().shouldBeEmpty()
       }
 
-      it("reports narrowings to unrelated targets on the model") {
-         """
+      it("accepts narrowings to unrelated targets, which leave no single target") {
+         val source = """
             $schema
             model LicensedPolicy satisfies InsurancePolicy, License { number: PolicyNumber, license: LicenseNumber }
-         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_NARROWING_CONFLICT)
-            .single().detailMessage.shouldContain("InsurancePolicy narrows it to Insurer[], License narrows it to Licensor[]")
+         """
+         source.errorsOf().shouldBeEmpty()
+         val signature = source.compiled().signature("isIssuedBy", "InsurancePolicy", "License")
+         signature.targets.map { it.target.type.qualifiedName }.shouldContainExactlyInAnyOrder("Insurer", "Licensor")
+         signature.target.shouldBeNull()
+         signature.cardinality.shouldBe(Cardinality.Many)
       }
 
-      it("reports a realisation that is ambiguous between the concepts it could be realised as") {
+      it("a realisation's target end must satisfy every unrelated narrowing") {
+         val schemaWithBoth = """
+            $schema
+            model RefInsuringLicensor satisfies Insurer, Licensor {
+               id: LegalEntityId, name: LegalEntityName, insurerCode: InsurerCode, licensorCode: LicensorCode
+            }
          """
+         """
+            $schemaWithBoth
+            model LicensedPolicy satisfies InsurancePolicy, License, isIssuedBy {
+               number: PolicyNumber
+               license: LicenseNumber
+               issuers: RefInsuringLicensor[]
+            }
+         """.errorsOf().shouldBeEmpty()
+         """
+            $schemaWithBoth
+            model LicensedPolicy satisfies InsurancePolicy, License, isIssuedBy {
+               number: PolicyNumber
+               license: LicenseNumber
+               issuers: RefInsurer[]
+            }
+         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_TARGET_NOT_SATISFIED)
+            .single().detailMessage.shouldContain("its target is Insurer[] and Licensor[]")
+      }
+
+      it("a realisation uses the most specific target of the concepts it satisfies") {
+         val source = """
             $schema
             model BondPolicy satisfies FinancialInstrument, InsurancePolicy, isIssuedBy {
                isin: Isin
                number: PolicyNumber
                insurers: RefInsurer[]
             }
-         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_SOURCE_AMBIGUOUS)
-            .single().detailMessage.shouldContain("as FinancialInstrument it leads to Issuer[], as InsurancePolicy it leads to Insurer[]")
+         """
+         source.errorsOf().shouldBeEmpty()
+         val doc = source.compiled()
+         doc.satisfaction.realisationOf(doc.model("BondPolicy"), doc.relationship("isIssuedBy")).getOrNull()
+            .shouldNotBeNull().targetPath!!.dottedPath.shouldBe("insurers")
       }
 
-      it("a field bound to the relationship resolves the ambiguity") {
+      it("a field bound to the relationship holds the target end") {
          val source = """
             $schema
             model BondPolicy satisfies FinancialInstrument, InsurancePolicy, isIssuedBy {
@@ -581,7 +614,7 @@ class RelationshipParticipationSpec : DescribeSpec({
          """.errorsOf().shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_BINDING_TARGET_MISMATCH)
       }
 
-      it("isn't ambiguous when the concepts see the relationship the same way") {
+      it("accepts concepts that see the relationship the same way") {
          """
             $schema
             concept Rating { LegalEntityName, isIssuedBy }
