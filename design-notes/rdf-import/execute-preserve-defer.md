@@ -156,6 +156,17 @@ relationship issues inverse of isIssuedBy
 - A narrowing on one relationship says nothing about the other, so none is carried across. OWL doesn't
   entail one either.
 
+> [!IMPORTANT] Open: which concepts take part in an inverse
+> A query can only follow a relationship from a concept that takes part in it. FIBO states the identifier
+> link from the identifier's side (`Identifier ⊑ identifies some FinancialInstrument`) and says nothing about
+> `FinancialInstrument` and `isIdentifiedBy`. So `isIdentifiedBy::Isin` from a bond would be rejected.
+>
+> **Candidate:** a concept takes part in an inverse when it's the target of the other relationship: its
+> declared target, a narrowing, or the class named in a restriction on it (`someValuesFrom`, qualified
+> cardinality). Taking part asserts only that the link applies, and OWL entails that some
+> `FinancialInstrument` is identified by some `Identifier`, so this adds nothing the ontology doesn't say.
+> Without it, inverses add little for FIBO.
+
 **Planner value:** FIBO's identifier pattern runs through an inverse pair. Classes restrict `identifies`
 (from the identifier to the thing), while an operational query starts from the thing: a bond's ISIN is
 reached through `isIdentifiedBy`. Without inverses, half of FIBO's links can only be followed one way.

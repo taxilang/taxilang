@@ -272,7 +272,7 @@ belong to the concept: `concept Loan { MaturityDate? }`. The proposal does the s
 | [A-06](#a-06) | A relationship's target is optional | :status[designed] |
 | [A-07](#a-07) | A short name that's both a relationship and a type is ambiguous | :status[proposed] |
 | [A-08](#a-08) | A qualified relationship name can be narrowed | :status[proposed] |
-| [A-09](#a-09) | Following a relationship that has no target | :status[open] |
+| [A-09](#a-09) | Following a relationship that has no target | :status[designed] |
 
 ### A-01 · A relationship's source is optional
 
@@ -409,13 +409,48 @@ can only be told apart with an import.
 
 ### A-09 · Following a relationship that has no target
 
-:status[open]
+:status[designed]
 
-When the scope's effective signature has no target, `isIssuedBy::LegalEntityName` can't be checked against a
-target concept. **Candidate:** allow it when the scope takes part, typed by what the query asks for
-(`LegalEntityName`), and let the planner look for systems that realise `isIssuedBy` and hold that value. The
-compiler warns that the step is unchecked. The alternative is to require a narrowing before the relationship
-can be followed, which would make most of FIBO's unranged properties unusable in queries.
+A relationship with no target can be followed. An absent target means there's no declared constraint on
+what's at the other end. It doesn't mean the result is untyped: the type comes from the query.
+
+```taxi
+find { Bond[] } as {
+   isin : Isin
+   issuerName : isIssuedBy::LegalEntityName   // isIssuedBy has no target: allowed, typed by LegalEntityName
+   issuer : isIssuedBy                        // rejected: nothing says what this is
+}
+```
+
+**What the compiler checks.** The scope's declared type takes part in the relationship, as for any traversal
+([A-05](#a-05)). Then the traversal has to end in a type:
+
+- If the scope's effective signature has a target, the traversal is typed by it, as now. A requested member
+  (`::LegalEntityName`) must be reachable from that target, as now.
+- If it has no target, the traversal must name the type it wants (`::LegalEntityName`). The compiler can't
+  check that the type is reachable, because nothing declares what's at the other end; finding that out is the
+  planner's job.
+- Otherwise the compiler rejects it (`RELATIONSHIP_TRAVERSAL_UNTYPED`), saying the relationship has no target
+  and asking for the type to fetch.
+
+A traversal can go through more than one relationship (`isIssuedBy::hasAddress::PostalCode`) without naming
+the concept in between. Each step after one with no target is checked only for the relationship existing and
+having a concept that takes part in it. The last step must still end in a type.
+
+**What the compiler hands the planner.** For each step, `RelationshipTraversal` carries:
+
+- the scope's declared type (the source end),
+- the relationship's identity: its qualified name and `@Iri`,
+- the target constraint, if the effective signature has one (otherwise none),
+- the requested type, on the last step.
+
+**What the planner does.** It finds the typed realisations of the relationship that fit: models that realise
+it, where the source end matches the scope and the target end meets the constraint, if there is one. It then
+works out whether the requested type can be reached from one of them, and plans the query through it. If no
+realisation can reach it, planning fails with a message naming the relationship and the type.
+
+The requested type is a semantic type for now. Asking for a concept or a model at the end of a traversal with
+no target is left for later.
 
 ## Examples
 
@@ -570,7 +605,6 @@ about the target is preserved.
 
 ## Open questions
 
-- **[A-09](#a-09):** following a relationship that has no target.
 - **Relationship hierarchy.** Designed in E-06 of [what Taxi does with an ontology's semantics](../rdf-import/execute-preserve-defer.md):
   taking part in a child relationship means taking part in its parent.
 - **Two ways to write the source.** Keeping `name: Source -> Target` as shorthand means there are two
