@@ -190,6 +190,47 @@ class RelationshipParticipationSpec : DescribeSpec({
          doc.concept("sec.Security").participations.single().relationship.qualifiedName.shouldBe("fbc.isIssuedBy")
       }
 
+      describe("a short name that's both a relationship and a type") {
+         val upstream = """
+            namespace fbc {
+               type LegalEntityName inherits String
+               concept Issuer { LegalEntityName }
+               relationship isIssuedBy -> Issuer[]
+            }
+         """.trimIndent()
+
+         fun downstream(body: String) = """
+            import fbc.isIssuedBy
+            namespace sec {
+               type Isin inherits String
+               type isIssuedBy inherits String
+               concept Security { Isin, $body }
+            }
+         """.trimIndent()
+
+         it("is reported as ambiguous") {
+            Compiler.forStrings(upstream, downstream("isIssuedBy")).validate()
+               .withCode(ErrorCodes.CONCEPT_MEMBER_NAME_AMBIGUOUS)
+               .single().detailMessage.shouldContain(
+                  "In concept sec.Security, isIssuedBy is ambiguous: it could be relationship fbc.isIssuedBy or type sec.isIssuedBy. Use the qualified name of the one you mean"
+               )
+         }
+
+         it("can be qualified to mean the relationship") {
+            val (errors, doc) = Compiler.forStrings(upstream, downstream("fbc.isIssuedBy")).compileWithMessages()
+            errors.errors().shouldBeEmpty()
+            doc.concept("sec.Security").participations.single().relationship.qualifiedName.shouldBe("fbc.isIssuedBy")
+            doc.concept("sec.Security").members.map { it.type.qualifiedName }.shouldContainExactly("sec.Isin")
+         }
+
+         it("can be qualified to mean the type") {
+            val (errors, doc) = Compiler.forStrings(upstream, downstream("sec.isIssuedBy")).compileWithMessages()
+            errors.errors().shouldBeEmpty()
+            doc.concept("sec.Security").participations.shouldBeEmpty()
+            doc.concept("sec.Security").members.map { it.type.qualifiedName }.shouldContainExactly("sec.Isin", "sec.isIssuedBy")
+         }
+      }
+
       it("a declared source can also list the relationship, which changes nothing") {
          val doc = """
             $issuers

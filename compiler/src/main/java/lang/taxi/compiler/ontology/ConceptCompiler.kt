@@ -21,6 +21,7 @@ import lang.taxi.types.ConceptMember
 import lang.taxi.types.ConceptParticipation
 import lang.taxi.types.ConceptRestriction
 import lang.taxi.types.SumType
+import lang.taxi.types.Type
 
 /**
  * Compiles a `concept` declaration.
@@ -44,9 +45,11 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
       val (restrictionContexts, otherContexts) = ctx.conceptBody().conceptMember()
          .partition { member -> member.identifier() != null }
       // A bare name is a relationship the concept takes part in, if there's a relationship with that name.
-      // Otherwise it's a type.
-      val participations = otherContexts.mapNotNull { compileParticipation(conceptName, it, errors) }
-      val memberContexts = otherContexts.filterNot { isRelationshipName(it) }
+      // Otherwise it's a type.  A short name that's both is reported, and left out.
+      val (ambiguousContexts, unambiguousContexts) = otherContexts.partition { isAmbiguousName(it) }
+      ambiguousContexts.forEach { errors.add(ambiguousNameError(conceptName, it)) }
+      val participations = unambiguousContexts.mapNotNull { compileParticipation(conceptName, it, errors) }
+      val memberContexts = unambiguousContexts.filterNot { isRelationshipName(it) }
       val members = compileMembers(conceptName, memberContexts, errors)
       val restrictions = restrictionContexts.mapNotNull { restrictionContext ->
          compileRestriction(conceptName, restrictionContext)
@@ -145,6 +148,30 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
    }
 
    private fun isRelationshipName(memberContext: ConceptMemberContext): Boolean = resolveRelationship(memberContext) != null
+
+   /**
+    * True if the member is a short name that's both a relationship and a type, eg: a relationship `isIssuedBy`
+    * imported from one namespace, and a type `isIssuedBy` from another.
+    */
+   private fun isAmbiguousName(memberContext: ConceptMemberContext): Boolean {
+      val typeReference = memberContext.nullableTypeReference()?.typeReference() ?: return false
+      if (typeReference.qualifiedName().text.contains(".") || !isRelationshipName(memberContext)) return false
+      return tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.TYPE)
+         .getOrNull() is Type
+   }
+
+   private fun ambiguousNameError(conceptName: String, memberContext: ConceptMemberContext): CompilationError {
+      val typeReference = memberContext.nullableTypeReference().typeReference()
+      val name = typeReference.qualifiedName().text
+      val relationship = resolveRelationship(memberContext)!!.qualifiedName
+      val type = (tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.TYPE)
+         .getOrNull() as Type).qualifiedName
+      return Errors.withCode(
+         ErrorCodes.CONCEPT_MEMBER_NAME_AMBIGUOUS,
+         "In concept $conceptName, $name is ambiguous: it could be relationship $relationship or type $type. Use the qualified name of the one you mean",
+         memberContext.toCompilationUnit()
+      )
+   }
 
    /**
     * Compiles a bare relationship name in a concept body (eg: `isIssuedBy`), which says the concept takes part
