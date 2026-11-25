@@ -26,6 +26,11 @@
          <version>${project.version}</version>
       </dependency>
       <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>rdf-to-taxi</artifactId>
+         <version>${project.version}</version>
+      </dependency>
+      <dependency>
          <groupId>io.kotest</groupId>
          <artifactId>kotest-assertions-core-jvm</artifactId>
          <version>${kotest.version}</version>

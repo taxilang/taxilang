@@ -504,6 +504,104 @@ annotation GeneratedSource {
       generated.shouldCompileTheSameAs(source)
    }
 
+   @Test
+   fun `keeps blank lines inside docs that span several lines`() {
+      val source = """
+         namespace acme {
+            [[
+            bond
+
+            A tradable debt instrument.
+
+            Also known as: fixed income security
+            ]]
+            concept Bond {
+               [[
+               The coupon.
+
+               Paid annually.
+               ]]
+               CouponRate
+            }
+
+            [[
+            A rate.
+
+            As a decimal.
+            ]]
+            type CouponRate inherits Decimal
+
+            [[
+            Currencies.
+
+            ISO 4217.
+            ]]
+            enum Currency {
+               [[
+               Pound sterling.
+
+               The UK's currency.
+               ]]
+               GBP
+            }
+
+            [[
+            The issuer.
+
+            Optional.
+            ]]
+            relationship hasIssuer: Bond -> Bond?
+         }
+      """.trimIndent()
+      val schema = Compiler(source).compile()
+      schema.concept("acme.Bond").typeDoc.should.equal("bond\n\nA tradable debt instrument.\n\nAlso known as: fixed income security")
+
+      val generated = SchemaWriter().generateSchemas(listOf(schema))[0]
+      val regenerated = Compiler(generated).compile()
+      regenerated.concept("acme.Bond").typeDoc.should.equal(schema.concept("acme.Bond").typeDoc)
+      regenerated.concept("acme.Bond").members.single().typeDoc.should.equal("The coupon.\n\nPaid annually.")
+      regenerated.objectType("acme.CouponRate").typeDoc.should.equal("A rate.\n\nAs a decimal.")
+      regenerated.enumType("acme.Currency").ofName("GBP").typeDoc.should.equal("Pound sterling.\n\nThe UK's currency.")
+      regenerated.relationship("acme.hasIssuer").typeDoc.should.equal("The issuer.\n\nOptional.")
+      generated.shouldCompileTheSameAs(source)
+   }
+
+   @Test
+   fun `keeps indentation inside docs, so Markdown code blocks survive`() {
+      val docs = "Builds a bond.\n\nFor example:\n\n    val bond = Bond()\n      .withCoupon(5)\n\nThat's all."
+      val source = """
+         namespace acme {
+            [[
+            Builds a bond.
+
+            For example:
+
+                val bond = Bond()
+                  .withCoupon(5)
+
+            That's all.
+            ]]
+            concept Bond {
+               [[
+               The coupon.
+
+                   coupon = 5
+               ]]
+               CouponRate
+            }
+
+            type CouponRate inherits Decimal
+         }
+      """.trimIndent()
+      val schema = Compiler(source).compile()
+      schema.concept("acme.Bond").typeDoc.should.equal(docs)
+
+      SchemaWriter().generateTaxi(schema.concept("acme.Bond")).should.contain("\n    val bond = Bond()\n      .withCoupon(5)\n")
+      val regenerated = Compiler(SchemaWriter().generateSchemas(listOf(schema))[0]).compile()
+      regenerated.concept("acme.Bond").typeDoc.should.equal(docs)
+      regenerated.concept("acme.Bond").members.single().typeDoc.should.equal("The coupon.\n\n    coupon = 5")
+   }
+
 }
 
 

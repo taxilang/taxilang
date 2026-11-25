@@ -18,8 +18,7 @@ class SourceFormatter(private val spaceCount: Int = 3, private val inlineTypeAli
    }
 
    fun format(raw: String): String {
-      val unindented = raw.split("\n")
-         .map { it.trim() }
+      val unindented = trimLinesKeepingDocsIndentation(raw.split("\n"))
 
       var indentationDepth = 0
       var isInsideDocumentationBlock = false
@@ -90,4 +89,37 @@ class SourceFormatter(private val spaceCount: Int = 3, private val inlineTypeAli
       val aliasName = aliasDeclaration.split(" ").first()
       return aliasName to aliasDeclaration.removePrefix(aliasName).trim()
    }
+}
+
+/**
+ * Trims each line, except inside a `[[ ]]` docs block that spans several lines.  There, only the indentation every
+ * line of the block shares is removed, so indentation that means something in the docs (such as a Markdown code
+ * block) is kept.
+ */
+internal fun trimLinesKeepingDocsIndentation(lines: List<String>): List<String> {
+   val result = mutableListOf<String>()
+   var docsLines: MutableList<String>? = null
+   lines.forEach { line ->
+      val trimmed = line.trim()
+      val openDocs = docsLines
+      if (openDocs == null) {
+         result.add(trimmed)
+         if (trimmed.startsWith("[[") && (trimmed == "[[" || !trimmed.endsWith("]]"))) {
+            docsLines = mutableListOf()
+         }
+      } else if (trimmed.endsWith("]]")) {
+         result.addAll(withoutSharedIndentation(openDocs))
+         result.add(trimmed)
+         docsLines = null
+      } else {
+         openDocs.add(line)
+      }
+   }
+   docsLines?.let { result.addAll(withoutSharedIndentation(it)) }
+   return result
+}
+
+private fun withoutSharedIndentation(lines: List<String>): List<String> {
+   val shared = lines.filter { it.isNotBlank() }.minOfOrNull { line -> line.indexOfFirst { !it.isWhitespace() } } ?: 0
+   return lines.map { line -> if (line.isBlank()) "" else line.drop(shared).trimEnd() }
 }
