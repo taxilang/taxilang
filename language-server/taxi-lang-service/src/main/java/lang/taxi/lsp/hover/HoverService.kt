@@ -62,7 +62,8 @@ class HoverService {
                // A relationship's own name.  Searching up from here would find the concept it starts from instead.
                parent is TaxiParser.RelationshipDeclarationContext -> QualifiedName(context.findNamespace(), context.text)
                // The relationship that a concept narrows, eg: `hasIssuer` in `hasIssuer -> BondIssuer`
-               parent is TaxiParser.ConceptMemberContext -> taxiDocument?.let { compiler.lookupNarrowedRelationshipName(parent, it) }
+               parent is TaxiParser.QualifiedNameContext && parent.parent is TaxiParser.ConceptMemberContext ->
+                  taxiDocument?.let { compiler.lookupNarrowedRelationshipName(parent.parent as TaxiParser.ConceptMemberContext, it) }
                else -> {
                   // WE could be a field in a model
                   context.searchUpForRule<TypeReferenceContext>()?.let { typeReference -> resolveName(typeReference) }

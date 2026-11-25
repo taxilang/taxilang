@@ -43,7 +43,7 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
 
       val errors = mutableListOf<CompilationError>()
       val (restrictionContexts, otherContexts) = ctx.conceptBody().conceptMember()
-         .partition { member -> member.identifier() != null }
+         .partition { member -> member.qualifiedName() != null }
       // A bare name is a relationship the concept takes part in, if there's a relationship with that name.
       // Otherwise it's a type.  A short name that's both is reported, and left out.
       val (ambiguousContexts, unambiguousContexts) = otherContexts.partition { isAmbiguousName(it) }
@@ -243,7 +243,7 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
    }
 
    /**
-    * Compiles a member that narrows a relationship, such as `hasIssuer -> BondIssuer`.
+    * Compiles a member that narrows a relationship, such as `hasIssuer -> BondIssuer` or `fbc.hasIssuer -> BondIssuer`.
     * Narrowing a relationship makes the concept take part in it, so the relationship doesn't need to start
     * from this concept.
     */
@@ -251,8 +251,8 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
       conceptName: String,
       restrictionContext: ConceptMemberContext
    ): Either<List<CompilationError>, ConceptRestriction> {
-      val relationshipName = restrictionContext.identifier().text
-      val relationship = tokenProcessor.resolveImportableToken(relationshipName, restrictionContext, SymbolKind.RELATIONSHIP)
+      val relationshipName = restrictionContext.qualifiedName().text
+      val relationship = tokenProcessor.resolveImportableToken(restrictionContext.qualifiedName(), restrictionContext, SymbolKind.RELATIONSHIP)
          .getOrNull() as? Relationship
          ?: return listOf(
             Errors.withCode(

@@ -206,8 +206,11 @@ class SemanticTokenService {
       if (policyTarget != null) {
          policyTargetTokenType(child, policyTarget, documents)?.let { return it }
       }
-      // The rule that this name belongs to - eg: the declaration it names
-      val owner = (child.parent as? IdentifierContext)?.parent
+      // The rule that this name belongs to - eg: the declaration it names.
+      // A name in a concept narrowing a relationship (fbc.hasIssuer -> BondIssuer) is part of a qualified name.
+      val owner = (child.parent as? IdentifierContext)?.parent?.let { parent ->
+         if (parent is TaxiParser.QualifiedNameContext && parent.parent is ConceptMemberContext) parent.parent else parent
+      }
       return when {
          child.parent is TypeKindContext && token.text == "model" -> TaxiSemanticTokenType.MODEL
          child.parent is TypeKindContext && token.text == "type" -> TaxiSemanticTokenType.TYPE

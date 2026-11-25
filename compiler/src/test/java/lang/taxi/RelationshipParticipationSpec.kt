@@ -231,6 +231,79 @@ class RelationshipParticipationSpec : DescribeSpec({
          }
       }
 
+      describe("a relationship's qualified name") {
+         val upstream = """
+            namespace fbc {
+               type LegalEntityName inherits String
+               concept Issuer { LegalEntityName }
+               concept Insurer inherits Issuer {}
+               relationship isIssuedBy -> Issuer[]
+            }
+         """.trimIndent()
+
+         it("can be narrowed") {
+            val (errors, doc) = Compiler.forStrings(
+               upstream,
+               """
+                  namespace sec {
+                     type PolicyNumber inherits String
+                     concept InsurancePolicy {
+                        PolicyNumber
+                        fbc.isIssuedBy -> fbc.Insurer[]
+                     }
+                  }
+               """.trimIndent()
+            ).compileWithMessages()
+            errors.errors().shouldBeEmpty()
+            val restriction = doc.concept("sec.InsurancePolicy").restrictions.single()
+            restriction.relationship.qualifiedName.shouldBe("fbc.isIssuedBy")
+            restriction.targetType.toQualifiedName().parameterizedName.shouldBe("lang.taxi.Array<fbc.Insurer>")
+         }
+
+         it("can be listed on its own") {
+            val (errors, doc) = Compiler.forStrings(
+               upstream,
+               """
+                  namespace sec {
+                     type PolicyNumber inherits String
+                     concept InsurancePolicy { PolicyNumber, fbc.isIssuedBy }
+                  }
+               """.trimIndent()
+            ).compileWithMessages()
+            errors.errors().shouldBeEmpty()
+            doc.concept("sec.InsurancePolicy").participations.single().relationship.qualifiedName.shouldBe("fbc.isIssuedBy")
+         }
+
+         it("is reported when a narrowed name isn't a relationship") {
+            Compiler.forStrings(
+               upstream,
+               """
+                  namespace sec {
+                     concept InsurancePolicy { fbc.LegalEntityName -> fbc.Insurer }
+                  }
+               """.trimIndent()
+            ).validate().withCode(ErrorCodes.CONCEPT_RESTRICTION_NOT_A_RELATIONSHIP)
+               .single().detailMessage.shouldContain("cannot narrow fbc.LegalEntityName")
+         }
+
+         it("doesn't change how lambdas, function types and projections parse") {
+            """
+               $issuers
+               relationship isIssuedBy -> Issuer[]
+               concept InsurancePolicy { PolicyNumber, isIssuedBy -> Insurer[] }
+               model Movie { title: LegalEntityName, ids: LegalEntityId[] }
+               declare function <T,A> reduce(T[], (T,A) -> A):A
+               model Summary {
+                  ids: LegalEntityId[]
+                  first: LegalEntityId = reduce(this.ids, (LegalEntityId, LegalEntityId) -> LegalEntityId)
+               }
+               find { Movie[].filter( (LegalEntityName) -> LegalEntityName == "Jaws" ) } as (movie: Movie) -> {
+                  title: LegalEntityName = movie.title
+               }[]
+            """.errorsOf().shouldBeEmpty()
+         }
+      }
+
       it("a declared source can also list the relationship, which changes nothing") {
          val doc = """
             $issuers
@@ -278,6 +351,48 @@ class RelationshipParticipationSpec : DescribeSpec({
          written.shouldContain("relationship isIssuedBy -> Issuer[]")
          written.shouldContain("relationship isLicensedBy\n")
          TestHelpers.expectToCompileTheSame(generated, source)
+      }
+
+      it("writes relationships from another namespace with their qualified names, so they read back the same") {
+         val sources = listOf(
+            """
+               namespace fbc {
+                  type LegalEntityName inherits String
+                  concept Issuer { LegalEntityName }
+                  concept Insurer inherits Issuer {}
+                  concept Security { LegalEntityName }
+                  relationship isIssuedBy
+                  relationship hasHolder: Security -> Issuer?
+                  relationship isRegulatedBy -> Issuer[]
+               }
+            """.trimIndent(),
+            """
+               import fbc.isIssuedBy
+               import fbc.isRegulatedBy
+               namespace sec {
+                  type PolicyNumber inherits String
+                  type isRegulatedBy inherits String
+                  concept InsurancePolicy {
+                     PolicyNumber
+                     sec.isRegulatedBy
+                     fbc.isRegulatedBy
+                     fbc.isIssuedBy -> fbc.Insurer[]
+                  }
+                  concept Bond inherits fbc.Security {
+                     isIssuedBy
+                     fbc.hasHolder -> fbc.Insurer
+                  }
+               }
+            """.trimIndent()
+         )
+         val (errors, doc) = Compiler.forStrings(sources).compileWithMessages()
+         errors.errors().shouldBeEmpty()
+         val generated = lang.taxi.generators.SchemaWriter().generateSchemas(listOf(doc))
+         val written = generated.joinToString("\n")
+         written.shouldContain("fbc.isIssuedBy -> fbc.Insurer[]")
+         written.shouldContain("fbc.isRegulatedBy\n")
+         written.shouldContain("relationship isIssuedBy\n")
+         TestHelpers.expectToCompileTheSame(generated, sources)
       }
    }
 

@@ -70,12 +70,12 @@ fun Compiler.lookupIntentOrRelationshipName(reference: TypeReferenceContext, doc
 }
 
 /**
- * The qualified name of the relationship that a concept narrows - eg: `hasIssuer` in `hasIssuer -> BondIssuer` -
- * or null if [member] doesn't narrow a relationship, or the relationship isn't found.
+ * The qualified name of the relationship that a concept narrows - eg: `hasIssuer` in `hasIssuer -> BondIssuer`,
+ * or `fbc.hasIssuer -> BondIssuer` - or null if [member] doesn't narrow a relationship, or the relationship isn't found.
  */
 fun Compiler.lookupNarrowedRelationshipName(member: ConceptMemberContext, document: TaxiDocument): QualifiedName? {
-   val identifier = member.identifier() ?: return null
-   return lookupSymbolByName(identifier.text, identifier, SymbolKind.RELATIONSHIP).getOrNull()
+   val name = member.qualifiedName() ?: return null
+   return lookupSymbolByName(name.text, name, SymbolKind.RELATIONSHIP).getOrNull()
       ?.takeIf { document.containsRelationship(it) }
       ?.let { QualifiedName.from(it) }
 }
