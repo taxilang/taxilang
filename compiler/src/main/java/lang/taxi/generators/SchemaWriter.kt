@@ -561,12 +561,11 @@ private fun String?.asTypeDocBlock(): String {
 
 /**
  * Removes blank lines between declarations, and trims each line.
- * Blank lines inside a `[[ ]]` docs block are part of the docs, so are kept.
+ * Blank lines and indentation inside a `[[ ]]` docs block are part of the docs, so are kept.
  */
 private fun String.trimEmptyLinesOutsideDocs(): String {
    var insideDocs = false
-   return this.lineSequence()
-      .map { it.trim() }
+   return trimLinesKeepingDocsIndentation(this.lines())
       .filter { line ->
          val keep = insideDocs || line.isNotEmpty()
          if (insideDocs) {

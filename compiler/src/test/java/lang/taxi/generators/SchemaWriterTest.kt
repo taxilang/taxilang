@@ -566,6 +566,42 @@ annotation GeneratedSource {
       generated.shouldCompileTheSameAs(source)
    }
 
+   @Test
+   fun `keeps indentation inside docs, so Markdown code blocks survive`() {
+      val docs = "Builds a bond.\n\nFor example:\n\n    val bond = Bond()\n      .withCoupon(5)\n\nThat's all."
+      val source = """
+         namespace acme {
+            [[
+            Builds a bond.
+
+            For example:
+
+                val bond = Bond()
+                  .withCoupon(5)
+
+            That's all.
+            ]]
+            concept Bond {
+               [[
+               The coupon.
+
+                   coupon = 5
+               ]]
+               CouponRate
+            }
+
+            type CouponRate inherits Decimal
+         }
+      """.trimIndent()
+      val schema = Compiler(source).compile()
+      schema.concept("acme.Bond").typeDoc.should.equal(docs)
+
+      SchemaWriter().generateTaxi(schema.concept("acme.Bond")).should.contain("\n    val bond = Bond()\n      .withCoupon(5)\n")
+      val regenerated = Compiler(SchemaWriter().generateSchemas(listOf(schema))[0]).compile()
+      regenerated.concept("acme.Bond").typeDoc.should.equal(docs)
+      regenerated.concept("acme.Bond").members.single().typeDoc.should.equal("The coupon.\n\n    coupon = 5")
+   }
+
 }
 
 
