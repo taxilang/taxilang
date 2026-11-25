@@ -65,8 +65,9 @@ class ImportCommand : ProjectlessShellCommand {
       if (format.map { it.lowercase() } != listOf("rdf")) {
          throw ParameterException("Specify the format to import. Supported formats: rdf. eg: taxi import rdf --profile ontology-import.conf --output generated/")
       }
-      val importProfile = RdfImportProfile.load(Path.of(profile))
       val outcome = try {
+         // Read inside the try, so a profile that is missing or can't be read is reported like any other import error
+         val importProfile = RdfImportProfile.load(Path.of(profile))
          RdfImportRunner(importProfile).run(
             RdfImportOptions(
                outputDirectory = Path.of(output),

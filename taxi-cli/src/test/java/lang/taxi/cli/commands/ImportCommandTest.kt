@@ -93,6 +93,16 @@ class ImportCommandTest {
    }
 
    @Test
+   fun `exits with an error when the profile is missing or has a setting it can't read`() {
+      parse("rdf", "--profile", folder.resolve("no-such-profile.conf").toString(), "--output", folder.resolve("out").toString()).run() shouldBe 1
+
+      writeProject("fi:Bond a owl:Class .")
+      folder.resolve("ontology-import.conf").writeText(folder.resolve("ontology-import.conf").readText() + "\nunstatedCardinality: \"single\"")
+      importRdf() shouldBe 1
+      folder.resolve("out").exists() shouldBe false
+   }
+
+   @Test
    fun `rejects formats other than rdf`() {
       writeProject("fi:Bond a owl:Class .")
       shouldThrow<ParameterException> {
