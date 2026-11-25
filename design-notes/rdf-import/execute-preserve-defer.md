@@ -46,7 +46,7 @@ FIBO counts are from the production ontologies with the parts of OMG Commons the
 | [E-04](#e-04) | `rdfs:range`, `owl:allValuesFrom` | 892 ranges, 149 restrictions | Execute | :status[proposed] |
 | [E-05](#e-05) | A class's restrictions on a property: it takes part | | Execute | :status[proposed] |
 | [E-06](#e-06) | `rdfs:subPropertyOf` between object properties | 634 properties have a parent | Execute | :status[proposed] |
-| [E-07](#e-07) | `owl:inverseOf` | 137 pairs | Execute | :status[proposed] |
+| [E-07](#e-07) | `owl:inverseOf` | 137 pairs | Execute | :status[designed] |
 | [E-08](#e-08) | Unqualified cardinality, `owl:FunctionalProperty` | | Execute | :status[designed] |
 | [E-09](#e-09) | `owl:oneOf` | | Execute | :status[designed] |
 | [P-01](#p-01) | `owl:someValuesFrom` | 1,867 restrictions | Preserve | :status[proposed] |
@@ -142,7 +142,7 @@ property hierarchy. In FIBO, 634 of 1,113 object properties have a parent.
 
 ### E-07 · Inverse relationships
 
-:status[proposed]
+:status[designed]
 
 `issues owl:inverseOf isIssuedBy` becomes a declared inverse:
 
@@ -151,21 +151,28 @@ relationship isIssuedBy
 relationship issues inverse of isIssuedBy
 ```
 
-- A system that realises one realises the other, read the other way round. A model holding an instrument and
-  its issuer answers both "who issued this instrument?" and "what did this issuer issue?".
+- A system that realises one is a candidate for the other, read the other way round. A model holding an
+  instrument and its issuer could answer both "who issued this instrument?" and "what did this issuer issue?".
+  Whether a realisation can actually be executed in reverse (whether there's a way to look up by the other
+  end) is for the planner to establish. Declaring an inverse doesn't promise it.
 - A narrowing on one relationship says nothing about the other, so none is carried across. OWL doesn't
   entail one either.
 
-> [!IMPORTANT] Open: which concepts take part in an inverse
-> A query can only follow a relationship from a concept that takes part in it. FIBO states the identifier
-> link from the identifier's side (`Identifier ⊑ identifies some FinancialInstrument`) and says nothing about
-> `FinancialInstrument` and `isIdentifiedBy`. So `isIdentifiedBy::Isin` from a bond would be rejected.
->
-> **Candidate:** a concept takes part in an inverse when it's the target of the other relationship: its
-> declared target, a narrowing, or the class named in a restriction on it (`someValuesFrom`, qualified
-> cardinality). Taking part asserts only that the link applies, and OWL entails that some
-> `FinancialInstrument` is identified by some `Identifier`, so this adds nothing the ontology doesn't say.
-> Without it, inverses add little for FIBO.
+**Which concepts take part in an inverse.** A concept takes part in an inverse when it's a target of the
+original relationship:
+
+- its declared target,
+- a narrowing (`p -> D` makes `D` take part in the inverse),
+- the class named in an existential restriction or qualified cardinality on it.
+
+Taking part is inherited through concept inheritance, as usual. The compiler works out the first two from
+the schema. The third comes from axioms Taxi preserves but doesn't read ([P-05](#p-05)), so the importer
+writes it out: it lists the inverse in the body of the class the restriction names.
+
+This rule is there so a query can follow the inverse. It doesn't assert that every instance of the concept
+has the link: `Identifier ⊑ identifies some FinancialInstrument` makes `FinancialInstrument` take part in
+`isIdentifiedBy`; it doesn't say every instrument has an identifier. Without it, FIBO's identifier links could only be followed
+from the identifier, and `isIdentifiedBy::Isin` from a bond would be rejected.
 
 **Planner value:** FIBO's identifier pattern runs through an inverse pair. Classes restrict `identifies`
 (from the identifier to the thing), while an operational query starts from the thing: a bond's ISIN is
