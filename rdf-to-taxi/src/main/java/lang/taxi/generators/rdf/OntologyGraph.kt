@@ -211,9 +211,13 @@ internal class OntologyGraph(val model: Model) {
     */
    fun unusedStatements(): List<Statement> = model.filterNot { it in used }
 
+   /**
+    * A whole number, such as a cardinality.  A number too large for an Int is read as Int.MAX_VALUE:
+    * every number above 1 is treated the same way, so the exact value doesn't matter.
+    */
    fun integer(subject: Resource, predicate: IRI): Int? =
       objects(subject, predicate).filterIsInstance<Literal>().firstOrNull()?.let { literal ->
-         literal.label.trim().toIntOrNull()
+         literal.label.trim().toBigIntegerOrNull()?.min(Int.MAX_VALUE.toBigInteger())?.toInt()
       }
 
    /**

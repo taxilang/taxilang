@@ -185,6 +185,23 @@ class ValuesSpec : DescribeSpec({
          result.reported(ReportCode.CARDINALITY_ROUNDED).shouldContainExactly(listOf(listOf(fi("DebtInstrument"), fi("hasIsin"))))
       }
 
+      it("V-02 a number too large for an Int still counts as stated, and becomes []") {
+         val result = importTurtle(
+            """
+            $properties
+            fi:DebtInstrument rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:hasIsin ; owl:minCardinality 2147483648 ] .
+            """,
+            acmeProfile.copy(unstatedCardinality = UnstatedCardinality.OPTIONAL)
+         )
+         result shouldGenerate """
+            $types
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument { Isin[] }
+         """
+         result.reported(ReportCode.CARDINALITY_ROUNDED).shouldContainExactly(listOf(listOf(fi("DebtInstrument"), fi("hasIsin"))))
+      }
+
       it("V-02 a member stated on a parent is not repeated on its children, unless the child narrows it") {
          importTurtle(
             """
