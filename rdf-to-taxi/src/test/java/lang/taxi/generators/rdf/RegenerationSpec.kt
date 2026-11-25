@@ -181,5 +181,15 @@ class RegenerationSpec : DescribeSpec({
          outcome.needsDecision!!.increasedCodes.keys shouldBe setOf(ReportCode.UNDECLARED_TERM)
          outcome.problems.single() shouldContain "UNDECLARED_TERM: 0 -> 1"
       }
+
+      it("N-04 the baseline report can be the report in the output directory, which the run then replaces") {
+         val directory = project(release2026_3)
+         run(directory)
+         directory.resolve("fi.ttl").writeText(release2026_3 + "\nfi:Bond a owl:Class ; rdfs:subClassOf fi:DebtInstrument .")
+
+         val outcome = run(directory, baseline = directory.resolve("out/${RdfImportWriter.REPORT_JSON_FILE}"))
+         outcome.succeeded shouldBe false
+         outcome.needsDecision!!.increasedCodes.keys shouldBe setOf(ReportCode.UNDECLARED_TERM)
+      }
    }
 })

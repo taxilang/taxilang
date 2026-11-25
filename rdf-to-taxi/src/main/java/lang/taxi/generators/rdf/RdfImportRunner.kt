@@ -59,6 +59,9 @@ class RdfImportRunner(private val profile: RdfImportProfile) {
       val previousLock = NameLock.readIfPresent(lockFile)
       val result = RdfTaxiGenerator(profile, previousLock = previousLock).generate()
 
+      // Read before anything is written, as the baseline may be the report this run is about to replace
+      val baselineReport = options.baselineReport?.let { importReportFromJson(it.readText()) }
+
       val breaking = result.changes?.breaking == true
       val blocked = breaking && !(options.allowBreakingChanges || profile.allowBreakingChanges)
       val written = buildList {
@@ -68,9 +71,7 @@ class RdfImportRunner(private val profile: RdfImportProfile) {
             add(RdfImportWriter.writeFile(lockFile, result.lock.toJson()))
          }
       }
-      val comparison = options.baselineReport?.let { baseline ->
-         result.report.compareNeedsDecision(importReportFromJson(baseline.readText()))
-      }
+      val comparison = baselineReport?.let { result.report.compareNeedsDecision(it) }
       return RdfImportOutcome(result, written, blocked, comparison)
    }
 }
