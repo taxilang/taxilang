@@ -382,6 +382,16 @@ internal class OntologyReading(
          dropClassExpression(graph.classExpression(node), listOf(classIri, property), "a restriction's values")
       }
       val fillers = fillerValues.filterIsInstance<IRI>().filterNot { graph.isBuiltInClass(it) }.distinct()
+      val qualifiedMax = graph.integer(restriction, OWL.MAXQUALIFIEDCARDINALITY)
+      if (qualifiedMax != null && !qualifiesEveryValue(restriction, property)) {
+         report.add(
+            ReportCode.UNSUPPORTED_RESTRICTION,
+            iris,
+            detail = "at most $qualifiedMax values of one class (owl:maxQualifiedCardinality). " +
+               "This says nothing about how many values there are in all, and Taxi can't limit the values of one class, so the restriction was left out"
+         )
+         return
+      }
       val exactly = listOfNotNull(graph.integer(restriction, OWL.CARDINALITY), graph.integer(restriction, OWL.QUALIFIEDCARDINALITY))
       val atLeastOne = if (graph.objects(restriction, OWL.SOMEVALUESFROM).isNotEmpty()) 1 else null
       val facts = PropertyFacts(
@@ -392,7 +402,7 @@ internal class OntologyReading(
          )).maxOrNull(),
          max = (exactly + listOfNotNull(
             graph.integer(restriction, OWL.MAXCARDINALITY),
-            graph.integer(restriction, OWL.MAXQUALIFIEDCARDINALITY)
+            qualifiedMax
          )).minOrNull(),
          fillers = fillers.sortedWith(iriOrder)
       )
@@ -433,6 +443,17 @@ internal class OntologyReading(
             )
          }
       }
+   }
+
+   /**
+    * True when a qualified restriction's class (`owl:onClass` or `owl:onDataRange`) covers every value the property
+    * can have: it's missing, a built-in class such as owl:Thing, or the property's own range.
+    * Then a limit on the values of that class is a limit on all the property's values.
+    */
+   private fun qualifiesEveryValue(restriction: Resource, property: IRI): Boolean {
+      val qualifiers = graph.objects(restriction, OWL.ONCLASS) + graph.objects(restriction, OWL.ONDATARANGE)
+      val ranges = graph.iriObjects(property, RDFS.RANGE)
+      return qualifiers.all { qualifier -> qualifier is IRI && (graph.isBuiltInClass(qualifier) || qualifier in ranges) }
    }
 
    private fun addValueFacts(classIri: IRI, type: MemberType, facts: PropertyFacts, property: IRI) {

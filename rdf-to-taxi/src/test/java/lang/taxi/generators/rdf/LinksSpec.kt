@@ -214,6 +214,50 @@ class LinksSpec : DescribeSpec({
          """
       }
 
+      it("L-03 a qualified maximum on a class other than the range is left out, and reported") {
+         val result = importTurtle(
+            """
+            $issuer
+            fi:Bond rdfs:subClassOf fi:DebtInstrument ,
+                [ a owl:Restriction ;
+                  owl:onProperty fi:hasIssuer ;
+                  owl:onClass fi:BondIssuer ;
+                  owl:maxQualifiedCardinality "0"^^xsd:nonNegativeInteger ] .
+            """
+         )
+         result shouldGenerate """
+            $issuerTaxi
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {}
+         """
+         result.reported(ReportCode.UNSUPPORTED_RESTRICTION).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasIssuer"))))
+         result.reported(ReportCode.CARDINALITY_ZERO).shouldBeEmpty()
+      }
+
+      it("L-03 a qualified maximum on the range limits every value") {
+         importTurtle(
+            """
+            $classes
+            fi:hasGuarantor a owl:ObjectProperty ;
+                rdfs:domain fi:FinancialInstrument ;
+                rdfs:range  fi:LegalEntity .
+            fi:Bond rdfs:subClassOf fi:DebtInstrument ,
+                [ a owl:Restriction ;
+                  owl:onProperty fi:hasGuarantor ;
+                  owl:onClass fi:LegalEntity ;
+                  owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ] .
+            """
+         ) shouldGenerate """
+            $concepts
+            @Iri("https://ontology.acme.example/fi/hasGuarantor")
+            relationship hasGuarantor: FinancialInstrument -> LegalEntity[]
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {
+               hasGuarantor -> LegalEntity?
+            }
+         """
+      }
+
       it("L-03 a restriction that only states a cardinality narrows the cardinality, keeping the target") {
          importTurtle(
             """
