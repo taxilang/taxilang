@@ -62,6 +62,19 @@ class SetsAndLeftoversSpec : DescribeSpec({
          result.reported(ReportCode.LINK_AS_MEMBER).shouldContainExactly(listOf(listOf(fi("isDenominatedIn"))))
       }
 
+      it("S-01 a property pointing at an enum with no domain, that no class restricts, is reported as DOMAIN_MISSING") {
+         val result = importTurtle(
+            """
+            fi:Currency a owl:Class .
+            fi:USD a fi:Currency .
+            fi:isDenominatedIn a owl:ObjectProperty ; rdfs:range fi:Currency .
+            """,
+            enumProfile
+         )
+         result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("isDenominatedIn"))))
+         result.reported(ReportCode.LINK_AS_MEMBER).shouldBeEmpty()
+      }
+
       it("S-01 every statement in the example is accounted for") {
          importTurtle(currencies, enumProfile).reported(ReportCode.UNHANDLED_STATEMENT).shouldBeEmpty()
       }

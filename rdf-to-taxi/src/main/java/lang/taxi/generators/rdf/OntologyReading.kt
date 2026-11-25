@@ -708,6 +708,18 @@ internal class OntologyReading(
                graph.markUsed(property)
             }
 
+            range is EndValue.Named && isValueClass(range.iri) && domain == null && linkFacts.values.none { property in it } -> {
+               // No class to add the member to: no domain, and no class restricts the property
+               valueLinkTargets[property] = range.iri
+               referenceClass(range.iri, property)
+               report.add(
+                  ReportCode.DOMAIN_MISSING,
+                  property.stringValue(),
+                  detail = whyMissingPrefix(property, End.DOMAIN) + ", and no class restricts it, so no member was written"
+               )
+               graph.markUsed(property)
+            }
+
             range is EndValue.Named && isValueClass(range.iri) -> {
                // A link to an enum or a collapsed class is a value, so it becomes a member of the domain, not a relationship
                valueLinkTargets[property] = range.iri
