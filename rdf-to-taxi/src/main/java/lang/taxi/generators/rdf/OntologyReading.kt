@@ -796,6 +796,7 @@ internal class OntologyReading(
    /**
     * A domain or range as the property states it.  A union is kept, and other anonymous classes are reported and ignored.
     * When several named classes are stated, the first in IRI order is used, and the rest reported.
+    * Datatypes and built-in classes are left out of a union, and a union with no members left counts as not stated.
     */
    private fun statedEnd(property: IRI, end: End): EndValue? {
       val values = graph.objects(property, end.predicate)
@@ -808,9 +809,11 @@ internal class OntologyReading(
          when (val expression = graph.classExpression(node)) {
             is ClassExpression.Union -> {
                graph.markUsed(node)
-               EndValue.Union(
-                  expression.members.filterIsInstance<IRI>().filterNot { graph.isBuiltInClass(it) }.sortedWith(iriOrder)
-               )
+               expression.members.filterIsInstance<IRI>()
+                  .filterNot { graph.isBuiltInClass(it) || graph.isDatatype(it) }
+                  .sortedWith(iriOrder)
+                  .ifEmpty { null }
+                  ?.let { members -> EndValue.Union(members) }
             }
             else -> {
                dropClassExpression(expression, listOf(property), "the ${end.description} of ${property.localName}")

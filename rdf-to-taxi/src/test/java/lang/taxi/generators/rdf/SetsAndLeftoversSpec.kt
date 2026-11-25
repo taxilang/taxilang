@@ -175,6 +175,33 @@ class SetsAndLeftoversSpec : DescribeSpec({
          result.reported(ReportCode.UNION_DOMAIN_SPLIT).shouldContainExactly(listOf(listOf(fi("hasObligor"), fi("Bond"), fi("Loan"))))
       }
 
+      it("S-02 datatypes in a union domain are left out, and a union with nothing left counts as missing") {
+         val result = importTurtle(
+            """
+            fi:Bond a owl:Class .
+            fi:Party a owl:Class .
+            fi:hasCode a owl:ObjectProperty ;
+                rdfs:domain [ owl:unionOf ( fi:Bond xsd:string ) ] ;
+                rdfs:range fi:Party .
+            fi:hasNote a owl:ObjectProperty ;
+                rdfs:domain [ owl:unionOf ( xsd:string xsd:date ) ] ;
+                rdfs:range fi:Party .
+            """,
+            acmeProfile.copy(missingDomain = fi("Party"))
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+            @Iri("https://ontology.acme.example/fi/Party")
+            concept Party {}
+            @Iri("https://ontology.acme.example/fi/hasCode")
+            relationship hasCode: Bond -> Party[]
+            @Iri("https://ontology.acme.example/fi/hasNote")
+            relationship hasNote: Party -> Party[]
+         """
+         result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasNote"))))
+      }
+
       it("S-02 the importer reports relationships that share an @Iri") {
          val entry = importTurtle(obligor).report.entries(ReportCode.IRI_DUPLICATE).single()
          entry.iris shouldBe listOf(fi("hasObligor"))
