@@ -66,7 +66,7 @@ why we built Voyager, and where it's going, [here](https://blog.vyne.co/introduc
 There's a much lengthier blog discussing why we built
 Taxi [here](https://orbitalhq.com/blog/2023-05-12-why-we-created-taxi)
 
-There's also an answer to this question in our [docs](https://docs.taxilang.org/#why-do-we-need-another-schema-language)
+There's also an answer to this question in our [docs](https://taxilang.org/docs#why-do-we-need-another-schema-language)
 
 ### How does Taxi relate to OpenAPI / RAML / AsyncApi etc.
 

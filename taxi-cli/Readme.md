@@ -8,6 +8,6 @@ sdk i taxi
 taxi
 ```
 
-For more information, see [our docs](https://docs.taxilang.org/intro/getting-started/)
+For more information, see [our docs](https://taxilang.org/docs/taxi-cli/taxi-cli-intro)
 
 ## Testing

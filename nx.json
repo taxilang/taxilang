@@ -37,7 +37,6 @@
     }
   },
   "ignore": [
-    "docs/**",
     "docs2.0/**",
     "language-server/**",
     "typescript/client-examples/**"
