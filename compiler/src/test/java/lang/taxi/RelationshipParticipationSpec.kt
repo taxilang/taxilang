@@ -510,6 +510,154 @@ class RelationshipParticipationSpec : DescribeSpec({
       }
    }
 
+   describe("following a relationship that has no target") {
+      val schema = """
+         $issuers
+         type PostalCode inherits String
+         type CityName inherits String
+         concept Address { PostalCode, CityName? }
+         concept Bond { Isin, isIssuedBy }
+
+         relationship isIssuedBy
+         relationship hasAddress -> Address
+         relationship hasRegisteredOffice
+         relationship hasHeadOffice: Issuer -> Address
+
+         concept Issuer2 inherits Issuer { hasAddress, hasRegisteredOffice }
+         model RefIssuer satisfies Issuer { id: LegalEntityId, name: LegalEntityName }
+         model RefBond satisfies Bond { isin: Isin }
+      """.trimIndent()
+
+      fun String.errorsOfQuery(projection: String): List<CompilationError> = """
+         $this
+         find { Bond[] } as {
+            $projection
+         }
+      """.trimIndent().errorsOf()
+
+      it("is allowed when the traversal names the type it wants") {
+         val query = """
+            $schema
+            find { Bond[] } as {
+               isin : Isin
+               issuerName : isIssuedBy::LegalEntityName
+            }
+         """.trimIndent().query()
+         val traversal = query.traversal("issuerName")
+         traversal.relationship.qualifiedName.shouldBe("isIssuedBy")
+         traversal.sourceType.shouldNotBeNull().qualifiedName.shouldBe("Bond")
+         traversal.targetConstraint.shouldBeNull()
+         traversal.requestedType.shouldNotBeNull().qualifiedName.shouldBe("LegalEntityName")
+         traversal.previous.shouldBeNull()
+         traversal.steps.shouldContainExactly(traversal)
+         query.projectedObjectType!!.field("issuerName").type.qualifiedName.shouldBe("LegalEntityName")
+      }
+
+      it("gives at most one value, unless the traversal gathers") {
+         schema.errorsOfQuery("issuerName : LegalEntityName? = isIssuedBy::LegalEntityName").shouldBeEmpty()
+         schema.errorsOfQuery("issuerNames : LegalEntityName[] = isIssuedBy::LegalEntityName[]").shouldBeEmpty()
+         schema.errorsOfQuery("issuerName : LegalEntityName = isIssuedBy::LegalEntityName")
+            .shouldHaveErrorCode(ErrorCodes.TRAVERSAL_CARDINALITY_MISMATCH)
+      }
+
+      it("is followed from a model that satisfies a concept that takes part") {
+         """
+            $schema
+            find { RefBond } as { issuerName : isIssuedBy::LegalEntityName }
+         """.trimIndent().query().traversal("issuerName").sourceType!!.qualifiedName.shouldBe("RefBond")
+      }
+
+      it("is rejected when the field's type is the relationship") {
+         schema.errorsOfQuery("issuer : isIssuedBy").withCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+            .single().detailMessage.shouldContain("isIssuedBy has no target from Bond, so nothing says what this field would be. Name the type to fetch through it (eg: isIssuedBy::SomeType)")
+      }
+
+      it("is rejected when the field's value is the relationship") {
+         schema.errorsOfQuery("issuer : LegalEntityName? = isIssuedBy").withCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+            .single().detailMessage.shouldContain("isIssuedBy has no target from Bond")
+      }
+
+      it("is rejected when the traversal asks for a concept or a model") {
+         schema.errorsOfQuery("issuer : isIssuedBy::Issuer").withCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+            .single().detailMessage.shouldContain("so it can only be followed to a semantic type (eg: isIssuedBy::LegalEntityName). Following it to a concept, such as Issuer, isn't supported yet")
+         schema.errorsOfQuery("issuer : isIssuedBy::RefIssuer").withCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+            .single().detailMessage.shouldContain("Following it to a model, such as RefIssuer, isn't supported yet")
+      }
+
+      it("is still only followed from a concept that takes part") {
+         """
+            $schema
+            find { Address } as { issuerName : isIssuedBy::LegalEntityName }
+         """.errorsOf().withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("isIssuedBy is not in scope here")
+      }
+
+      describe("through several relationships") {
+         it("checks a step after one with no target only for a concept taking part, and its own target") {
+            val query = """
+               $schema
+               find { Bond[] } as { postCode : isIssuedBy::hasAddress::PostalCode }
+            """.trimIndent().query()
+            val last = query.traversal("postCode")
+            last.relationship.qualifiedName.shouldBe("hasAddress")
+            last.sourceType.shouldBeNull()
+            last.targetConstraint.shouldNotBeNull().type.qualifiedName.shouldBe("Address")
+            last.requestedType.shouldNotBeNull().qualifiedName.shouldBe("PostalCode")
+            val first = last.previous.shouldNotBeNull()
+            first.relationship.qualifiedName.shouldBe("isIssuedBy")
+            first.sourceType!!.qualifiedName.shouldBe("Bond")
+            first.requestedType.shouldBeNull()
+            last.steps.map { it.relationship.qualifiedName }.shouldContainExactly("isIssuedBy", "hasAddress")
+         }
+
+         it("still checks the type against a later step's own target") {
+            schema.errorsOfQuery("postCode : isIssuedBy::hasAddress::Isin")
+               .shouldHaveErrorCode(ErrorCodes.CONCEPT_MEMBER_NOT_FOUND)
+         }
+
+         it("can end in a type after a later step with no target") {
+            schema.errorsOfQuery("office : isIssuedBy::hasRegisteredOffice::PostalCode").shouldBeEmpty()
+         }
+
+         it("must end in a type") {
+            schema.errorsOfQuery("office : isIssuedBy::hasRegisteredOffice").withCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+               .single().detailMessage.shouldContain("hasRegisteredOffice has no target, so nothing says what this field would be")
+         }
+
+         it("rejects a relationship no concept takes part in") {
+            """
+               $schema
+               relationship hasAuditor
+               find { Bond[] } as { auditor : isIssuedBy::hasAuditor::LegalEntityName }
+            """.errorsOf().withCode(ErrorCodes.UNRESOLVED_TYPE)
+               .single().detailMessage.shouldContain("hasAuditor can't be followed, as no concept takes part in it")
+         }
+
+         it("follows a later step from the target of the step before") {
+            val source = """
+               $issuers
+               type PostalCode inherits String
+               concept Address { PostalCode }
+               concept Security { Isin }
+               relationship hasIssuer: Security -> Issuer
+               relationship hasHeadOffice: Issuer -> Address
+               relationship hasAuditor: Address -> Issuer
+            """.trimIndent()
+            val last = """
+               $source
+               find { Security } as { postCode : hasIssuer::hasHeadOffice::PostalCode }
+            """.trimIndent().query().traversal("postCode")
+            last.sourceType!!.qualifiedName.shouldBe("Issuer")
+            last.targetConstraint!!.type.qualifiedName.shouldBe("Address")
+            """
+               $source
+               find { Security } as { auditor : hasIssuer::hasAuditor::LegalEntityName }
+            """.errorsOf().withCode(ErrorCodes.UNRESOLVED_TYPE)
+               .single().detailMessage.shouldContain("hasAuditor can't be followed from Issuer, which hasIssuer leads to, as Issuer doesn't take part in it")
+         }
+      }
+   }
+
    describe("a model satisfying several concepts that narrow the same relationship") {
       val schema = """
          $issuers
@@ -545,6 +693,24 @@ class RelationshipParticipationSpec : DescribeSpec({
          signature.targets.map { it.target.type.qualifiedName }.shouldContainExactlyInAnyOrder("Insurer", "Licensor")
          signature.target.shouldBeNull()
          signature.cardinality.shouldBe(Cardinality.Many)
+      }
+
+      it("a traversal from a model with unrelated narrowings is treated as having no target") {
+         val schemaWithModel = """
+            $schema
+            model LicensedPolicy satisfies InsurancePolicy, License { number: PolicyNumber, license: LicenseNumber }
+         """.trimIndent()
+         val traversal = """
+            $schemaWithModel
+            find { LicensedPolicy } as { issuerNames : isIssuedBy::LegalEntityName[] }
+         """.trimIndent().query().traversal("issuerNames")
+         traversal.targetConstraint.shouldBeNull()
+         traversal.signature.targets.size.shouldBe(2)
+         traversal.requestedType!!.qualifiedName.shouldBe("LegalEntityName")
+         """
+            $schemaWithModel
+            find { LicensedPolicy } as { issuers : isIssuedBy }
+         """.errorsOf().shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
       }
 
       it("a realisation's target end must satisfy every unrelated narrowing") {
