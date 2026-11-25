@@ -206,8 +206,27 @@ internal class Packaging(
             sources = sourcesByNamespace(types, relationships, schemaWriter)
          )
       }
+      checkDirectoryNames(packages)
       reportCycles(packages)
       return packages
+   }
+
+   /**
+    * Each package is written to a directory named after it, with `/` replaced by `-`, so two package names can
+    * want the same directory (eg: `a-b/c` and `a/b-c`).  Writing both would replace one with the other, so it's an error.
+    */
+   private fun checkDirectoryNames(packages: List<GeneratedPackage>) {
+      val clashes = (packages + annotationsPackage())
+         .groupBy { it.directoryName }
+         .filterValues { it.size > 1 }
+      if (clashes.isNotEmpty()) {
+         throw RdfImportException(
+            "These packages would be written to the same directory, so rename one of each in the profile:\n" +
+               clashes.entries.sortedBy { it.key }.joinToString("\n") { (directory, clashing) ->
+                  " - ${clashing.joinToString(" and ") { it.name }} (both $directory)"
+               }
+         )
+      }
    }
 
    /**

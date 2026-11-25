@@ -1,5 +1,6 @@
 package lang.taxi.generators.rdf
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -122,6 +123,27 @@ class PackagingSpec : DescribeSpec({
          sources.keys shouldBe setOf("no-namespace.taxi", "types.taxi")
          sources.getValue("no-namespace.taxi") shouldContain "concept Bond"
          sources.getValue("types.taxi") shouldContain "concept Rate"
+      }
+
+      it("C-04 two packages that would be written to the same directory are an error") {
+         val error = shouldThrow<RdfImportException> {
+            importTurtle(
+               twoOntologies,
+               acmeProfile.copy(
+                  packages = mapOf(
+                     "acme-ontology/fi" to listOf("https://ontology.acme.example/fi/"),
+                     "acme/ontology-fi" to listOf("https://ontology.acme.example/party/")
+                  )
+               )
+            )
+         }
+         error.message shouldContain "acme-ontology/fi and acme/ontology-fi (both acme-ontology-fi)"
+      }
+
+      it("C-04 a package that would be written to the annotations package's directory is an error") {
+         shouldThrow<RdfImportException> {
+            importTurtle(twoOntologies, packagedProfile.copy(annotationsPackage = "acme-ontology/fi"))
+         }.message shouldContain "acme-ontology-fi"
       }
 
       // FIBO's packages have thousands of separate cycles between them, so each group is reported once
