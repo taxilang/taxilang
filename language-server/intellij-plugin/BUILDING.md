@@ -265,4 +265,4 @@ intellij-plugin/
 - [IntelliJ Platform Plugin SDK](https://plugins.jetbrains.com/docs/intellij/welcome.html)
 - [LSP4IJ Documentation](https://github.com/redhat-developer/lsp4ij)
 - [Gradle IntelliJ Plugin](https://plugins.jetbrains.com/docs/intellij/tools-gradle-intellij-plugin.html)
-- [Taxi Language Documentation](https://docs.taxilang.org)
+- [Taxi Language Documentation](https://taxilang.org/docs)
