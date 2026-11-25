@@ -4,6 +4,7 @@ import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
 import lang.taxi.packages.TaxiPackageLoader
@@ -105,7 +106,22 @@ class PackagingSpec : DescribeSpec({
             packagedProfile.copy(defaultPackage = "acme/ontology-fi")
          )
          result.reported(ReportCode.PACKAGE_UNASSIGNED).shouldContainExactly(listOf(listOf("https://example.com/other/Thing")))
-         result.packages.first { it.name == "acme/ontology-fi" }.sources.keys shouldBe setOf("acme.fi.taxi", "types.taxi")
+         result.packages.first { it.name == "acme/ontology-fi" }.sources.keys shouldBe setOf("acme.fi.taxi", "no-namespace.taxi")
+      }
+
+      it("C-04 declarations in no namespace and in a namespace called types are written to separate files") {
+         val result = importTurtle(
+            """
+            <https://ontology.acme.example/fi/> a owl:Ontology .
+            fi:Bond a owl:Class .
+            <https://ontology.acme.example/fi/types/Rate> a owl:Class .
+            """,
+            RdfImportProfile(namespaces = mapOf("https://ontology.acme.example/fi/types/" to "types"))
+         )
+         val sources = result.packages.single().sources
+         sources.keys shouldBe setOf("no-namespace.taxi", "types.taxi")
+         sources.getValue("no-namespace.taxi") shouldContain "concept Bond"
+         sources.getValue("types.taxi") shouldContain "concept Rate"
       }
 
       // FIBO's packages have thousands of separate cycles between them, so each group is reported once
