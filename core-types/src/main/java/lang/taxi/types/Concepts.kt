@@ -18,8 +18,8 @@ data class ConceptMember(
 ) : Annotatable, Documented
 
 /**
- * A member of a concept that narrows a relationship declared on the concept or one of its parents.
- * eg: `hasIssuer -> BondIssuer`
+ * A member of a concept that narrows a relationship's target.  eg: `hasIssuer -> BondIssuer`
+ * Narrowing a relationship also makes the concept take part in it.
  *
  * The target type and its cardinality are described the same way as a [ConceptMember].
  */
@@ -27,6 +27,20 @@ data class ConceptRestriction(
    val relationship: Relationship,
    val targetType: Type,
    val nullable: Boolean = false,
+   override val typeDoc: String? = null,
+   override val annotations: List<Annotation> = emptyList()
+) : Annotatable, Documented {
+   val relationshipName: QualifiedName
+      get() = relationship.toQualifiedName()
+}
+
+/**
+ * A relationship a concept lists in its body without narrowing it.  eg: `isIssuedBy`
+ * It says the concept takes part in the relationship, with the relationship's own target.
+ * It isn't a member: a model that satisfies the concept doesn't need to hold the relationship.
+ */
+data class ConceptParticipation(
+   val relationship: Relationship,
    override val typeDoc: String? = null,
    override val annotations: List<Annotation> = emptyList()
 ) : Annotatable, Documented {
@@ -79,6 +93,7 @@ data class ConceptDefinition(
    val members: List<ConceptMember> = emptyList(),
    val restrictions: List<ConceptRestriction> = emptyList(),
    val inheritsFrom: List<Concept> = emptyList(),
+   val participations: List<ConceptParticipation> = emptyList(),
    override val annotations: List<Annotation> = emptyList(),
    override val typeDoc: String? = null,
    override val compilationUnit: CompilationUnit
@@ -90,12 +105,14 @@ data class ConceptDefinition(
       listOf(it.relationshipName.parameterizedName, it.targetType.toQualifiedName().parameterizedName, it.nullable)
    }
    private val inheritedConceptNames = inheritsFrom.map { it.qualifiedName }
+   private val participationSignatures = participations.map { it.relationshipName.parameterizedName to it.typeDoc }
 
    private val equality = ImmutableEquality(
       this,
       ConceptDefinition::memberSignatures,
       ConceptDefinition::restrictionSignatures,
       ConceptDefinition::inheritedConceptNames,
+      ConceptDefinition::participationSignatures,
       ConceptDefinition::annotations,
       ConceptDefinition::typeDoc
    )
@@ -133,6 +150,12 @@ data class Concept(
 
    val restrictions: List<ConceptRestriction>
       get() = definition?.restrictions ?: emptyList()
+
+   /**
+    * The relationships this concept lists in its body without narrowing them.  eg: `isIssuedBy`
+    */
+   val participations: List<ConceptParticipation>
+      get() = definition?.participations ?: emptyList()
 
    override val annotations: List<Annotation>
       get() = definition?.annotations ?: emptyList()

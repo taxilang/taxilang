@@ -392,18 +392,19 @@ class ConceptSpec : DescribeSpec({
          """.validated().errors().shouldBeEmpty()
       }
 
-      it("C12, 17a. rejects restricting a relationship declared on an unrelated concept") {
-         """
+      it("C12. restricting a relationship declared on an unrelated concept makes the concept take part in it") {
+         val doc = """
             $schema
             concept Person { FirstName, hasIssuer -> BondIssuer }
-         """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_RESTRICTION_NOT_APPLICABLE)
+         """.compiled()
+         doc.satisfaction.takesPart(doc.concept("Person"), doc.relationship("hasIssuer")).shouldBe(true)
       }
 
       it("C12. rejects restricting something that isn't a relationship") {
          """
             $schema
             concept Bond inherits Security { Isin -> BondIssuer }
-         """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_RESTRICTION_NOT_APPLICABLE)
+         """.validated().shouldHaveErrorCode(ErrorCodes.CONCEPT_RESTRICTION_NOT_A_RELATIONSHIP)
       }
    }
 

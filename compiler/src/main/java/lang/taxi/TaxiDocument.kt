@@ -73,7 +73,7 @@ open class TaxiDocument(
    /**
     * Decides which models satisfy which concepts, and which operations satisfy which intents.  See [Satisfaction].
     */
-   val satisfaction: Satisfaction by lazy { sharedSatisfaction ?: Satisfaction(types, services) }
+   val satisfaction: Satisfaction by lazy { sharedSatisfaction ?: Satisfaction(types, services, relationships) }
 
    private val equality = ImmutableEquality(this, TaxiDocument::types, TaxiDocument::services)
    private val typeMap = types.associateBy { it.qualifiedName }

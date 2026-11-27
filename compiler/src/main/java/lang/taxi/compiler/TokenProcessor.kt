@@ -172,7 +172,7 @@ class TokenProcessor(
          queries = (importSources.flatMap { it.queries }.applyImportFiltering() + queries).toSet(),
          expressions = topLevelExpressions.toSet(),
          intents = (importSources.flatMap { it.intents }.applyImportFiltering() + intents).toSet(),
-         relationships = (importSources.flatMap { it.relationships }.applyImportFiltering() + relationships).toSet(),
+         relationships = allRelationships().toSet(),
          sharedSatisfaction = satisfaction,
       )
    }
@@ -186,6 +186,12 @@ class TokenProcessor(
          importFilter(item.qualifiedName, item.compilationUnits)
       }
    }
+
+   /**
+    * The relationships compiled here, plus those from imported documents that the import filter lets through.
+    */
+   private fun allRelationships(): List<Relationship> =
+      (importSources.flatMap { it.relationships }.applyImportFiltering() + relationships).distinctBy { it.qualifiedName }
 
    /**
     * The services from imported documents that the import filter lets through.
@@ -2821,13 +2827,18 @@ class TokenProcessor(
       // the unnamed types that queries create later - and those never declare `satisfies`.
       satisfaction = Satisfaction(
          types = typeSystem.typeList(includeImportedTypes = true),
-         services = (importedServices() + services).toSet()
+         services = (importedServices() + services).toSet(),
+         relationships = allRelationships()
       )
       val declarations = tokens.unparsedTypes
          .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }
          .filter { (qualifiedName, _, _) -> typeSystem.isDefined(qualifiedName) }
          .map { (qualifiedName, _, context) -> typeSystem.getType(qualifiedName) to context }
-      errors.addAll(OntologyValidator(satisfaction).validate(declarations, services))
+      val relationshipDeclarations = tokens.unparsedRelationships
+         .mapNotNull { (qualifiedName, _, context) ->
+            relationships.firstOrNull { it.qualifiedName == qualifiedName }?.let { it to context }
+         }
+      errors.addAll(OntologyValidator(satisfaction).validate(declarations, services, relationshipDeclarations))
    }
 
    private fun compileIntents() {

@@ -758,11 +758,15 @@ conceptBody
     ;
 
 // Concept members are types, not named fields.
-// A member can also narrow a relationship declared on the concept (or an ancestor):
-// hasIssuer -> BondIssuer
+// A member can also name a relationship the concept takes part in.  A bare name (hasIssuer)
+// parses as the first alternative, and the compiler resolves it as a relationship before a type.
+// With an arrow, it also narrows the relationship's target: hasIssuer -> BondIssuer
+// The relationship's name can be qualified: fbc.hasIssuer -> BondIssuer
+// Both alternatives start with a qualified name.  The parser looks ahead for the '->' to choose between them.
+// Lambdas ('(a: A) -> ...') can't appear in a concept body, so the arrow isn't ambiguous here.
 conceptMember
     : typeDoc? annotation* nullableTypeReference
-    | typeDoc? annotation* identifier '->' nullableTypeReference
+    | typeDoc? annotation* qualifiedName '->' nullableTypeReference
     ;
 
 // An intent names an action, independent of the operations that perform it.
@@ -773,8 +777,12 @@ intentDeclaration
 
 // A relationship between two concepts.
 // eg: relationship worksFor: Person -> LegalEntity?
+// The source and the target are both optional: the concepts that take part in a relationship
+// can list it in their own bodies, and give the target there.
+// eg: relationship isIssuedBy -> Issuer[]
+//     relationship isIssuedBy
 relationshipDeclaration
-    : typeDoc? annotation* K_Relationship identifier ':' typeReference '->' nullableTypeReference relationshipBody?
+    : typeDoc? annotation* K_Relationship identifier (':' typeReference)? ('->' nullableTypeReference)? relationshipBody?
     ;
 
 // Reserved for relationship attributes. Must be empty for now.

@@ -44,6 +44,23 @@ Members can be:
 A member can't be a model, or a union or intersection of types. The compiler reports `CONCEPT_MEMBER_INVALID_TYPE` for these.
 Each type can only appear once in a concept (`CONCEPT_DUPLICATE_MEMBER`).
 
+A concept body can also list the [relationships](/docs/language/relationships#concepts-that-take-part-in-a-relationship) the concept takes part in:
+
+```taxi
+type Isin inherits String
+type LegalEntityName inherits String
+concept Issuer { LegalEntityName }
+
+relationship isIssuedBy -> Issuer[]
+
+concept Bond {
+   Isin          // a member
+   isIssuedBy    // a relationship bonds take part in
+}
+```
+
+A relationship isn't a member. A model that satisfies `Bond` only needs an `Isin`.
+
 You can add docs to a concept and to each of its members, using `[[ ]]`, as you would for a type or a field.
 
 ### How many of each member
@@ -340,7 +357,7 @@ Concepts can be used:
 - as parents of other concepts
 - in `satisfies` on a model
 - as intent parameters and return types. See [Intents](/docs/language/intents).
-- as the two ends of a relationship. See [Relationships](/docs/language/relationships).
+- as the two ends of a relationship, or listed in a concept's body as a relationship it takes part in. See [Relationships](/docs/language/relationships).
 - in `find` queries
 
 You also can't use `type extension` on a concept (`CONCEPT_NOT_EXTENSIBLE`), or give a concept type arguments (`CONCEPT_GENERICS_UNSUPPORTED`).

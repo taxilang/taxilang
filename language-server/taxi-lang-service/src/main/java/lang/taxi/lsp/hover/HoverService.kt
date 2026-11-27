@@ -62,7 +62,8 @@ class HoverService {
                // A relationship's own name.  Searching up from here would find the concept it starts from instead.
                parent is TaxiParser.RelationshipDeclarationContext -> QualifiedName(context.findNamespace(), context.text)
                // The relationship that a concept narrows, eg: `hasIssuer` in `hasIssuer -> BondIssuer`
-               parent is TaxiParser.ConceptMemberContext -> taxiDocument?.let { compiler.lookupNarrowedRelationshipName(parent, it) }
+               parent is TaxiParser.QualifiedNameContext && parent.parent is TaxiParser.ConceptMemberContext ->
+                  taxiDocument?.let { compiler.lookupNarrowedRelationshipName(parent.parent as TaxiParser.ConceptMemberContext, it) }
                else -> {
                   // WE could be a field in a model
                   context.searchUpForRule<TypeReferenceContext>()?.let { typeReference -> resolveName(typeReference) }
@@ -137,7 +138,7 @@ ${getSource(operation)}
 
    /**
     * What a concept or a model means in the ontology:
-    * - for a concept, its members (including the ones it inherits) and the relationships that start from it.
+    * - for a concept, its members (including the ones it inherits) and the relationships it takes part in.
     * - for a model, the concepts and relationships it declares that it satisfies.
     */
    private fun ontologyDocs(type: Type, taxiDocument: TaxiDocument): String {
@@ -145,12 +146,13 @@ ${getSource(operation)}
          is Concept -> {
             val satisfaction = taxiDocument.satisfaction
             val members = satisfaction.effectiveMembers(type).members.map { it.cardinality.describe(it.type) }
-            val conceptNames = (listOf(type) + type.allInheritedTypes).map { it.qualifiedName }.toSet()
             val relationships = taxiDocument.relationships
-               .filter { relationship -> relationship.source?.qualifiedName in conceptNames }
+               .filter { relationship -> satisfaction.takesPart(type, relationship) }
                .map { relationship ->
                   val signature = satisfaction.effectiveSignature(relationship, listOf(type))
-                  "${relationship.toQualifiedName().typeName}: ${relationship.source!!.toQualifiedName().shortDisplayName} -> $signature"
+                  val source = relationship.source ?: type
+                  val target = if (signature.targets.isEmpty()) "" else " -> $signature"
+                  "${relationship.toQualifiedName().typeName}: ${source.toQualifiedName().shortDisplayName}$target"
                }
             listOf(listSection("Members", members), listSection("Relationships", relationships))
                .filter { it.isNotEmpty() }

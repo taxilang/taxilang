@@ -436,9 +436,9 @@ annotation GeneratedSource {
          }
       """.trimIndent()
       val schema = Compiler.forStrings(upstream, downstream).compile()
-      // Each namespace is written as its own source, with the imports it needs (eg: `import fbc.hasIssuer`)
+      // A relationship from another namespace is written with its qualified name, so needs no import
       val generated = SchemaWriter().generateSchemas(listOf(schema), SchemaWriter.ImportLocation.WriteImportsInline)
-      generated.single { it.contains("namespace sec") }.should.contain("import fbc.hasIssuer")
+      generated.single { it.contains("namespace sec") }.should.contain("fbc.hasIssuer -> BondIssuer")
       TestHelpers.expectToCompileTheSame(generated, listOf(upstream, downstream))
    }
 

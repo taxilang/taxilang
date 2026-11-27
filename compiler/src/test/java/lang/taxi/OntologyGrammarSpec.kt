@@ -112,7 +112,7 @@ class OntologyGrammarSpec : DescribeSpec({
          ).rules<TaxiParser.ConceptMemberContext>(TaxiParser.RULE_conceptMember)
          members.map { it.nullableTypeReference().text }
             .shouldBe(listOf("FirstName", "LastName", "DateOfBirth", "EmailAddress?", "PhoneNumber[]"))
-         members.forEach { it.identifier().shouldBeNull() }
+         members.forEach { it.qualifiedName().shouldBeNull() }
       }
 
       it("2. accepts an empty body and members on one line") {
@@ -160,7 +160,7 @@ class OntologyGrammarSpec : DescribeSpec({
             }
             """.trimIndent()
          ).rules<TaxiParser.ConceptMemberContext>(TaxiParser.RULE_conceptMember)
-         members.map { it.identifier()?.text }
+         members.map { it.qualifiedName()?.text }
             .shouldBe(listOf(null, null, "hasIssuer", "hasGuarantor", null))
          members.map { it.nullableTypeReference().text }
             .shouldBe(listOf("Isin", "CouponRate", "BondIssuer", "Guarantor[]", "MaturityDate"))

@@ -1,5 +1,5 @@
 # `has<caret> -> BondIssuer` in a concept - naming the relationship being narrowed. Only relationships
-# that start from the concept or a concept it inherits from are offered.
+# are offered. A concept can take part in any of them, so they're all offered.
 source: |
   type Isin inherits String
   type LegalName inherits String
@@ -15,5 +15,7 @@ source: |
 expect:
   contains:
     - "hasIssuer"
-  absent:
     - "issues"
+  absent:
+    - "Isin"
+    - "BondIssuer"
