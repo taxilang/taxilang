@@ -54,6 +54,94 @@ relationship employs: LegalEntity -> Person[]
 
 Each relationship stands alone. `employs` isn't automatically the reverse of `worksFor`.
 
+### Leaving out the source or the target
+
+The source and the target are both optional.
+
+```taxi
+type LegalEntityName inherits String
+concept Issuer { LegalEntityName }
+
+// Leads to issuers, from any concept that takes part in it
+relationship isIssuedBy -> Issuer[]
+
+// Says nothing about either end
+relationship isRegulatedBy
+```
+
+Leave out the source when many unrelated concepts use the same link. A financial instrument, an insurance policy
+and a licence are all issued by something, but they don't share a parent concept.
+Each concept then says it takes part in the relationship, in its own body. See the next section.
+
+Leave out the target when nothing says what's at the other end. You can still follow the relationship in a query,
+by naming the type you want. See [Following a relationship that has no target](#following-a-relationship-that-has-no-target).
+
+## Concepts that take part in a relationship
+
+A concept lists the relationships it takes part in, in its body, alongside its members:
+
+```taxi
+type Isin inherits String
+type PolicyNumber inherits String
+type LegalEntityName inherits String
+
+concept Issuer  { LegalEntityName }
+concept Insurer inherits Issuer {}
+
+relationship isIssuedBy -> Issuer[]
+
+concept FinancialInstrument {
+   Isin
+   isIssuedBy                 // takes part, with the relationship's own target
+}
+
+concept InsurancePolicy {
+   PolicyNumber
+   isIssuedBy -> Insurer[]    // takes part, and narrows the target
+}
+```
+
+A concept takes part in a relationship when:
+
+- it's the relationship's source,
+- it lists the relationship in its body, on its own or narrowed with `->`, or
+- it inherits from a concept that does.
+
+A child concept can't stop taking part in a relationship its parent takes part in.
+
+Taking part isn't a member. A model that satisfies `FinancialInstrument` doesn't have to hold who issued it.
+
+A declared source is shorthand. This:
+
+```taxi
+type FirstName inherits String
+type LegalEntityName inherits String
+concept LegalEntity { LegalEntityName }
+
+concept Person { FirstName }
+relationship worksFor: Person -> LegalEntity?
+```
+
+means the same as this:
+
+```taxi
+type FirstName inherits String
+type LegalEntityName inherits String
+concept LegalEntity { LegalEntityName }
+
+relationship worksFor -> LegalEntity?
+concept Person {
+   FirstName
+   worksFor
+}
+```
+
+If no concept takes part in a relationship, nothing can follow it, so the compiler warns (`RELATIONSHIP_WITHOUT_PARTICIPANTS`).
+
+A relationship name on its own reads like a member type. Relationships are looked up first. If the same short name
+is both a relationship and a type (for example, one imported from another namespace), the compiler reports
+`CONCEPT_MEMBER_NAME_AMBIGUOUS`. Use the qualified name of the one you mean, like `fbc.isIssuedBy`.
+
 ## Models that hold a relationship
 
 A model holds a relationship by listing it in `satisfies`. Each piece of data from that model links one source to its target.
@@ -122,6 +210,8 @@ A flat model can't hold a collection target, like `Person -> LegalEntity[]`. Use
 **The model must satisfy the source.** Listing `satisfies worksFor` means the model satisfies `Person` too. You don't need to list `Person` as well, but you can.
 If the model doesn't have what `Person` needs, the compiler reports `RELATIONSHIP_SOURCE_NOT_SATISFIED`.
 
+For a relationship with no source, the model must list and satisfy a concept that takes part in it.
+
 **The model must hold the target.** It needs either a field whose model satisfies `LegalEntity`, or its own fields must satisfy `LegalEntity`. Otherwise the compiler reports `RELATIONSHIP_TARGET_NOT_SATISFIED`.
 
 The target doesn't count as a concept the model satisfies. `EmploymentRecord` satisfies `Person`, but not `LegalEntity`.
@@ -137,6 +227,31 @@ The target doesn't count as a concept the model satisfies. `EmploymentRecord` sa
 Anything else is an error (`RELATIONSHIP_TARGET_CARDINALITY_MISMATCH`).
 
 A model can hold several relationships: `model Customer satisfies worksFor, banksWith`.
+
+### Relationships with no target
+
+When nothing says what a relationship leads to, the compiler can't find the target for you.
+Bind the field that holds it with `satisfies` and the relationship's name. The field's type must be a model:
+
+```taxi
+type RatingScore inherits String
+type LegalEntityName inherits String
+
+relationship isRatedBy
+concept CreditRating {
+   RatingScore
+   isRatedBy
+}
+
+model Agency { name: LegalEntityName }
+
+model AgencyRating satisfies CreditRating, isRatedBy {
+   score:  RatingScore
+   agency: Agency satisfies isRatedBy
+}
+```
+
+Without the binding, the compiler reports `RELATIONSHIP_TARGET_NOT_SATISFIED`.
 
 <Callout type="note" title="Relationships must be declared">
   A model only holds a relationship if it lists it in `satisfies`. A model that has a person and an employer in it, but doesn't declare `worksFor`, doesn't hold `worksFor`. Matching models to relationships by their structure alone isn't supported yet.
@@ -220,18 +335,26 @@ concept Bond inherits Security {
 `hasIssuer -> BondIssuer` inside `Bond` says: for a bond, the issuer is exactly one `BondIssuer`, not zero or one plain `Issuer`.
 The shared definitions don't change.
 
+Narrowing a relationship also makes the concept take part in it, so the concept doesn't have to be the
+relationship's source, or inherit from it. A relationship from another namespace can be narrowed by its qualified
+name: `fbc.hasIssuer -> BondIssuer`.
+
 A narrowing can:
 
 - change the target to a child concept of the current target
 - make the cardinality stricter: `[]` to `?` to exactly one
+- give a target to a relationship that has none
 
 The compiler reports:
 
-- `CONCEPT_RESTRICTION_NOT_APPLICABLE` if the relationship's source isn't this concept or one of its parents
+- `CONCEPT_RESTRICTION_NOT_A_RELATIONSHIP` if the name isn't a relationship
 - `CONCEPT_RESTRICTION_WIDENS_TARGET` if the new target isn't the current target or a child of it
 - `CONCEPT_RESTRICTION_WIDENS_CARDINALITY` if the cardinality gets less strict
 - `CONCEPT_RESTRICTION_CONFLICT` if two parent concepts narrow the same relationship differently. Fix it by restating the narrowing in the child.
-- `CONCEPT_RELATIONSHIP_MEMBER_NEEDS_TARGET` for a relationship name on its own, like `hasIssuer` with no `->`
+
+A model can satisfy several concepts that narrow the same relationship. Where one narrowed target inherits from the
+other, the most specific is used. Where they're unrelated, a model that holds the relationship must hold a target
+that satisfies all of them.
 
 ### What narrowing affects
 
@@ -331,9 +454,9 @@ The query doesn't need to know that it's held in the `employer` field. The compi
 
 You can follow a relationship from:
 
-- a model that satisfies its source concept, like `HrEmployee`
-- the source concept itself, like `find { Person }`
-- a child of the source concept
+- a concept that takes part in it, like `find { Person }`
+- a child of that concept
+- a model that satisfies one of those concepts, like `HrEmployee`
 
 If the thing you're projecting isn't one of these, the relationship isn't in scope, and the compiler reports it as an unknown name.
 
@@ -375,6 +498,62 @@ find { PricedBond } as {
 - `hasIssuer::CreditRating` is available, because a `BondIssuer` has a `CreditRating`.
 
 From `find { Security }`, the same `hasIssuer::LegalEntityName` would be optional, and `hasIssuer::CreditRating` would be an error (`CONCEPT_MEMBER_NOT_FOUND`), because a plain `Issuer` has no `CreditRating`.
+
+### Following a relationship that has no target
+
+A relationship with no target can be followed too. Nothing says what's at the other end, so name the type you want
+at the end of the traversal:
+
+```taxi
+type Isin inherits String
+type LegalEntityName inherits String
+
+relationship isIssuedBy
+concept Bond { Isin, isIssuedBy }
+```
+
+```taxi
+find { Bond[] } as {
+   isin:       Isin
+   issuerName: isIssuedBy::LegalEntityName   // fine: typed by LegalEntityName
+   issuer:     isIssuedBy                    // error: nothing says what this is
+}
+```
+
+- Leaving out the type is an error (`RELATIONSHIP_TRAVERSAL_UNTYPED`).
+- The type must be a semantic type, like `LegalEntityName`. Asking for a concept or a model this way isn't supported yet.
+- The compiler can't check the type can be reached, because nothing declares what's at the other end. The query engine works that out from the models that hold the relationship.
+- Nothing says how many values there are, so `isIssuedBy::LegalEntityName` gives at most one (`LegalEntityName?`). Use `isIssuedBy::LegalEntityName[]` to collect them all.
+
+The same applies when the concepts you're projecting narrow the relationship to unrelated targets, so there's no single target.
+
+### Following several relationships
+
+A traversal can follow one relationship after another, without naming the concepts in between:
+
+```taxi
+type Isin inherits String
+type PostalCode inherits String
+
+concept Address { PostalCode }
+concept Issuer {}
+
+relationship isIssuedBy
+relationship hasAddress -> Address
+
+concept Bond { Isin, isIssuedBy }
+concept RegisteredIssuer inherits Issuer { hasAddress }
+```
+
+```taxi
+find { Bond[] } as {
+   issuerPostCode: isIssuedBy::hasAddress::PostalCode
+}
+```
+
+When a step has a target, the next relationship must be one that target takes part in.
+After a step with no target, the next relationship only needs a concept that takes part in it.
+The traversal must still end in a type.
 
 ### Where you can follow a relationship
 

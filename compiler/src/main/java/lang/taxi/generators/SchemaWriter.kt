@@ -85,8 +85,12 @@ open class SchemaWriter(
       return docs.flatMap { generateSchema(it, importLocation) }
    }
 
+   /**
+    * Writes [type] on its own.  With no schema to say which relationships and types exist, a concept's member types
+    * and the relationships it takes part in are written so they can't be mistaken for each other - see [SchemaNames].
+    */
    fun generateTaxi(type: Type): String {
-      return generateTaxiForTypes(listOf(type), type.toQualifiedName().namespace)
+      return generateTaxiForTypes(listOf(type), type.toQualifiedName().namespace, schemaNames = null)
          .single()
    }
 
@@ -98,7 +102,11 @@ open class SchemaWriter(
             val (importedTypes, types) = getImportsAndTypes(namespacedDoc)
 
 
-            val typeDeclarations = generateTaxiForTypes(types, namespacedDoc.namespace)
+            val schemaNames = SchemaNames(
+               relationshipNames = doc.relationships.map { it.toQualifiedName().typeName }.toSet(),
+               typeNames = doc.types.map { it.toQualifiedName().typeName }.toSet()
+            )
+            val typeDeclarations = generateTaxiForTypes(types, namespacedDoc.namespace, schemaNames)
                .filter { it.isNotEmpty() }
             // typeDeclarations excludes any types in the schema that were present,
             // but we don't need to output. (eg., builtin types).
@@ -114,7 +122,7 @@ open class SchemaWriter(
             val typesTaxiString = (typeDeclarations + relationshipDeclarations + intentDeclarations).joinToString("\n\n").trim()
 
             val requiredImportsInServices = findImportedTypesOnServices(namespacedDoc.services)
-            val requiredImports = (importedTypes + requiredImportsInServices + findImportedRelationshipsInConcepts(namespacedDoc))
+            val requiredImports = (importedTypes + requiredImportsInServices)
                .distinctBy { it.qualifiedName }
             val imports = requiredImports.map { "import ${it.qualifiedName}" }
 
@@ -167,9 +175,20 @@ $taxiBlock
       }
    }
 
+   /**
+    * The short names of the schema's relationships and types.  In a concept body, a bare name could be either,
+    * so a name that's both is written so it reads back as the one it is.
+    */
+   private data class SchemaNames(val relationshipNames: Set<String>, val typeNames: Set<String>)
+
+   /**
+    * [schemaNames] are the short names in the schema, or null when they aren't known (eg: writing a single type),
+    * in which case every name in a concept body is treated as one that might clash.
+    */
    private fun generateTaxiForTypes(
       types: List<Type>,
-      currentNamespace: String
+      currentNamespace: String,
+      schemaNames: SchemaNames?
    ): List<String> {
       val typeDeclarations = types
          // Exclude formatted types -- these are declared inline at the field reference
@@ -181,7 +200,7 @@ $taxiBlock
 //         .filterNot { it is ObjectType && it.declaresFormat }
          .filterNot { it is PrimitiveType }
          .filter { typeFilter(it) }
-         .map { generateTypeDeclaration(it, currentNamespace) }
+         .map { generateTypeDeclaration(it, currentNamespace, schemaNames) }
       return typeDeclarations
    }
 
@@ -193,16 +212,6 @@ $taxiBlock
             allOperationTypeReferences.filterIsInstance<UnresolvedImportedType>()
          }
       }.distinct()
-   }
-
-   /**
-    * A concept restriction names its relationship without a namespace (eg: `hasIssuer -> BondIssuer`),
-    * so a relationship from another namespace has to be imported.
-    */
-   private fun findImportedRelationshipsInConcepts(doc: NamespacedTaxiDocument): List<Relationship> {
-      return doc.types.filterIsInstance<Concept>()
-         .flatMap { concept -> concept.restrictions.map { it.relationship } }
-         .filter { it.toQualifiedName().namespace != doc.namespace }
    }
 
    private fun getImportsAndTypes(doc: TaxiDocument): Pair<List<UnresolvedImportedType>, List<Type>> {
@@ -279,14 +288,14 @@ ${scope}intent $signature""".trim()
    }
 
    /**
-    * eg: `relationship worksFor : Person -> LegalEntity?`
+    * eg: `relationship worksFor : Person -> LegalEntity?`, `relationship isIssuedBy -> Issuer[]` or `relationship isIssuedBy`
     */
    private fun generateRelationshipDeclaration(relationship: Relationship, namespace: String): String {
-      val source = typeAsTaxi(relationship.source!!, namespace)
-      val target = typeAsTaxi(relationship.target!!, namespace, relationship.targetNullable)
+      val source = relationship.source?.let { " : " + typeAsTaxi(it, namespace) } ?: ""
+      val target = relationship.target?.let { " -> " + typeAsTaxi(it, namespace, relationship.targetNullable) } ?: ""
       return """${relationship.typeDoc.asTypeDocBlock()}
 ${generateAnnotations(relationship)}
-relationship ${relationship.toQualifiedName().typeName} : $source -> $target""".trim()
+relationship ${relationship.toQualifiedName().typeName}$source$target""".trim()
          .trimEmptyLinesOutsideDocs()
    }
 
@@ -347,14 +356,14 @@ relationship ${relationship.toQualifiedName().typeName} : $source -> $target""".
       return "( $constraintString )"
    }
 
-   private fun generateTypeDeclaration(type: Type, currentNamespace: String): String {
+   private fun generateTypeDeclaration(type: Type, currentNamespace: String, schemaNames: SchemaNames?): String {
       return when (type) {
          is ObjectType -> generateObjectTypeDeclaration(type, currentNamespace)
          is TypeAlias -> generateTypeAliasDeclaration(type, currentNamespace)
          is EnumType -> generateEnumDeclaration(type, currentNamespace)
          is ArrayType -> "" // We don't generate top-level array types
          is TaxiStatementGenerator -> type.asTaxi()
-         is Concept -> generateConceptDeclaration(type, currentNamespace)
+         is Concept -> generateConceptDeclaration(type, currentNamespace, schemaNames)
          else -> TODO("No schema writer defined for type $type")
       }
    }
@@ -366,20 +375,44 @@ relationship ${relationship.toQualifiedName().typeName} : $source -> $target""".
     *    CouponRate
     *    MaturityDate?
     *    hasIssuer -> BondIssuer
+    *    isListedOn
+    *    fbc.isIssuedBy
     * }
     * ```
+    * A relationship from another namespace is written with its qualified name, as types are.
+    *
+    * A name that's both a relationship and a type (or any name, when [schemaNames] is null) is written so it reads
+    * back as the one it is:
+    * - a member type is written with its qualified name.  A collection of a type with no namespace, which can't be
+    *   qualified, is written as `Array<rel>`, as `rel[]` would be read as the relationship.
+    * - a relationship the concept takes part in is written with its qualified name.
     */
-   private fun generateConceptDeclaration(type: Concept, currentNamespace: String): String {
+   private fun generateConceptDeclaration(type: Concept, currentNamespace: String, schemaNames: SchemaNames?): String {
       val members = type.members.map { member ->
-         val memberType = typeAsTaxi(member.type, currentNamespace, member.nullable)
+         val elementType = Arrays.unwrapPossibleArrayType(member.type)
+         val sharesRelationshipName = schemaNames == null ||
+            elementType.toQualifiedName().typeName in schemaNames.relationshipNames
+         val memberType = when {
+            !sharesRelationshipName -> typeAsTaxi(member.type, currentNamespace, member.nullable)
+            member.type is ArrayType && elementType.toQualifiedName().namespace.isEmpty() ->
+               "Array<${typeAsTaxi(elementType, currentNamespace = "")}>" + (if (member.nullable) "?" else "")
+
+            else -> typeAsTaxi(member.type, currentNamespace = "", member.nullable)
+         }
          member.typeDoc.asTypeDocBlock() + generateAnnotations(member).appendNewlineIfNotEmpty() + memberType
       }
       val restrictions = type.restrictions.map { restriction ->
          val target = typeAsTaxi(restriction.targetType, currentNamespace, restriction.nullable)
          restriction.typeDoc.asTypeDocBlock() + generateAnnotations(restriction).appendNewlineIfNotEmpty() +
-            "${restriction.relationship.toQualifiedName().typeName} -> $target"
+            "${restriction.relationship.toQualifiedName().qualifiedRelativeTo(currentNamespace)} -> $target"
       }
-      val body = (members + restrictions).joinToString("\n").prependIndent()
+      val participations = type.participations.map { participation ->
+         val relationshipName = participation.relationship.toQualifiedName()
+         val sharesTypeName = schemaNames == null || relationshipName.typeName in schemaNames.typeNames
+         participation.typeDoc.asTypeDocBlock() + generateAnnotations(participation).appendNewlineIfNotEmpty() +
+            relationshipName.qualifiedRelativeTo(if (sharesTypeName) "" else currentNamespace)
+      }
+      val body = (members + restrictions + participations).joinToString("\n").prependIndent()
       return """${type.typeDoc.asTypeDocBlock()}
 ${generateAnnotations(type)}
 concept ${type.toQualifiedName().typeName.reservedWordEscaped()}${getInheritanceString(type, currentNamespace)} {

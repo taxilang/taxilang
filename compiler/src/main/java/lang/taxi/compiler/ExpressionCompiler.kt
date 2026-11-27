@@ -14,6 +14,7 @@ import lang.taxi.compiler.collections.CollectionOptionsCompiler
 import lang.taxi.compiler.fields.FieldCompiler
 import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.compiler.ontology.RelationshipTraversalCompiler
+import lang.taxi.expressions.RelationshipTraversal
 import lang.taxi.compiler.ontology.checkCriteriaOnConcept
 import lang.taxi.expressions.*
 import lang.taxi.functions.Function
@@ -214,6 +215,7 @@ class ExpressionCompiler(
          )
          // lhs operator rhs
          expressionGroup.expressionGroup().isEmpty() -> compileSingleExpression(expressionGroup, targetType)
+            .handleErrorWith { errors -> untypedTraversalError(expressionGroup)?.let { listOf(it).left() } ?: errors.left() }
          else -> expressionGroup.createInternalError("Unhandled expression group scenario: ${expressionGroup.text}")
       }.flatMap { expression ->
          when (targetType) {
@@ -385,6 +387,19 @@ class ExpressionCompiler(
                }
          }
 
+   }
+
+   /**
+    * When [expressionGroup] is a relationship with no target, used on its own (eg: `issuer: LegalEntityName = isIssuedBy`),
+    * the error explaining that the query must name the type it wants.  Null otherwise, including when it's
+    * followed by `::Member`, which is compiled as a traversal.
+    */
+   private fun untypedTraversalError(expressionGroup: ExpressionGroupContext): CompilationError? {
+      if (isFollowedByMemberReference(expressionGroup)) return null
+      val typeExpression = expressionGroup.expressionAtom()?.typeExpression() ?: return null
+      if (typeExpression.parameterConstraint() != null) return null
+      val typeReference = typeExpression.nullableTypeReference()?.typeReference() ?: return null
+      return RelationshipTraversalCompiler(tokenProcessor).untypedError(typeReference, expressionGroup, scopes)
    }
 
    private fun compileSingleExpression(
@@ -1346,18 +1361,43 @@ class ExpressionCompiler(
       }
    }
 
+   /**
+    * True if [expressionGroup] is the left-hand side of a `::Member`, eg: `isIssuedBy` in `isIssuedBy::LegalEntityName`.
+    */
+   private fun isFollowedByMemberReference(expressionGroup: ExpressionGroupContext): Boolean {
+      val parent = expressionGroup.parent as? ExpressionGroupContext ?: return false
+      return parent.memberReference() != null && parent.expressionGroup().firstOrNull() === expressionGroup
+   }
+
    override fun parseTypeMemberReference(
       lhsExpressionGroup: ExpressionGroupContext,
       typeMemberReference: TaxiParser.MemberReferenceContext
-   ): Either<List<CompilationError>, MemberTypeReferenceExpression> {
+   ): Either<List<CompilationError>, Expression> {
       var lhsIsRelationship = false
+      val traversalCompiler = RelationshipTraversalCompiler(tokenProcessor)
       val compiledLhsExpression = compile(lhsExpressionGroup)
          .handleErrorWith { errors ->
             // A relationship name isn't a type, so compiling it fails.  If it is one, follow it instead.
-            RelationshipTraversalCompiler(tokenProcessor).compileTraversal(lhsExpressionGroup, scopes)
+            traversalCompiler.compileTraversal(lhsExpressionGroup, scopes)
                ?.also { lhsIsRelationship = true }
                ?: errors.left()
          }
+      // A relationship after a relationship is the next step of the traversal, eg: hasAddress in isIssuedBy::hasAddress
+      val previousStep = compiledLhsExpression.getOrNull() as? RelationshipTraversal
+      if (previousStep != null) {
+         traversalCompiler.compileNextStep(previousStep, typeMemberReference)?.let { nextStep ->
+            val checkedStep = nextStep.flatMap { step ->
+               val endsTraversal = !isFollowedByMemberReference(typeMemberReference.parent as ExpressionGroupContext)
+               val untyped = if (endsTraversal) traversalCompiler.untypedError(step, typeMemberReference) else null
+               untyped?.let { listOf(it).left() } ?: step.right()
+            }
+            // When the name is both a relationship and a type, and the relationship can't be followed here,
+            // it's the type, eg: `hasAgent::isIssuedBy`, where the agent has an isIssuedBy member
+            if (checkedStep.isRight() || !traversalCompiler.namesType(typeMemberReference.typeReference())) {
+               return checkedStep
+            }
+         }
+      }
       val sourceTypeReference =
          lhsExpressionGroup.expressionAtom()?.typeExpression()?.nullableTypeReference()?.typeReference()
       // The source is either a type, and sometimes with an argument selector
@@ -1396,8 +1436,12 @@ class ExpressionCompiler(
          }
       return source.flatMap { (sourceType, argumentSelector) ->
          tokenProcessor.typeOrError(typeMemberReference.typeReference()).flatMap { targetType ->
-            RelationshipTraversalCompiler(tokenProcessor).checkMember(sourceExpression, targetType, typeMemberReference)
+            traversalCompiler.checkMember(sourceExpression, targetType, typeMemberReference)
                ?.let { return@flatMap listOf(it).left() }
+            // The type the traversal ends in is what the query asks for
+            (sourceExpression as? RelationshipTraversal)?.let { traversal ->
+               sourceExpression = traversal.copy(requestedType = Arrays.unwrapPossibleArrayType(targetType))
+            }
             targetType.right()
          }.map { targetType ->
             val returnType = if (typeMemberReference.arrayMarker() != null) {

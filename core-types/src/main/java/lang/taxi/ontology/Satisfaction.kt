@@ -16,6 +16,7 @@ import lang.taxi.types.FieldReference
 import lang.taxi.types.MemberBinding
 import lang.taxi.types.Modifier
 import lang.taxi.types.ObjectType
+import lang.taxi.types.PrimitiveType
 import lang.taxi.types.RelationshipBinding
 import lang.taxi.types.Type
 import lang.taxi.types.annotation
@@ -105,13 +106,16 @@ data class RelationshipTarget(
  * A concept's own members plus the members it inherits, merged by type.
  * [restrictions] are the concept's own relationship restrictions plus those it inherits, merged by relationship.
  * Restrictions are not members: they play no part in whether a model satisfies the concept.
+ * [listedRelationships] are the relationships the concept or its parents list in their bodies,
+ * with or without narrowing them.  It doesn't include relationships the concept is the declared source of.
  * [conflicts] lists the problems found while merging.
  */
 data class EffectiveMembers(
    val concept: Concept,
    val members: List<EffectiveMember>,
    val conflicts: List<MemberConflict>,
-   val restrictions: List<RelationshipTarget> = emptyList()
+   val restrictions: List<RelationshipTarget> = emptyList(),
+   val listedRelationships: List<Relationship> = emptyList()
 ) {
    fun member(type: Type): EffectiveMember? {
       val memberType = Arrays.unwrapPossibleArrayType(type)
@@ -173,18 +177,22 @@ sealed class MemberConflict {
  *
  * [targets] are the concepts the target end must satisfy.  When restrictions narrow the target along one line
  * of inheritance, only the most specific is kept, so there's a single target.  There's more than one only when
- * restrictions from unrelated concepts narrow it to concepts that don't inherit from each other.
- * [cardinality] is the narrowest cardinality of the declaration and the restrictions, and
+ * restrictions from unrelated concepts narrow it to concepts that don't inherit from each other: the target end
+ * must then satisfy all of them, and there's no single [target].  It's empty when neither the relationship nor
+ * any restriction says what the relationship leads to (eg: `relationship isIssuedBy`).
+ *
+ * [cardinality] is the narrowest cardinality of the declaration and the restrictions, or null when none of them
+ * gives one, because the relationship has no target and nothing narrows it.
  * [cardinalityRestrictedBy] is the concept whose restriction set it (null when it's the declared cardinality).
  */
 data class EffectiveSignature(
    val relationship: Relationship,
    val targets: List<RelationshipTarget>,
-   val cardinality: Cardinality,
+   val cardinality: Cardinality?,
    val cardinalityRestrictedBy: Concept?
 ) {
    /**
-    * The target concept, when there's a single one.
+    * The target concept, when there's a single one.  Null when there's no target, or several unrelated ones.
     */
    val target: Type?
       get() = targets.singleOrNull()?.target?.type
@@ -195,7 +203,10 @@ data class EffectiveSignature(
    val restrictedBy: List<Concept>
       get() = (targets.mapNotNull { it.declaredBy } + listOfNotNull(cardinalityRestrictedBy)).distinctBy { it.qualifiedName }
 
-   override fun toString(): String = targets.joinToString(" and ") { cardinality.describe(it.target.type) }
+   override fun toString(): String {
+      if (targets.isEmpty()) return "no target"
+      return targets.joinToString(" and ") { (cardinality ?: it.target.cardinality).describe(it.target.type) }
+   }
 }
 
 /**
@@ -290,12 +301,15 @@ sealed class SatisfactionFailure {
    ) : SatisfactionFailure()
 
    /**
-    * The model realises the relationship, but doesn't satisfy its source concept.
+    * The model realises the relationship, but doesn't satisfy any concept that takes part in it.
+    * [concepts] are the concepts the model declares that take part, or, when it declares none,
+    * every concept in the schema that takes part.  [failuresByConcept] pairs each concept the model declares
+    * with why the model doesn't satisfy it.
     */
    data class SourceNotSatisfied(
       val relationship: Relationship,
-      val source: Concept,
-      val failures: List<SatisfactionFailure>
+      val concepts: List<Concept>,
+      val failuresByConcept: List<Pair<Concept, List<SatisfactionFailure>>>
    ) : SatisfactionFailure()
 
    /**
@@ -306,6 +320,14 @@ sealed class SatisfactionFailure {
    data class TargetNotSatisfied(
       val signature: EffectiveSignature,
       val failure: SatisfactionFailure
+   ) : SatisfactionFailure()
+
+   /**
+    * The relationship has no target, as the model sees it, so nothing says which of the model's fields holds the
+    * target end.  The model must bind that field with `satisfies <relationship>`.
+    */
+   data class TargetNotBound(
+      val signature: EffectiveSignature
    ) : SatisfactionFailure()
 
    /**
@@ -375,7 +397,11 @@ sealed class SatisfactionFailure {
  *  - it declares `satisfies` for the concept, or for a concept that inherits from it, and
  *  - every member of the concept can be provided by the model's fields.
  *
- * Declaring `satisfies` for a relationship counts as declaring `satisfies` for the relationship's source concept.
+ * Declaring `satisfies` for a relationship counts as declaring `satisfies` for the relationship's source concept,
+ * when the relationship declares one.
+ *
+ * A concept takes part in a relationship when it's the relationship's declared source, when it lists the relationship
+ * in its body (with or without narrowing it), or when it inherits from a concept that takes part.  See [takesPart].
  *
  * Satisfaction is not inheritance: a model that satisfies a concept doesn't inherit from it,
  * and isn't assignable to it.
@@ -385,11 +411,13 @@ sealed class SatisfactionFailure {
  *
  * [types] are the schema's types.  They're only used to find the models that satisfy a concept
  * or realise a relationship.  [services] are the schema's services, and are only used to find
- * the operations that satisfy an intent.
+ * the operations that satisfy an intent.  [relationships] are the schema's relationships, and are only used to find
+ * the relationships a concept takes part in because it is their declared source.
  */
 class Satisfaction(
    private val types: Iterable<Type>,
-   private val services: Iterable<Service> = emptyList()
+   private val services: Iterable<Service> = emptyList(),
+   private val relationships: Iterable<Relationship> = emptyList()
 ) {
 
    private val effectiveMembersByConcept = ConcurrentHashMap<String, EffectiveMembers>()
@@ -400,8 +428,12 @@ class Satisfaction(
    private val realisationByModelAndRelationship =
       ConcurrentHashMap<Pair<String, String>, Either<List<SatisfactionFailure>, RelationshipRealisation>>()
    private val realisersByRelationship = ConcurrentHashMap<String, List<RelationshipRealisation>>()
-   private val realisersBySignature = ConcurrentHashMap<Triple<String, Set<String>, Cardinality>, List<RelationshipRealisation>>()
+   private val realisersBySignature = ConcurrentHashMap<Triple<String, Set<String>, Cardinality?>, List<RelationshipRealisation>>()
    private val providersByIntent = ConcurrentHashMap<String, List<Pair<Service, Operation>>>()
+   private val participantsByRelationship = ConcurrentHashMap<String, List<Concept>>()
+   private val relationshipsByConcept = ConcurrentHashMap<String, List<Relationship>>()
+
+   private val concepts: List<Concept> by lazy { types.filterIsInstance<Concept>() }
 
    private val modelsDeclaringSatisfies: List<ObjectType> by lazy {
       types.filterIsInstance<ObjectType>().filter { it.declaredSatisfies.isNotEmpty() }
@@ -494,7 +526,13 @@ class Satisfaction(
             conflicts.add(MemberConflict.RestrictionConflict(relationship, contributions.map { (_, it) -> it }))
          }
 
-         EffectiveMembers(concept, members.values, conflicts, restrictions.values)
+         // Taking part in a relationship is inherited, and can't be removed by a sub-concept
+         val listedRelationships = (concept.participations.map { it.relationship } +
+            concept.restrictions.map { it.relationship } +
+            parents.flatMap { (_, inherited) -> inherited.listedRelationships })
+            .distinctBy { it.qualifiedName }
+
+         EffectiveMembers(concept, members.values, conflicts, restrictions.values, listedRelationships)
       }
    }
 
@@ -563,14 +601,45 @@ class Satisfaction(
          EffectiveSignature(
             relationship,
             targets,
-            narrowest?.target?.cardinality ?: Cardinality.One,
+            narrowest?.target?.cardinality,
             narrowest?.declaredBy
          )
       }
    }
 
    /**
-    * The concepts a model declares it satisfies: those in its `satisfies` list, plus the source concept of
+    * True if [concept] takes part in [relationship]: it's the relationship's declared source, it lists the relationship
+    * in its body (with or without narrowing it), or it inherits from a concept that does.
+    */
+   fun takesPart(concept: Concept, relationship: Relationship): Boolean {
+      val source = relationship.source
+      if (source != null && concept.inheritsFrom(source)) {
+         return true
+      }
+      return effectiveMembers(concept).listedRelationships.any { it.qualifiedName == relationship.qualifiedName }
+   }
+
+   /**
+    * The concepts in the schema that take part in [relationship].  See [takesPart].
+    */
+   fun participants(relationship: Relationship): List<Concept> {
+      return participantsByRelationship.getOrPut(relationship.qualifiedName) {
+         concepts.filter { concept -> takesPart(concept, relationship) }
+      }
+   }
+
+   /**
+    * The relationships [concept] takes part in.  See [takesPart].
+    */
+   fun relationshipsOf(concept: Concept): List<Relationship> {
+      return relationshipsByConcept.getOrPut(concept.qualifiedName) {
+         val asSource = relationships.filter { relationship -> takesPart(concept, relationship) }
+         (effectiveMembers(concept).listedRelationships + asSource).distinctBy { it.qualifiedName }
+      }
+   }
+
+   /**
+    * The concepts a model declares it satisfies: those in its `satisfies` list, plus the declared source concept of
     * each relationship in the list.
     */
    fun declaredConcepts(model: ObjectType): List<Concept> {
@@ -630,7 +699,7 @@ class Satisfaction(
     *
     * The type must be a model that lists the relationship in `satisfies`.  The relationship's target and
     * cardinality are its [effectiveSignature] for the concepts the model declares.  The model must:
-    *  - satisfy the relationship's source concept, and
+    *  - satisfy a concept that takes part in the relationship (see [takesPart]), and
     *  - hold the target end in exactly one way, either:
     *     - nested: one field whose type is a model that satisfies the target, with the target's cardinality
     *       (`T` needs a field that is neither optional nor inside a collection, `T?` a field that isn't inside
@@ -639,6 +708,8 @@ class Satisfaction(
     *       A flat model can't hold a `T[]` target.
     *
     * A field bound to the relationship with `satisfies` is the target end, and nothing else is considered.
+    * When the concepts the model declares narrow the target to several unrelated concepts, the target end must satisfy
+    * all of them.  When the relationship has no target, as the model sees it, the target end must be a bound field.
     */
    fun realisationOf(type: Type, relationship: Relationship): Either<List<SatisfactionFailure>, RelationshipRealisation> {
       val model = type as? ObjectType ?: return listOf(SatisfactionFailure.NotDeclared).left()
@@ -942,12 +1013,16 @@ class Satisfaction(
          return listOf(SatisfactionFailure.NotDeclared).left()
       }
       val failures = mutableListOf<SatisfactionFailure>()
-      relationship.source?.let { source ->
-         satisfactionOf(model, source).onLeft { sourceFailures ->
-            failures.add(SatisfactionFailure.SourceNotSatisfied(relationship, source, sourceFailures))
-         }
+      val declared = declaredConcepts(model)
+      // The model is the source end, as any of the concepts it declares that take part in the relationship
+      val participating = declared.filter { takesPart(it, relationship) }
+      val satisfied = participating.filter { concept -> satisfactionOf(model, concept).isRight() }
+      if (satisfied.isEmpty()) {
+         val reported = participating.ifEmpty { participants(relationship) }
+         val sourceFailures = participating.map { concept -> concept to satisfactionOf(model, concept).fold({ it }, { emptyList() }) }
+         failures.add(SatisfactionFailure.SourceNotSatisfied(relationship, reported, sourceFailures))
       }
-      val signature = effectiveSignature(relationship, declaredConcepts(model))
+      val signature = effectiveSignature(relationship, declared)
       val realisation = findTargetEnd(model, signature).fold({ failures.add(it); null }, { it })
       return if (failures.isEmpty()) {
          realisation!!.right()
@@ -962,16 +1037,15 @@ class Satisfaction(
     */
    private fun findTargetEnd(model: ObjectType, signature: EffectiveSignature): Either<SatisfactionFailure, RelationshipRealisation> {
       val targets = signature.targets.map { it.target }
-      if (targets.isEmpty()) {
-         // Only when the relationship isn't defined, which has already been reported
-         return SatisfactionFailure.NotDeclared.left()
-      }
-      val evaluation = Evaluation()
-      // The target end, treated as a member of the model
-      val targetEnd = EffectiveMember(targets.first().type, signature.cardinality)
       val bindsThis = { binding: MemberBinding ->
          binding is RelationshipBinding && binding.relationship.qualifiedName == signature.relationship.qualifiedName
       }
+      if (targets.isEmpty()) {
+         return findTargetEndWithoutTarget(model, signature, bindsThis)
+      }
+      val evaluation = Evaluation()
+      // The target end, treated as a member of the model.  A relationship with a target always has a cardinality.
+      val targetEnd = EffectiveMember(targets.first().type, signature.cardinality ?: Cardinality.One)
       val provides = { fieldType: Type -> targets.all { target -> providesMember(fieldType, target, evaluation) } }
       val nested = bindMember(model, targetEnd, bindsThis, provides, relationshipEnd = true)
 
@@ -982,7 +1056,7 @@ class Satisfaction(
 
       // Fields that hold the target are the nested end, so they aren't part of a flat end
       val fieldsHoldingTarget = model.fieldPaths { _, fieldType -> provides(fieldType) }
-      val flatTarget = if (signature.cardinality == Cardinality.Many) null else targets.map { target ->
+      val flatTarget = if (targetEnd.cardinality == Cardinality.Many) null else targets.map { target ->
          val concept = target.type as? Concept ?: return@map null
          projectOnto(model, concept, evaluation, excluded = fieldsHoldingTarget).getOrNull()
       }.takeIf { projections -> projections.all { it != null } }?.filterNotNull()
@@ -1005,6 +1079,40 @@ class Satisfaction(
             }
          }
       )
+   }
+
+   /**
+    * Finds where [model] holds the target end of a relationship that has no target, as [signature] describes it.
+    * Nothing says what the target end is, so the model must say which field holds it, by binding the field with
+    * `satisfies <relationship>`.  The field's type must be a model.  When a restriction gave the relationship a
+    * cardinality, the field must have it too.
+    */
+   private fun findTargetEndWithoutTarget(
+      model: ObjectType,
+      signature: EffectiveSignature,
+      bindsThis: (MemberBinding) -> Boolean
+   ): Either<SatisfactionFailure, RelationshipRealisation> {
+      val boundPaths = boundPaths(model, bindsThis)
+      // Stands in for the target end in failures: anything a model can hold
+      val targetEnd = EffectiveMember(PrimitiveType.ANY, signature.cardinality ?: Cardinality.Many)
+      if (boundPaths.isEmpty()) {
+         return SatisfactionFailure.TargetNotBound(signature).left()
+      }
+      if (boundPaths.size > 1) {
+         return SatisfactionFailure.TargetNotSatisfied(signature, SatisfactionFailure.DuplicateBinding(targetEnd, boundPaths)).left()
+      }
+      val path = boundPaths.single()
+      val reason = when {
+         modelOrNull(Arrays.unwrapPossibleArrayType(path.terminalField.type)) == null -> RejectionReason.WrongType
+         signature.cardinality != null -> cardinalityRejection(path, targetEnd, relationshipEnd = true)
+         else -> null
+      }
+      return if (reason == null) {
+         RelationshipRealisation(model, signature.relationship, path).right()
+      } else {
+         val binding = path.terminalField.memberBindings.first(bindsThis)
+         SatisfactionFailure.TargetNotSatisfied(signature, SatisfactionFailure.BindingMismatch(targetEnd, path, binding, reason)).left()
+      }
    }
 
    /**

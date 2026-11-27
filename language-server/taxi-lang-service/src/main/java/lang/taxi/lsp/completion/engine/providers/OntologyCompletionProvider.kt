@@ -24,14 +24,16 @@ import org.eclipse.lsp4j.CompletionItem
  * Completions inside concept and relationship declarations, and after `::` where the left-hand side is
  * a concept or a relationship:
  *
- *  - `concept Person { <caret> }`              -> types that can be members (not models), and the relationships
- *                                                 that start from the concept or a concept it inherits from
- *                                                 (which can be narrowed with `->`).
- *  - `concept Bond { has<caret> -> BondIssuer }` -> only those relationships.
+ *  - `concept Person { <caret> }`              -> types that can be members (not models), and relationships.
+ *                                                 A concept can take part in any relationship, so all of them are
+ *                                                 offered, with the ones it already takes part in first.
+ *  - `concept Bond { has<caret> -> BondIssuer }` -> only relationships, ranked the same way.
  *  - `concept Bond { hasIssuer -> <caret> }`   -> concepts.
  *  - `relationship worksFor: <caret> -> <caret>` -> concepts.
  *  - `field: T satisfies Person::<caret>`      -> the members of Person, including the ones it inherits.
  *  - `field: T = worksFor::<caret>`            -> the members of the concept that the relationship leads to.
+ *                                                 When it has no target, semantic types (the query names the type
+ *                                                 it wants), and the relationships that can be followed next.
  *  - `field: T = <caret>` in a projection      -> the relationships that can be followed from what's being projected.
  *
  * The generic type/function provider stands down in the first five of these (see [isOntologySlot]).
@@ -78,13 +80,31 @@ class OntologyCompletionProvider(
       }
 
    private fun conceptBodyItems(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> {
-      val relationships = context.relationshipsFromConcept(node)
       return when {
          context.isNarrowingTargetSlot() -> conceptItems(context)
-         context.isNarrowingNameSlot() -> relationshipItems(context, relationships)
-         else -> memberTypeItems(context) + relationshipItems(context, relationships)
+         context.isNarrowingNameSlot() -> conceptRelationshipItems(context, node)
+         else -> memberTypeItems(context) + conceptRelationshipItems(context, node)
       }
    }
+
+   /**
+    * Every relationship, as a concept can take part in any of them.  The ones the concept already takes part in
+    * (or a concept it inherits from does) are listed first.
+    */
+   private fun conceptRelationshipItems(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> {
+      val takingPart = context.relationshipsOfConcept(node).map { it.qualifiedName }.toSet()
+      val relationships = context.ontologyDocuments().flatMap { it.relationships }.distinctBy { it.qualifiedName }
+      return relationshipItems(context, relationships).zip(relationships).map { (item, relationship) ->
+         val rank = if (relationship.qualifiedName in takingPart) "0" else "1"
+         item.apply { sortText = "${rank}_${relationship.toQualifiedName().typeName}" }
+      }
+   }
+
+   /** Scalar types and enums: what a traversal with no target can ask for. */
+   private fun semanticTypeItems(context: CompletionContext): List<CompletionItem> =
+      typeCompletionBuilder.getTypes(context.typeRepository, context.decorators) { _, type ->
+         type !is AnnotationType && type !is Concept && !(type is ObjectType && (type.typeKind == TypeKind.Model || !type.isScalar))
+      }
 
    /** Scalar types, enums and concepts.  Models (and annotations) can't be members of a concept. */
    private fun memberTypeItems(context: CompletionContext): List<CompletionItem> =
@@ -107,8 +127,17 @@ class OntologyCompletionProvider(
    }
 
    private fun traversalItems(context: CompletionContext, relationship: Relationship): List<CompletionItem> {
-      val target = relationship.target?.let { Arrays.unwrapPossibleArrayType(it) } as? Concept ?: return emptyList()
-      return conceptMemberItems(context, target)
+      val target = relationship.target?.let { Arrays.unwrapPossibleArrayType(it) } as? Concept
+      if (target != null) {
+         return conceptMemberItems(context, target)
+      }
+      // Nothing says what's at the other end, so the query names the semantic type it wants,
+      // or follows another relationship
+      val document = context.ontologyDocuments().firstOrNull()
+      val nextRelationships = context.ontologyDocuments().flatMap { it.relationships }
+         .distinctBy { it.qualifiedName }
+         .filter { next -> document?.satisfaction?.participants(next)?.isNotEmpty() == true }
+      return semanticTypeItems(context) + relationshipItems(context, nextRelationships)
    }
 
    private fun relationshipItems(context: CompletionContext, relationships: List<Relationship>): List<CompletionItem> =
@@ -130,7 +159,7 @@ internal fun CompletionContext.isOntologySlot(node: ParserRuleContext): Boolean 
 }
 
 /** The compiled documents to look up concepts and relationships in - the current one first, as it's the most up to date. */
-private fun CompletionContext.ontologyDocuments(): List<TaxiDocument> =
+internal fun CompletionContext.ontologyDocuments(): List<TaxiDocument> =
    listOfNotNull(document, lastSuccessfulCompilation?.document)
 
 /** `relationship worksFor: <caret>` or `relationship worksFor: Person -> <caret>` */
@@ -167,10 +196,10 @@ private fun CompletionContext.lineTextAfterCaret(): String? {
 }
 
 /**
- * The relationships that can be narrowed in the concept body around [node]:
- * those that start from the concept itself, or from a concept it inherits from.
+ * The relationships the concept around [node] already takes part in: it, or a concept it inherits from, is their
+ * source or lists them in its body.
  */
-private fun CompletionContext.relationshipsFromConcept(node: ParserRuleContext): List<Relationship> {
+private fun CompletionContext.relationshipsOfConcept(node: ParserRuleContext): List<Relationship> {
    val declaration = node.ancestor<TaxiParser.ConceptDeclarationContext>() ?: return emptyList()
    val documents = ontologyDocuments()
    val conceptName = QualifiedName(declaration.findNamespace(), declaration.identifier().text).fullyQualifiedName
@@ -182,9 +211,14 @@ private fun CompletionContext.relationshipsFromConcept(node: ParserRuleContext):
       val concept = documents.firstNotNullOfOrNull { document -> document.conceptOrNull(name) }
       listOf(name) + (concept?.allInheritedTypes?.map { it.qualifiedName } ?: emptyList())
    }.toSet()
-   return documents.flatMap { it.relationships }
-      .distinctBy { it.qualifiedName }
+   val listed = conceptNames.flatMap { name ->
+      documents.firstNotNullOfOrNull { document -> document.conceptOrNull(name) }
+         ?.let { concept -> concept.participations.map { it.relationship } + concept.restrictions.map { it.relationship } }
+         .orEmpty()
+   }
+   val asSource = documents.flatMap { it.relationships }
       .filter { relationship -> relationship.source?.qualifiedName in conceptNames }
+   return (asSource + listed).distinctBy { it.qualifiedName }
 }
 
 /**
@@ -215,8 +249,8 @@ internal fun CompletionContext.relationshipForTraversal(memberReference: TaxiPar
 }
 
 /**
- * The relationships that can be followed from a field of a query's projection - those that start from
- * the type being found, if it's a concept, or from a concept the found model declares that it satisfies.
+ * The relationships that can be followed from a field of a query's projection - those that the type being found
+ * takes part in, if it's a concept, or that a concept the found model declares that it satisfies takes part in.
  * eg: `find { Employee } as { employer: LegalEntityName? = <caret> }`
  *
  * Only the top-level projection of a query is considered.  Nested projections change what's in scope,
@@ -245,17 +279,14 @@ internal fun CompletionContext.relationshipsInProjectionScope(node: ParserRuleCo
       ?: return emptyList()
    val documents = ontologyDocuments()
    val document = documents.firstOrNull { it.containsType(targetName) } ?: return emptyList()
-   val sourceConcepts: List<Type> = when (val targetType = document.type(targetName)) {
+   val sourceConcepts: List<Concept> = when (val targetType = document.type(targetName)) {
       is Concept -> listOf(targetType)
       is ObjectType -> document.satisfaction.declaredConcepts(targetType)
       else -> emptyList()
    }
-   val sourceNames = sourceConcepts.flatMap { concept -> listOf(concept) + concept.allInheritedTypes }
-      .map { it.qualifiedName }
-      .toSet()
    return documents.flatMap { it.relationships }
       .distinctBy { it.qualifiedName }
-      .filter { relationship -> relationship.source?.qualifiedName in sourceNames }
+      .filter { relationship -> sourceConcepts.any { concept -> document.satisfaction.takesPart(concept, relationship) } }
 }
 
 /** True when [this] node is in the value of a field - eg: after the `=` in `field: T = <caret>` */

@@ -32,18 +32,17 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
       val compilationUnit = policyTargetDeclaration(compilationResult, context) ?: when (context) {
          is TaxiParser.FieldTypeDeclarationContext -> compiler.getDeclarationSource(context.typeExpression().nullableTypeReference().typeReference())
          is QualifiedNameContext -> {
-            if (context.parent is TypeReferenceContext) {
-               declarationSource(compilationResult, context.parent as TypeReferenceContext)
-            } else {
-               null
+            val parent = context.parent
+            when (parent) {
+               is TypeReferenceContext -> declarationSource(compilationResult, parent)
+               // The relationship that a concept narrows, eg: `fbc.hasIssuer` in `fbc.hasIssuer -> BondIssuer`
+               is TaxiParser.ConceptMemberContext -> narrowedRelationshipSource(compilationResult, parent)
+               else -> null
             }
          }
          is TaxiParser.TypeReferenceContext -> declarationSource(compilationResult, context)
          // The relationship that a concept narrows, eg: `hasIssuer` in `hasIssuer -> BondIssuer`
-         is TaxiParser.ConceptMemberContext -> compilationResult.document?.let { document ->
-            compiler.lookupNarrowedRelationshipName(context, document)
-               ?.let { name -> document.relationship(name.fullyQualifiedName).compilationUnits.firstOrNull() }
-         }
+         is TaxiParser.ConceptMemberContext -> narrowedRelationshipSource(compilationResult, context)
          is TaxiParser.ListOfInheritedTypesContext -> {
             // TODO  : For now, let's just use the first type. Not sure we support a list of types here.
             val inheritedType = context.typeReference().first()
@@ -97,6 +96,13 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
    /**
     * Where the type, intent or relationship named by [reference] is declared.
     */
+   private fun narrowedRelationshipSource(compilationResult: CompilationResult, member: TaxiParser.ConceptMemberContext): CompilationUnit? {
+      return compilationResult.document?.let { document ->
+         compilationResult.compiler.lookupNarrowedRelationshipName(member, document)
+            ?.let { name -> document.relationship(name.fullyQualifiedName).compilationUnits.firstOrNull() }
+      }
+   }
+
    private fun declarationSource(compilationResult: CompilationResult, reference: TypeReferenceContext): CompilationUnit? {
       val compiler = compilationResult.compiler
       return compiler.getDeclarationSource(reference)

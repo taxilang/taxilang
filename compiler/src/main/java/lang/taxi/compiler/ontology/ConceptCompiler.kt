@@ -18,8 +18,10 @@ import lang.taxi.types.Arrays
 import lang.taxi.types.Concept
 import lang.taxi.types.ConceptDefinition
 import lang.taxi.types.ConceptMember
+import lang.taxi.types.ConceptParticipation
 import lang.taxi.types.ConceptRestriction
 import lang.taxi.types.SumType
+import lang.taxi.types.Type
 
 /**
  * Compiles a `concept` declaration.
@@ -40,18 +42,26 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
       }
 
       val errors = mutableListOf<CompilationError>()
-      val (restrictionContexts, memberContexts) = ctx.conceptBody().conceptMember()
-         .partition { member -> member.identifier() != null }
+      val (restrictionContexts, otherContexts) = ctx.conceptBody().conceptMember()
+         .partition { member -> member.qualifiedName() != null }
+      // A bare name is a relationship the concept takes part in, if there's a relationship with that name.
+      // Otherwise it's a type.  A short name that's both is reported, and left out.
+      val (ambiguousContexts, unambiguousContexts) = otherContexts.partition { isAmbiguousName(it) }
+      ambiguousContexts.forEach { errors.add(ambiguousNameError(conceptName, it)) }
+      val participations = unambiguousContexts.mapNotNull { compileParticipation(conceptName, it, errors) }
+      val memberContexts = unambiguousContexts.filterNot { isRelationshipName(it) }
       val members = compileMembers(conceptName, memberContexts, errors)
       val restrictions = restrictionContexts.mapNotNull { restrictionContext ->
-         compileRestriction(conceptName, parents, restrictionContext)
+         compileRestriction(conceptName, restrictionContext)
             .fold({ errors.addAll(it); null }, { it })
       }
+      checkRelationshipsListedOnce(conceptName, participations.map { it.relationship } + restrictions.map { it.relationship }, ctx, errors)
 
       val definition = ConceptDefinition(
          members = members,
          restrictions = restrictions,
          inheritsFrom = parents,
+         participations = participations,
          annotations = tokenProcessor.collateAnnotations(ctx.annotation()),
          typeDoc = tokenProcessor.parseTypeDoc(ctx.typeDoc()),
          compilationUnit = ctx.toCompilationUnit()
@@ -116,9 +126,7 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
       if (typeReference.typeReference() == null) {
          return invalidMemberType(conceptName, typeReference.text, memberContext)
       }
-      return tokenProcessor.parseTypeOrUnionType(typeReference).mapLeft { errors ->
-         relationshipWithoutTarget(conceptName, memberContext) ?: errors
-      }.flatMap { memberType ->
+      return tokenProcessor.parseTypeOrUnionType(typeReference).flatMap { memberType ->
          if (memberType is SumType || !isScalarEnumOrConcept(memberType)) {
             invalidMemberType(conceptName, memberType.toQualifiedName().shortDisplayName, memberContext)
          } else {
@@ -132,21 +140,92 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
       }
    }
 
+   private fun resolveRelationship(memberContext: ConceptMemberContext): Relationship? {
+      val typeReference = memberContext.nullableTypeReference()?.typeReference() ?: return null
+      if (typeReference.typeArguments() != null) return null
+      return tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.RELATIONSHIP)
+         .getOrNull() as? Relationship
+   }
+
+   private fun isRelationshipName(memberContext: ConceptMemberContext): Boolean = resolveRelationship(memberContext) != null
+
    /**
-    * Returns an error if the member is a bare relationship name (eg: `hasIssuer`) rather than a type.
-    * A relationship can only appear in a concept as a restriction, with a target: `hasIssuer -> BondIssuer`.
+    * True if the member is a short name that's both a relationship and a type, eg: a relationship `isIssuedBy`
+    * imported from one namespace, and a type `isIssuedBy` from another.
     */
-   private fun relationshipWithoutTarget(conceptName: String, memberContext: ConceptMemberContext): List<CompilationError>? {
-      val typeReference = memberContext.nullableTypeReference().typeReference() ?: return null
-      val relationship = tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.RELATIONSHIP)
-         .getOrNull() as? Relationship ?: return null
-      return listOf(
-         Errors.withCode(
-            ErrorCodes.CONCEPT_RELATIONSHIP_MEMBER_NEEDS_TARGET,
-            "Concept $conceptName lists ${relationship.toQualifiedName().shortDisplayName} as a member, but it is a relationship. A concept can restrict a relationship's target (eg: ${typeReference.text} -> SomeConcept), but can't require a model to hold it",
-            memberContext.toCompilationUnit()
-         )
+   private fun isAmbiguousName(memberContext: ConceptMemberContext): Boolean {
+      val typeReference = memberContext.nullableTypeReference()?.typeReference() ?: return false
+      if (typeReference.qualifiedName().text.contains(".") || !isRelationshipName(memberContext)) return false
+      return tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.TYPE)
+         .getOrNull() is Type
+   }
+
+   private fun ambiguousNameError(conceptName: String, memberContext: ConceptMemberContext): CompilationError {
+      val typeReference = memberContext.nullableTypeReference().typeReference()
+      val name = typeReference.qualifiedName().text
+      val relationship = resolveRelationship(memberContext)!!.qualifiedName
+      val type = (tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.TYPE)
+         .getOrNull() as Type).qualifiedName
+      return Errors.withCode(
+         ErrorCodes.CONCEPT_MEMBER_NAME_AMBIGUOUS,
+         "In concept $conceptName, $name is ambiguous: it could be relationship $relationship or type $type. Use the qualified name of the one you mean",
+         memberContext.toCompilationUnit()
       )
+   }
+
+   /**
+    * Compiles a bare relationship name in a concept body (eg: `isIssuedBy`), which says the concept takes part
+    * in the relationship.  Relationship names are resolved before type names.
+    * Returns null if the member isn't a relationship name, or isn't valid (and reports why).
+    *
+    * A relationship listed like this isn't a member: a model that satisfies the concept doesn't need to hold it.
+    */
+   private fun compileParticipation(
+      conceptName: String,
+      memberContext: ConceptMemberContext,
+      errors: MutableList<CompilationError>
+   ): ConceptParticipation? {
+      val relationship = resolveRelationship(memberContext) ?: return null
+      val typeReference = memberContext.nullableTypeReference()
+      if (typeReference.Nullable() != null || typeReference.typeReference().arrayMarker() != null) {
+         val name = relationship.toQualifiedName().shortDisplayName
+         errors.add(
+            Errors.withCode(
+               ErrorCodes.CONCEPT_MEMBER_INVALID_TYPE,
+               "Concept $conceptName lists relationship $name with a cardinality. To narrow a relationship's cardinality, give its target: $name -> SomeConcept?",
+               memberContext.toCompilationUnit()
+            )
+         )
+         return null
+      }
+      return ConceptParticipation(
+         relationship = relationship,
+         typeDoc = tokenProcessor.parseTypeDoc(memberContext.typeDoc()),
+         annotations = tokenProcessor.collateAnnotations(memberContext.annotation())
+      )
+   }
+
+   /**
+    * A relationship can only be listed once in a concept body, either on its own or with a target.
+    */
+   private fun checkRelationshipsListedOnce(
+      conceptName: String,
+      relationships: List<Relationship>,
+      ctx: ConceptDeclarationContext,
+      errors: MutableList<CompilationError>
+   ) {
+      relationships.groupBy { it.qualifiedName }
+         .filterValues { it.size > 1 }
+         .keys
+         .forEach { relationshipName ->
+            errors.add(
+               Errors.withCode(
+                  ErrorCodes.CONCEPT_DUPLICATE_MEMBER,
+                  "Concept $conceptName lists relationship ${relationships.first { it.qualifiedName == relationshipName }.toQualifiedName().shortDisplayName} more than once. List it once, either on its own or with a target",
+                  ctx.identifier().toCompilationUnit()
+               )
+            )
+         }
    }
 
    private fun invalidMemberType(
@@ -164,35 +243,24 @@ class ConceptCompiler(private val tokenProcessor: TokenProcessor) {
    }
 
    /**
-    * Compiles a member that narrows a relationship, such as `hasIssuer -> BondIssuer`.
-    * The relationship must start from this concept, or one of the concepts it inherits from.
+    * Compiles a member that narrows a relationship, such as `hasIssuer -> BondIssuer` or `fbc.hasIssuer -> BondIssuer`.
+    * Narrowing a relationship makes the concept take part in it, so the relationship doesn't need to start
+    * from this concept.
     */
    private fun compileRestriction(
       conceptName: String,
-      parents: List<Concept>,
       restrictionContext: ConceptMemberContext
    ): Either<List<CompilationError>, ConceptRestriction> {
-      val relationshipName = restrictionContext.identifier().text
-      fun notApplicable(reason: String) = listOf(
-         Errors.withCode(
-            ErrorCodes.CONCEPT_RESTRICTION_NOT_APPLICABLE,
-            "Concept $conceptName cannot restrict $relationshipName, as $reason",
-            restrictionContext.toCompilationUnit()
-         )
-      ).left()
-
-      val relationship = tokenProcessor.resolveImportableToken(relationshipName, restrictionContext, SymbolKind.RELATIONSHIP)
+      val relationshipName = restrictionContext.qualifiedName().text
+      val relationship = tokenProcessor.resolveImportableToken(restrictionContext.qualifiedName(), restrictionContext, SymbolKind.RELATIONSHIP)
          .getOrNull() as? Relationship
-         ?: return notApplicable("$relationshipName is not a valid relationship")
-
-      val source = relationship.source ?: return notApplicable("its source concept could not be resolved")
-      val conceptAndAncestors = listOf(conceptName) +
-         (parents + parents.flatMap { it.allInheritedTypes }).map { it.qualifiedName }
-      if (source.qualifiedName !in conceptAndAncestors) {
-         return notApplicable(
-            "${relationship.qualifiedName} starts from ${source.toQualifiedName().shortDisplayName}, which is neither $conceptName nor a concept it inherits from"
-         )
-      }
+         ?: return listOf(
+            Errors.withCode(
+               ErrorCodes.CONCEPT_RESTRICTION_NOT_A_RELATIONSHIP,
+               "Concept $conceptName cannot narrow $relationshipName, as $relationshipName is not a relationship",
+               restrictionContext.toCompilationUnit()
+            )
+         ).left()
 
       val targetReference = restrictionContext.nullableTypeReference()
       return tokenProcessor.parseTypeOrUnionType(targetReference).map { targetType ->

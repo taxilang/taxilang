@@ -1,6 +1,6 @@
-# `concept Person { <caret> }` - a concept member is a type, or a relationship that starts from the
-# concept (or a concept it inherits from) being narrowed with `->`. Relationships that start from
-# other concepts can't be narrowed here, so they're not offered.
+# `concept Person { <caret> }` - a concept member is a type, or a relationship the concept takes part in.
+# A concept can take part in any relationship, so relationships that start from other concepts are
+# offered too (after the ones it already takes part in).
 source: |
   type FirstName inherits String
   type LastName inherits String
@@ -18,5 +18,4 @@ expect:
     - "LastName"
     - "LegalEntity"
     - "worksFor"
-  absent:
     - "employs"

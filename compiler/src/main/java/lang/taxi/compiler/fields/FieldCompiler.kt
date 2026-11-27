@@ -208,6 +208,15 @@ class FieldCompiler(
          // It wasn't a path, so resolve as a function
          fieldTypeDeclaration != null -> {
             tokenProcessor.fieldTypeSpecOrError(fieldTypeDeclaration, this)
+               .handleErrorWith { errors ->
+                  // A relationship with no target as the field's type (eg: issuer : isIssuedBy) gets a specific error
+                  val typeReference = fieldTypeDeclaration.typeExpression()?.nullableTypeReference()?.typeReference()
+                  val untyped = typeReference?.let {
+                     RelationshipTraversalCompiler(tokenProcessor)
+                        .untypedError(it, fieldTypeDeclaration, this.resolutionContext.argumentsInScope)
+                  }
+                  untyped?.let { listOf(it).left() } ?: errors.left()
+               }
                .flatMap { fieldTypeSpec ->
                   parseFieldProjection(member, fieldTypeSpec)
                      .flatMap { fieldProjectionType ->

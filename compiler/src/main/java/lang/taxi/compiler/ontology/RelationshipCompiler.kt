@@ -20,6 +20,8 @@ import lang.taxi.types.Concept
  * Compiles a `relationship` declaration, eg: `relationship worksFor: Person -> LegalEntity?`
  *
  * The source must be a single concept.  The target must be a concept, and may be optional (`?`) or a collection (`[]`).
+ * Both can be left out (eg: `relationship isIssuedBy -> Issuer[]`, or `relationship isIssuedBy`): the concepts that
+ * take part in the relationship then list it in their bodies, and give the target there.
  */
 class RelationshipCompiler(private val tokenProcessor: TokenProcessor) {
 
@@ -30,7 +32,7 @@ class RelationshipCompiler(private val tokenProcessor: TokenProcessor) {
    ): Either<List<CompilationError>, Relationship> {
       val relationshipName = ctx.identifier().text
       val sourceReference = ctx.typeReference()
-      val source = tokenProcessor.parseType(namespace, sourceReference).flatMap { sourceType ->
+      val source = if (sourceReference == null) null.right() else tokenProcessor.parseType(namespace, sourceReference).flatMap { sourceType ->
          if (sourceType is Concept) {
             sourceType.right()
          } else {
@@ -53,7 +55,9 @@ class RelationshipCompiler(private val tokenProcessor: TokenProcessor) {
          )
       ).left()
       // Unions and intersections are rejected before they're compiled, as they can't be made up of concepts
-      val target = if (targetReference.typeReference() == null) {
+      val target = if (targetReference == null) {
+         null.right()
+      } else if (targetReference.typeReference() == null) {
          invalidTarget(targetReference.text)
       } else {
          tokenProcessor.parseType(namespace, targetReference.typeReference()).flatMap { targetType ->
@@ -86,9 +90,9 @@ class RelationshipCompiler(private val tokenProcessor: TokenProcessor) {
       }
 
       val definition = RelationshipDefinition(
-         source = source.getOrNull()!!,
-         target = target.getOrNull()!!,
-         targetNullable = targetReference.Nullable() != null,
+         source = source.getOrNull(),
+         target = target.getOrNull(),
+         targetNullable = targetReference?.Nullable() != null,
          annotations = tokenProcessor.collateAnnotations(ctx.annotation()),
          typeDoc = tokenProcessor.parseTypeDoc(ctx.typeDoc()),
          compilationUnit = ctx.toCompilationUnit()

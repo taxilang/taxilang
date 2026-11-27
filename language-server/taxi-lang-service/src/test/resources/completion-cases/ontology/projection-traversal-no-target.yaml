@@ -1,0 +1,29 @@
+# `isIssuedBy::<caret>` in a projection, where isIssuedBy has no target - nothing says what's at the
+# other end, so the query names the semantic type it wants. Semantic types are offered, and the
+# relationships that can be followed next, but not concepts or models.
+source: |
+  type Isin inherits String
+  type LegalEntityName inherits String
+  type PostalCode inherits String
+  concept Issuer { LegalEntityName }
+  concept Address { PostalCode }
+  relationship isIssuedBy
+  relationship hasAddress -> Address
+  concept Bond { Isin, isIssuedBy }
+  concept Issuer2 inherits Issuer { hasAddress }
+  model RefIssuer satisfies Issuer { name: LegalEntityName }
+  find { Bond[] } as {
+     isin: Isin
+     issuerName: LegalEntityName? = isIssuedBy::<caret>
+  }
+expect:
+  contains:
+    - "Isin"
+    - "LegalEntityName"
+    - "PostalCode"
+    - "hasAddress"
+  absent:
+    - "Issuer"
+    - "Address"
+    - "RefIssuer"
+    - "Bond"
