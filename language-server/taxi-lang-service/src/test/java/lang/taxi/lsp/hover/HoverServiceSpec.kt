@@ -61,6 +61,7 @@ class HoverServiceSpec : DescribeSpec({
       |
       |find { HrEmployee } as {
       |   employerName: LegalEntityName? = worksFor::LegalEntityName
+      |   employerTitle: LegalEntityName? = worksFor as LegalEntityName
       |}
       |
       |given { ProductSku = 'ABC-123' }
@@ -123,6 +124,16 @@ class HoverServiceSpec : DescribeSpec({
 
       it("shows the member type after a relationship that is followed in a query") {
          val docs = hoverAt(positionOf("= worksFor::LegalEntityName", "LegalEntityName"))
+         docs.shouldStartWith("## type LegalEntityName")
+      }
+
+      it("shows a relationship that is projected with as in a query") {
+         val docs = hoverAt(positionOf("= worksFor as LegalEntityName", "worksFor"))
+         docs.shouldStartWith("## relationship worksFor")
+      }
+
+      it("shows the type a relationship is projected to") {
+         val docs = hoverAt(positionOf("= worksFor as LegalEntityName", "LegalEntityName"))
          docs.shouldStartWith("## type LegalEntityName")
       }
 
