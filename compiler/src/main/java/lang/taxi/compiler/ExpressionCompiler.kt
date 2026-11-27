@@ -1386,10 +1386,15 @@ class ExpressionCompiler(
       val previousStep = compiledLhsExpression.getOrNull() as? RelationshipTraversal
       if (previousStep != null) {
          traversalCompiler.compileNextStep(previousStep, typeMemberReference)?.let { nextStep ->
-            return nextStep.flatMap { step ->
+            val checkedStep = nextStep.flatMap { step ->
                val endsTraversal = !isFollowedByMemberReference(typeMemberReference.parent as ExpressionGroupContext)
                val untyped = if (endsTraversal) traversalCompiler.untypedError(step, typeMemberReference) else null
                untyped?.let { listOf(it).left() } ?: step.right()
+            }
+            // When the name is both a relationship and a type, and the relationship can't be followed here,
+            // it's the type, eg: `hasAgent::isIssuedBy`, where the agent has an isIssuedBy member
+            if (checkedStep.isRight() || !traversalCompiler.namesType(typeMemberReference.typeReference())) {
+               return checkedStep
             }
          }
       }

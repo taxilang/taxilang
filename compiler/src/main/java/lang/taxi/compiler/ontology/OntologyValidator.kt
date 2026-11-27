@@ -433,8 +433,8 @@ internal class OntologyValidator(private val satisfaction: Satisfaction) {
       val notRealised = "${name(model)} does not realise ${name(relationship)}"
       return when (failure) {
          is SatisfactionFailure.SourceNotSatisfied -> {
-            val reasons = failure.concepts.flatMap { concept ->
-               failure.failures.mapNotNull { toError(model, concept, it, satisfiesLocation)?.detailMessage }
+            val reasons = failure.failuresByConcept.flatMap { (concept, failures) ->
+               failures.mapNotNull { toError(model, concept, it, satisfiesLocation)?.detailMessage }
             }.distinct().joinToString(" ")
             val source = relationship.source
             val concepts = when {

@@ -85,8 +85,12 @@ open class SchemaWriter(
       return docs.flatMap { generateSchema(it, importLocation) }
    }
 
+   /**
+    * Writes [type] on its own.  With no schema to say which relationships exist, a concept's member types are
+    * written with their qualified names, so none can be read back as a relationship with the same short name.
+    */
    fun generateTaxi(type: Type): String {
-      return generateTaxiForTypes(listOf(type), type.toQualifiedName().namespace)
+      return generateTaxiForTypes(listOf(type), type.toQualifiedName().namespace, relationshipNames = null)
          .single()
    }
 
@@ -171,11 +175,12 @@ $taxiBlock
    /**
     * [relationshipNames] are the short names of the schema's relationships.  A concept member whose type has one of
     * these names is written with its qualified name, so it isn't read back as the relationship.
+    * When they aren't known (null), every concept member type is written with its qualified name.
     */
    private fun generateTaxiForTypes(
       types: List<Type>,
       currentNamespace: String,
-      relationshipNames: Set<String> = emptySet()
+      relationshipNames: Set<String>?
    ): List<String> {
       val typeDeclarations = types
          // Exclude formatted types -- these are declared inline at the field reference
@@ -343,7 +348,7 @@ relationship ${relationship.toQualifiedName().typeName}$source$target""".trim()
       return "( $constraintString )"
    }
 
-   private fun generateTypeDeclaration(type: Type, currentNamespace: String, relationshipNames: Set<String>): String {
+   private fun generateTypeDeclaration(type: Type, currentNamespace: String, relationshipNames: Set<String>?): String {
       return when (type) {
          is ObjectType -> generateObjectTypeDeclaration(type, currentNamespace)
          is TypeAlias -> generateTypeAliasDeclaration(type, currentNamespace)
@@ -367,12 +372,14 @@ relationship ${relationship.toQualifiedName().typeName}$source$target""".trim()
     * }
     * ```
     * A relationship from another namespace is written with its qualified name, as types are.  A member type with the
-    * same short name as a relationship is written with its qualified name, so it isn't read back as the relationship.
+    * same short name as a relationship (or any member type, when [relationshipNames] is null) is written with its
+    * qualified name, so it isn't read back as the relationship.
     */
-   private fun generateConceptDeclaration(type: Concept, currentNamespace: String, relationshipNames: Set<String>): String {
+   private fun generateConceptDeclaration(type: Concept, currentNamespace: String, relationshipNames: Set<String>?): String {
       val members = type.members.map { member ->
-         val sharesRelationshipName = Arrays.unwrapPossibleArrayType(member.type).toQualifiedName().typeName in relationshipNames
-         val memberType = if (sharesRelationshipName) {
+         val mightShareRelationshipName = relationshipNames == null ||
+            Arrays.unwrapPossibleArrayType(member.type).toQualifiedName().typeName in relationshipNames
+         val memberType = if (mightShareRelationshipName) {
             typeAsTaxi(member.type, currentNamespace = "", member.nullable)
          } else {
             typeAsTaxi(member.type, currentNamespace, member.nullable)

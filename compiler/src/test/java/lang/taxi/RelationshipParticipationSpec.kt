@@ -8,6 +8,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import lang.taxi.expressions.RelationshipTraversal
 import lang.taxi.ontology.Cardinality
@@ -229,6 +230,42 @@ class RelationshipParticipationSpec : DescribeSpec({
             doc.concept("sec.Security").participations.shouldBeEmpty()
             doc.concept("sec.Security").members.map { it.type.qualifiedName }.shouldContainExactly("sec.Isin", "sec.isIssuedBy")
          }
+
+         describe("at the end of a traversal") {
+            val schema = """
+               import fbc.isIssuedBy
+               namespace sec {
+                  type Isin inherits String
+                  type isIssuedBy inherits String
+                  concept Agent { sec.isIssuedBy }
+                  concept Security { Isin }
+                  relationship hasAgent: Security -> Agent
+               }
+            """.trimIndent()
+
+            fun query(field: String) = """
+               import fbc.isIssuedBy
+               namespace sec
+
+               find { Security } as { $field }
+            """.trimIndent()
+
+            it("is the type when the relationship can't be followed there") {
+               val (messages, queries) = Compiler.forStrings(upstream, schema, query("agentRef : hasAgent::isIssuedBy"))
+                  .queriesWithErrorMessages()
+               messages.errors().map { "${it.errorCode}: ${it.detailMessage}" }.shouldBeEmpty()
+               val accessor = queries.single().projectedObjectType!!.field("agentRef").accessor
+                  .shouldBeInstanceOf<MemberTypeReferenceExpression>()
+               accessor.targetType.qualifiedName.shouldBe("sec.isIssuedBy")
+               accessor.sourceExpression.shouldBeInstanceOf<RelationshipTraversal>().relationship.qualifiedName.shouldBe("sec.hasAgent")
+            }
+
+            it("is still the relationship when qualified") {
+               Compiler.forStrings(upstream, schema, query("agentRef : hasAgent::fbc.isIssuedBy::LegalEntityName"))
+                  .validate().withCode(ErrorCodes.UNRESOLVED_TYPE)
+                  .single().detailMessage.shouldContain("isIssuedBy can't be followed from sec.Agent")
+            }
+         }
       }
 
       describe("a relationship's qualified name") {
@@ -394,6 +431,35 @@ class RelationshipParticipationSpec : DescribeSpec({
          written.shouldContain("relationship isIssuedBy\n")
          TestHelpers.expectToCompileTheSame(generated, sources)
       }
+
+      it("writes a single concept's member types with their qualified names, as it can't see which relationships they clash with") {
+         val (errors, doc) = Compiler.forStrings(
+            """
+               namespace fbc {
+                  type LegalEntityName inherits String
+                  concept Issuer { LegalEntityName }
+                  relationship isRegulatedBy -> Issuer[]
+               }
+            """.trimIndent(),
+            """
+               import fbc.isRegulatedBy
+               namespace sec {
+                  type PolicyNumber inherits String
+                  type isRegulatedBy inherits String
+                  concept InsurancePolicy {
+                     PolicyNumber
+                     sec.isRegulatedBy
+                     fbc.isRegulatedBy
+                  }
+               }
+            """.trimIndent()
+         ).compileWithMessages()
+         errors.errors().shouldBeEmpty()
+         val written = lang.taxi.generators.SchemaWriter().generateTaxi(doc.concept("sec.InsurancePolicy"))
+         written.shouldContain("sec.PolicyNumber\n")
+         written.shouldContain("sec.isRegulatedBy\n")
+         written.shouldContain("fbc.isRegulatedBy\n")
+      }
    }
 
    describe("which concepts take part in a relationship") {
@@ -440,6 +506,22 @@ class RelationshipParticipationSpec : DescribeSpec({
             concept Security { Isin }
             relationship hasIssuer: Security -> Issuer?
          """.validated().shouldBeEmpty()
+      }
+
+      it("leaves out an imported relationship the import filter excludes") {
+         val upstream = """
+            $issuers
+            concept Security { Isin }
+            relationship hasIssuer: Security -> Issuer?
+         """.compiled()
+         val doc = Compiler(
+            "type Price inherits Decimal",
+            importSources = listOf(upstream),
+            importSymbolFilter = ImportSymbolFilters.excludeNamed(setOf("hasIssuer"))
+         ).compile()
+         doc.containsType("Security").shouldBe(true)
+         doc.containsRelationship("hasIssuer").shouldBe(false)
+         doc.satisfaction.relationshipsOf(doc.concept("Security")).shouldBeEmpty()
       }
    }
 
@@ -515,6 +597,24 @@ class RelationshipParticipationSpec : DescribeSpec({
             model Instrument satisfies FinancialInstrument, isIssuedBy { issuers: RefIssuer[] }
          """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_SOURCE_NOT_SATISFIED)
             .single().detailMessage.shouldContain("no field provides Isin")
+      }
+
+      it("gives the reasons for each concept the model doesn't satisfy against that concept only") {
+         val message = """
+            type PersonId inherits String
+            type RegistrationId inherits String
+            type AccountNumber inherits String
+            concept Account { AccountNumber }
+            relationship holds -> Account
+            concept Person { PersonId, holds }
+            concept Organisation { RegistrationId, holds }
+            model RefAccount satisfies Account { number: AccountNumber }
+            model Holder satisfies Person, Organisation, holds { account: RefAccount }
+         """.errorsOf().withCode(ErrorCodes.RELATIONSHIP_SOURCE_NOT_SATISFIED).single().detailMessage
+         message.shouldContain("Holder does not satisfy Person: no field provides PersonId")
+         message.shouldContain("Holder does not satisfy Organisation: no field provides RegistrationId")
+         message.shouldNotContain("Holder does not satisfy Person: no field provides RegistrationId")
+         message.shouldNotContain("Holder does not satisfy Organisation: no field provides PersonId")
       }
    }
 
@@ -740,6 +840,20 @@ class RelationshipParticipationSpec : DescribeSpec({
             .single().detailMessage.shouldContain("Following it to a model, such as RefIssuer, isn't supported yet")
       }
 
+      it("looks through type aliases to decide whether the traversal asks for a model") {
+         val aliased = """
+            $schema
+            type alias IssuerAlias as RefIssuer
+            type alias IssuerAliasAlias as IssuerAlias
+            type alias IssuerNameAlias as LegalEntityName
+         """.trimIndent()
+         aliased.errorsOfQuery("issuer : isIssuedBy::IssuerAlias").withCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+            .single().detailMessage.shouldContain("Following it to a model, such as IssuerAlias, isn't supported yet")
+         aliased.errorsOfQuery("issuer : isIssuedBy::IssuerAliasAlias").withCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+            .single().detailMessage.shouldContain("Following it to a model, such as IssuerAliasAlias, isn't supported yet")
+         aliased.errorsOfQuery("issuerName : IssuerNameAlias? = isIssuedBy::IssuerNameAlias").shouldBeEmpty()
+      }
+
       it("is still only followed from a concept that takes part") {
          """
             $schema
@@ -811,6 +925,33 @@ class RelationshipParticipationSpec : DescribeSpec({
             """.errorsOf().withCode(ErrorCodes.UNRESOLVED_TYPE)
                .single().detailMessage.shouldContain("hasAuditor can't be followed from Issuer, which hasIssuer leads to, as Issuer doesn't take part in it")
          }
+      }
+   }
+
+   describe("following a relationship narrowed to a semantic type") {
+      val schema = """
+         $issuers
+         type FullName inherits LegalEntityName
+         relationship isIssuedBy
+         concept Bond { Isin, isIssuedBy -> FullName }
+         model RefBond satisfies Bond { isin: Isin }
+      """.trimIndent()
+
+      fun errorsOfQuery(projection: String): List<CompilationError> = """
+         $schema
+         find { Bond } as { $projection }
+      """.trimIndent().errorsOf()
+
+      it("can be followed to that type, or a type it inherits from") {
+         errorsOfQuery("name : isIssuedBy::FullName").shouldBeEmpty()
+         errorsOfQuery("name : isIssuedBy::LegalEntityName").shouldBeEmpty()
+      }
+
+      it("can't be followed to another type") {
+         errorsOfQuery("name : isIssuedBy::Isin").withCode(ErrorCodes.CONCEPT_MEMBER_NOT_FOUND)
+            .single().detailMessage.shouldContain(
+               "Isin can't be reached through isIssuedBy, which leads to FullName from Bond. Follow it to FullName, or a type FullName inherits from"
+            )
       }
    }
 

@@ -172,7 +172,7 @@ class TokenProcessor(
          queries = (importSources.flatMap { it.queries }.applyImportFiltering() + queries).toSet(),
          expressions = topLevelExpressions.toSet(),
          intents = (importSources.flatMap { it.intents }.applyImportFiltering() + intents).toSet(),
-         relationships = (importSources.flatMap { it.relationships }.applyImportFiltering() + relationships).toSet(),
+         relationships = allRelationships().toSet(),
          sharedSatisfaction = satisfaction,
       )
    }
@@ -186,6 +186,12 @@ class TokenProcessor(
          importFilter(item.qualifiedName, item.compilationUnits)
       }
    }
+
+   /**
+    * The relationships compiled here, plus those from imported documents that the import filter lets through.
+    */
+   private fun allRelationships(): List<Relationship> =
+      (importSources.flatMap { it.relationships }.applyImportFiltering() + relationships).distinctBy { it.qualifiedName }
 
    /**
     * The services from imported documents that the import filter lets through.
@@ -2822,7 +2828,7 @@ class TokenProcessor(
       satisfaction = Satisfaction(
          types = typeSystem.typeList(includeImportedTypes = true),
          services = (importedServices() + services).toSet(),
-         relationships = (importSources.flatMap { it.relationships } + relationships).distinctBy { it.qualifiedName }
+         relationships = allRelationships()
       )
       val declarations = tokens.unparsedTypes
          .filterNot { (qualifiedName, _, _) -> hasMissingTokenMarker(qualifiedName) }

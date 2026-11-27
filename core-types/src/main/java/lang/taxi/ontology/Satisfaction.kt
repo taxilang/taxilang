@@ -303,12 +303,13 @@ sealed class SatisfactionFailure {
    /**
     * The model realises the relationship, but doesn't satisfy any concept that takes part in it.
     * [concepts] are the concepts the model declares that take part, or, when it declares none,
-    * every concept in the schema that takes part.  [failures] are why the model doesn't satisfy the concepts it declares.
+    * every concept in the schema that takes part.  [failuresByConcept] pairs each concept the model declares
+    * with why the model doesn't satisfy it.
     */
    data class SourceNotSatisfied(
       val relationship: Relationship,
       val concepts: List<Concept>,
-      val failures: List<SatisfactionFailure>
+      val failuresByConcept: List<Pair<Concept, List<SatisfactionFailure>>>
    ) : SatisfactionFailure()
 
    /**
@@ -1018,7 +1019,7 @@ class Satisfaction(
       val satisfied = participating.filter { concept -> satisfactionOf(model, concept).isRight() }
       if (satisfied.isEmpty()) {
          val reported = participating.ifEmpty { participants(relationship) }
-         val sourceFailures = participating.flatMap { concept -> satisfactionOf(model, concept).fold({ it }, { emptyList() }) }
+         val sourceFailures = participating.map { concept -> concept to satisfactionOf(model, concept).fold({ it }, { emptyList() }) }
          failures.add(SatisfactionFailure.SourceNotSatisfied(relationship, reported, sourceFailures))
       }
       val signature = effectiveSignature(relationship, declared)

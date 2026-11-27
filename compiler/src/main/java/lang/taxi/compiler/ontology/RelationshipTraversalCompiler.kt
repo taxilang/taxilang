@@ -116,6 +116,9 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
     * When the previous step has a target, the relationship is followed from that target concept, which must take
     * part in it.  When it has none, nothing says what the step starts from, so the relationship only has to exist
     * and have a concept that takes part in it.
+    *
+    * When the name is also a type, and the relationship can't be followed here, the caller compiles it as the type
+    * instead - see [namesType].
     */
    fun compileNextStep(
       previous: RelationshipTraversal,
@@ -194,8 +197,12 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
     * Returns null when [source] isn't part of a traversal.
     *
     * - After a relationship or member that gathers (`[]`), the member must gather too.
-    * - When the relationship has a target, the first member must be a member of the target concept.
+    * - When the relationship's target is a concept, the first member must be a member of that concept.
+    * - When its target is a semantic type (as a concept narrowing it can make it), the member must be that type,
+    *   or a type it inherits from.
     * - When it has none, the member must be a semantic type.  Whether it can be reached is left to the query planner.
+    *
+    * Type aliases are looked through, so an alias of a model is treated as the model.
     */
    fun checkMember(
       source: Expression?,
@@ -215,24 +222,33 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
       }
       if (source !is RelationshipTraversal) return null
       val target = source.targetConstraint?.type
+      val resolvedMember = member.resolveAliases()
       val relationshipName = source.relationship.toQualifiedName().typeName
+      val from = source.sourceType?.toQualifiedName()?.parameterizedName
       if (target == null) {
-         val isSemanticType = member !is Concept && (member !is ObjectType || member.isScalar)
+         val isSemanticType = resolvedMember !is Concept && (resolvedMember !is ObjectType || resolvedMember.isScalar)
          return if (isSemanticType) null else Errors.withCode(
             ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED,
-            "$relationshipName has no target${source.sourceType?.let { " from ${it.toQualifiedName().parameterizedName}" } ?: ""}, so it can only be followed to a semantic type (eg: $relationshipName::LegalEntityName). Following it to a ${
-               if (member is Concept) "concept" else "model"
+            "$relationshipName has no target${from?.let { " from $it" } ?: ""}, so it can only be followed to a semantic type (eg: $relationshipName::LegalEntityName). Following it to a ${
+               if (resolvedMember is Concept) "concept" else "model"
             }, such as $memberName, isn't supported yet",
             memberReference.toCompilationUnit()
          )
       }
-      val isMember = target is Concept && isConceptMember(target, member)
-      return if (isMember) null else Errors.withCode(
+      if (target !is Concept) {
+         // The relationship leads to a semantic type, so the member is that type, or one it inherits from
+         if (target.resolveAliases().isAssignableTo(resolvedMember)) return null
+         val targetName = target.toQualifiedName().parameterizedName
+         return Errors.withCode(
+            ErrorCodes.CONCEPT_MEMBER_NOT_FOUND,
+            "$memberName can't be reached through $relationshipName, which leads to $targetName from ${from ?: "here"}. Follow it to $targetName, or a type $targetName inherits from",
+            memberReference.toCompilationUnit()
+         )
+      }
+      return if (isConceptMember(target, resolvedMember)) null else Errors.withCode(
          ErrorCodes.CONCEPT_MEMBER_NOT_FOUND,
-         "$memberName is not a member of ${target.qualifiedName}, which ${source.relationship.qualifiedName} leads to from ${
-            source.sourceType?.toQualifiedName()?.parameterizedName ?: "here"
-         }. Available members are: ${
-            (target as? Concept)?.let { tokenProcessor.ontology.effectiveMembers(it).members }.orEmpty().joinToString()
+         "$memberName is not a member of ${target.qualifiedName}, which ${source.relationship.qualifiedName} leads to from ${from ?: "here"}. Available members are: ${
+            tokenProcessor.ontology.effectiveMembers(target).members.joinToString()
          }",
          memberReference.toCompilationUnit()
       )
@@ -265,6 +281,15 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
          .getOrNull() as? Relationship ?: return null
       // A relationship that didn't compile has already been reported
       return relationship.takeIf { it.isDefined }
+   }
+
+   /**
+    * True if [typeReference] also names a type, eg: a type `isIssuedBy` in one namespace, and a relationship
+    * `isIssuedBy` imported from another.
+    */
+   fun namesType(typeReference: TypeReferenceContext): Boolean {
+      return tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.TYPE)
+         .getOrNull() is Type
    }
 
    private fun isConceptMember(concept: Concept, type: Type): Boolean {
