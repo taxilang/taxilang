@@ -460,6 +460,50 @@ class RelationshipParticipationSpec : DescribeSpec({
          written.shouldContain("sec.isRegulatedBy\n")
          written.shouldContain("fbc.isRegulatedBy\n")
       }
+
+      it("writes a collection of a root type that shares a relationship's name as Array<>, so it reads back as the type") {
+         val sources = listOf(
+            """
+               namespace a {
+                  relationship rel
+               }
+            """.trimIndent(),
+            """
+               import a.rel
+               type rel inherits String
+               concept C { Array<rel> }
+            """.trimIndent()
+         )
+         val (errors, doc) = Compiler.forStrings(sources).compileWithMessages()
+         errors.errors().shouldBeEmpty()
+         doc.concept("C").members.single().type.toQualifiedName().parameterizedName.shouldBe("lang.taxi.Array<rel>")
+         val generated = lang.taxi.generators.SchemaWriter().generateSchemas(listOf(doc))
+         generated.joinToString("\n").shouldContain("Array<rel>")
+         TestHelpers.expectToCompileTheSame(generated, sources)
+         lang.taxi.generators.SchemaWriter().generateTaxi(doc.concept("C")).shouldContain("Array<rel>")
+      }
+
+      it("writes a relationship a concept takes part in with its qualified name when a type shares its short name") {
+         val sources = listOf(
+            """
+               namespace a {
+                  relationship rel
+                  concept C { a.rel }
+               }
+            """.trimIndent(),
+            """
+               namespace b {
+                  type rel inherits String
+               }
+            """.trimIndent()
+         )
+         val (errors, doc) = Compiler.forStrings(sources).compileWithMessages()
+         errors.errors().shouldBeEmpty()
+         val generated = lang.taxi.generators.SchemaWriter().generateSchemas(listOf(doc))
+         generated.joinToString("\n").shouldContain("a.rel\n")
+         TestHelpers.expectToCompileTheSame(generated, sources)
+         lang.taxi.generators.SchemaWriter().generateTaxi(doc.concept("a.C")).shouldContain("a.rel\n")
+      }
    }
 
    describe("which concepts take part in a relationship") {
