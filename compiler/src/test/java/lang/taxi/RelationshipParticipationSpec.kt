@@ -2,6 +2,7 @@ package lang.taxi
 
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
@@ -10,12 +11,16 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import lang.taxi.expressions.ProjectingExpression
 import lang.taxi.expressions.RelationshipTraversal
+import lang.taxi.expressions.traversalCardinality
 import lang.taxi.ontology.Cardinality
 import lang.taxi.ontology.EffectiveSignature
 import lang.taxi.query.TaxiQlQuery
 import lang.taxi.testing.TestHelpers
 import lang.taxi.types.MemberTypeReferenceExpression
+import lang.taxi.types.ObjectType
+import lang.taxi.types.ProjectionKind
 
 /**
  * Relationships without a fixed source (or target), where concepts list the relationships they take part in.
@@ -1193,6 +1198,209 @@ class RelationshipParticipationSpec : DescribeSpec({
          """.trimIndent().query()
          query.traversal("issuer").signature.toString().shouldBe("BondIssuer")
          query.traversal("issuer").signature.cardinality.shouldBe(Cardinality.One)
+      }
+   }
+
+   describe("projecting a relationship's target end with as") {
+      val schema = """
+         $issuers
+         type Lei inherits String
+         type PostalCode inherits String
+         concept Address { PostalCode }
+         concept Holder { LegalEntityName }
+
+         relationship isIssuedBy
+         relationship isInsuredBy -> Insurer?
+         relationship isGuaranteedBy -> Issuer
+         relationship hasHolders -> Holder[]
+         relationship hasAddress: Issuer -> Address
+         relationship hasRegisteredOffice: Issuer
+
+         concept Bond { Isin, isIssuedBy, isInsuredBy, isGuaranteedBy, hasHolders }
+         model RefBond satisfies Bond { isin: Isin }
+      """.trimIndent()
+
+      fun errorsOfQuery(projection: String, scope: String = "Bond[]"): List<CompilationError> = """
+         $schema
+         find { $scope } as {
+            $projection
+         }
+      """.trimIndent().errorsOf()
+
+      fun TaxiQlQuery.projecting(fieldName: String): ProjectingExpression =
+         projectedObjectType!!.field(fieldName).accessor.shouldBeInstanceOf<ProjectingExpression>()
+
+      fun projectionOf(projection: String, scope: String = "Bond[]"): ProjectingExpression {
+         val fieldName = projection.substringBefore(":").trim()
+         return """
+            $schema
+            find { $scope } as {
+               $projection
+            }
+         """.trimIndent().query().projecting(fieldName)
+      }
+
+      it("compiles a relationship with a target to a projection of its traversal") {
+         val projecting = projectionOf("insurerName: LegalEntityName? = isInsuredBy as LegalEntityName")
+         val traversal = projecting.expression.shouldBeInstanceOf<RelationshipTraversal>()
+         traversal.relationship.qualifiedName.shouldBe("isInsuredBy")
+         traversal.sourceType!!.qualifiedName.shouldBe("Bond")
+         traversal.targetConstraint!!.type.qualifiedName.shouldBe("Insurer")
+         traversal.requestedType.shouldBeNull()
+         projecting.projection.sourceType.qualifiedName.shouldBe("Insurer")
+         projecting.projection.projectedType.qualifiedName.shouldBe("LegalEntityName")
+         projecting.returnType.qualifiedName.shouldBe("LegalEntityName")
+         projecting.traversalCardinality().shouldBe(Cardinality.ZeroOrOne)
+      }
+
+      it("compiles a relationship with no target, as the projection says what to build") {
+         val projecting = projectionOf("issuerName: LegalEntityName? = isIssuedBy as LegalEntityName")
+         val traversal = projecting.expression.shouldBeInstanceOf<RelationshipTraversal>()
+         traversal.relationship.qualifiedName.shouldBe("isIssuedBy")
+         traversal.targetConstraint.shouldBeNull()
+         projecting.returnType.qualifiedName.shouldBe("LegalEntityName")
+         projecting.traversalCardinality().shouldBe(Cardinality.ZeroOrOne)
+      }
+
+      it("compiles a traversal that ends in a relationship") {
+         val projecting = projectionOf("postCode: PostalCode? = isInsuredBy::hasAddress as PostalCode")
+         val last = projecting.expression.shouldBeInstanceOf<RelationshipTraversal>()
+         last.steps.map { it.relationship.qualifiedName }.shouldContainExactly("isInsuredBy", "hasAddress")
+         last.sourceType!!.qualifiedName.shouldBe("Insurer")
+         projecting.returnType.qualifiedName.shouldBe("PostalCode")
+      }
+
+      it("compiles a traversal that ends in a relationship with no target") {
+         val projecting = projectionOf("office: PostalCode? = isInsuredBy::hasRegisteredOffice as PostalCode")
+         val last = projecting.expression.shouldBeInstanceOf<RelationshipTraversal>()
+         last.relationship.qualifiedName.shouldBe("hasRegisteredOffice")
+         last.targetConstraint.shouldBeNull()
+      }
+
+      it("compiles an inline projection as the field's type") {
+         val query = """
+            $schema
+            find { Bond[] } as {
+               issuer: isIssuedBy as { name: LegalEntityName, lei: Lei }
+            }
+         """.trimIndent().query()
+         val field = query.projectedObjectType!!.field("issuer")
+         field.type.shouldBeInstanceOf<ObjectType>().fields.map { it.name }.shouldContainExactly("name", "lei")
+         field.accessor.shouldBeInstanceOf<ProjectingExpression>().expression.shouldBeInstanceOf<RelationshipTraversal>()
+      }
+
+      it("compiles a chain projected as the field's type") {
+         val query = """
+            $schema
+            find { Bond[] } as {
+               office: isInsuredBy::hasRegisteredOffice as { code: PostalCode }
+            }
+         """.trimIndent().query()
+         val field = query.projectedObjectType!!.field("office")
+         field.projection.shouldNotBeNull().projectedType.shouldBeInstanceOf<ObjectType>()
+         val projecting = field.accessor.shouldBeInstanceOf<ProjectingExpression>()
+         projecting.expression.shouldBeInstanceOf<RelationshipTraversal>().relationship.qualifiedName.shouldBe("hasRegisteredOffice")
+      }
+
+      it("is followed from a model that satisfies a concept that takes part") {
+         projectionOf("issuerName: LegalEntityName? = isIssuedBy as LegalEntityName", scope = "RefBond")
+            .expression.shouldBeInstanceOf<RelationshipTraversal>().sourceType!!.qualifiedName.shouldBe("RefBond")
+      }
+
+      it("takes its cardinality from the traversal") {
+         errorsOfQuery("issuerName: LegalEntityName = isIssuedBy as LegalEntityName")
+            .withCode(ErrorCodes.TRAVERSAL_CARDINALITY_MISMATCH)
+            .single().detailMessage.shouldContain("but the relationship gives LegalEntityName? (zero or one)")
+         errorsOfQuery("insurerName: LegalEntityName = isInsuredBy as LegalEntityName")
+            .shouldHaveErrorCode(ErrorCodes.TRAVERSAL_CARDINALITY_MISMATCH)
+         errorsOfQuery("guarantorName: LegalEntityName = isGuaranteedBy as LegalEntityName").shouldBeEmpty()
+         projectionOf("guarantorName: LegalEntityName = isGuaranteedBy as LegalEntityName")
+            .traversalCardinality().shouldBe(Cardinality.One)
+      }
+
+      it("projects each target end of a relationship that gathers, into a collection") {
+         val projecting = projectionOf("holderNames: LegalEntityName[] = hasHolders as LegalEntityName[]")
+         projecting.projection.projectionKind.shouldBe(ProjectionKind.Iteration)
+         projecting.traversalCardinality().shouldBe(Cardinality.Many)
+         errorsOfQuery("holderNames: LegalEntityName? = hasHolders as LegalEntityName[]")
+            .single().detailMessage.shouldContain("is not assignable to type LegalEntityName")
+      }
+
+      it("rejects projecting a relationship that gathers into a single value") {
+         errorsOfQuery("holderName: LegalEntityName? = hasHolders as LegalEntityName")
+            .withCode(ErrorCodes.TRAVERSAL_SCALAR_AFTER_COLLECTION)
+            .single().detailMessage.shouldContain("hasHolders gives a collection, so each of its values must be projected. Use as LegalEntityName[]")
+         """
+            $schema
+            find { Bond[] } as {
+               holders: hasHolders as { name: LegalEntityName }
+            }
+         """.trimIndent().errorsOf().withCode(ErrorCodes.TRAVERSAL_SCALAR_AFTER_COLLECTION)
+            .single().detailMessage.shouldContain("Use as { ... }[]")
+         """
+            $schema
+            find { Bond[] } as {
+               holders: hasHolders as { name: LegalEntityName }[]
+            }
+         """.trimIndent().errorsOf().shouldBeEmpty()
+      }
+
+      it("is still only followed from a concept that takes part") {
+         errorsOfQuery("issuerName: LegalEntityName? = isIssuedBy as LegalEntityName", scope = "Address")
+            .withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("isIssuedBy is not in scope here")
+         errorsOfQuery("auditor: LegalEntityName? = isInsuredBy::isIssuedBy as LegalEntityName")
+            .withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("isIssuedBy can't be followed from Insurer")
+      }
+
+      it("still rejects a relationship with no target on its own") {
+         errorsOfQuery("issuer: LegalEntityName? = isIssuedBy").shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+         errorsOfQuery("office: PostalCode? = isInsuredBy::hasRegisteredOffice").shouldHaveErrorCode(ErrorCodes.RELATIONSHIP_TRAVERSAL_UNTYPED)
+      }
+
+      it("can't be projected outside a projection") {
+         """
+            $schema
+            find { isIssuedBy as LegalEntityName }
+         """.trimIndent().errorsOf().shouldNotBeEmpty()
+         """
+            $schema
+            model BondSummary {
+               isin: Isin
+               issuerName: LegalEntityName? = isIssuedBy as LegalEntityName
+            }
+         """.trimIndent().errorsOf().withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("can only be followed in a field of a projection")
+      }
+
+      it("compiles the docs' issuer and LEI example") {
+         """
+            type Isin inherits String
+            type Lei inherits String
+            type LegalEntityName inherits String
+
+            concept Issuer { Lei }
+            relationship isIssuedBy -> Issuer?
+            concept Bond { Isin, isIssuedBy }
+
+            service LeiRegistry {
+               operation lookupName(Lei): LegalEntityName
+            }
+
+            find { Bond[] } as {
+               isin:       Isin
+               issuerLei:  Lei?             = isIssuedBy::Lei
+               issuerName: LegalEntityName? = isIssuedBy as LegalEntityName
+               issuer:     isIssuedBy as { name: LegalEntityName, lei: Lei }
+            }
+         """.trimIndent().errorsOf().shouldBeEmpty()
+      }
+
+      it("can't be projected in criteria") {
+         errorsOfQuery("others: RefBond[]( LegalEntityName == (isIssuedBy as LegalEntityName) )")
+            .withCode(ErrorCodes.UNRESOLVED_TYPE)
+            .single().detailMessage.shouldContain("can't be followed in criteria")
       }
    }
 })
