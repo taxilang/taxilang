@@ -1,14 +1,15 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-11-25
+releaseDate: 2026-11-27
 title: next release notes
 ---
 ## next
-2026-11-25
+2026-11-27
 
 ### Features
 
+* **compiler:** relationships without a fixed source or target (ORBI-73) ([508b2bc](https://gitlab.com/taxi-lang/taxi-lang/commit/508b2bcd8ecd9bcc7f7656dea45a89d490f54cee))
 * **language-server:** complete editor support for concepts, intents and relationships (ORB-1245) ([dbd0e2d](https://gitlab.com/taxi-lang/taxi-lang/commit/dbd0e2d18cd84015705b23b5c0c24dc517395941))
 * ontology primitives — concept, intent, relationship (ORB-1245) ([7b035fc](https://gitlab.com/taxi-lang/taxi-lang/commit/7b035fc699ea8c89344efcf5a072b955d1926ff8))
 * **policies:** deprecate internal and external rule scopes (ORBI-22) ([c0249eb](https://gitlab.com/taxi-lang/taxi-lang/commit/c0249eb26aa7f3b6aa14784415f8d87fc7c742d7))
