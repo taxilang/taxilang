@@ -34,6 +34,39 @@ class ExtensionsTest {
       expect(person.annotations).size.to.equal(1)
    }
 
+   // ORBI-109
+   @Test
+   fun `Format declared in a type extension sets the field format`() {
+      val doc = Compiler(
+         """
+         model Event {
+           id: EventId inherits String
+           at: EventTime inherits Date
+         }
+         type extension Event {
+           @Format("dd/MM/yyyy")
+           at
+         }
+         """.trimIndent()
+      ).compile()
+      val inline = Compiler(
+         """
+         model Event {
+           id: EventId inherits String
+           @Format("dd/MM/yyyy")
+           at: EventTime inherits Date
+         }
+         """.trimIndent()
+      ).compile()
+      val expected = inline.objectType("Event").field("at")
+      expected.format.should.equal(listOf("dd/MM/yyyy"))
+
+      val field = doc.objectType("Event").field("at")
+      field.format.should.equal(expected.format)
+      field.formatAndZoneOffset.should.equal(expected.formatAndZoneOffset)
+      field.fieldFormat.should.equal(expected.fieldFormat)
+   }
+
    @Test
    fun typesCanAddAnnotationsThroughExtensions() {
       val source = """
