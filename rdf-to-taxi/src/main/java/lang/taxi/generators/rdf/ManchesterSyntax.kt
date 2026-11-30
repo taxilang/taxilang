@@ -11,7 +11,7 @@ import org.eclipse.rdf4j.model.vocabulary.XSD
  * Writes OWL class expressions in OWL Manchester syntax, with every IRI in full, in angle brackets,
  * so the text stands on its own.  eg: `<https://…/isPlayedBy> some <https://…/Person>`.
  *
- * Used for the axioms the importer keeps as `@Axiom` annotations.
+ * Used for the axioms the importer keeps as `@OwlStatement` annotations.
  */
 internal class ManchesterSyntax(private val graph: OntologyGraph) {
    companion object {

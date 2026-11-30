@@ -72,7 +72,7 @@ data class RdfImportResult(
  * - classes the profile lists as only wrapping a value become semantic types
  *
  * The importer never writes something the ontology doesn't say.  An axiom Taxi can't act on (such as
- * `owl:someValuesFrom`) is kept as an `@Axiom` on the declaration it belongs to.  Anything else with no Taxi
+ * `owl:someValuesFrom`) is kept as an `@OwlStatement` on the declaration it belongs to.  Anything else with no Taxi
  * equivalent is left out and counted in the [ImportReport].
  * The ontology is read as it is: no reasoning is done, so run it through a reasoner first if inferred
  * statements matter.
@@ -203,12 +203,12 @@ private class OntologyImport(
          axiomAnnotations(listOf(iri.stringValue()), axioms)
 
    /**
-    * The `@Axiom` annotations for axioms kept on a declaration (or a line in a concept's body), each counted in the report.
+    * The `@OwlStatement` annotations for axioms kept on a declaration (or a line in a concept's body), each counted in the report.
     * [iris] are the terms the declaration or line comes from.
     */
    private fun axiomAnnotations(iris: List<String>, axioms: List<String>): List<Annotation> = axioms.map { axiom ->
-      report.add(ReportCode.AXIOM_PRESERVED, iris, detail = axiom)
-      RdfAnnotations.axiom(axiom)
+      report.add(ReportCode.OWL_STATEMENT_PRESERVED, iris, detail = axiom)
+      RdfAnnotations.owlStatement(axiom)
    }
 
    private fun docFor(iri: IRI): String? {

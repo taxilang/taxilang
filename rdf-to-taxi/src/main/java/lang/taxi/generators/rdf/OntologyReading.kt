@@ -388,7 +388,7 @@ internal class OntologyReading(
    /**
     * Reads one restriction among a class's parents.  Any restriction on a property shows the class uses it.
     * Taxi acts on the parts that say something about every value (`owl:allValuesFrom`, and counts that limit every
-    * value), and the restriction is kept as an `@Axiom` when it says anything else.
+    * value), and the restriction is kept as an `@OwlStatement` when it says anything else.
     */
    private fun readRestriction(classIri: IRI, restriction: Resource) {
       graph.markUsed(restriction)
@@ -477,7 +477,7 @@ internal class OntologyReading(
          } else {
             reportUndeclared(
                property,
-               "used in a restriction on ${classIri.stringValue()}, but not declared as a datatype or object property, so the restriction is kept as an @Axiom on the class"
+               "used in a restriction on ${classIri.stringValue()}, but not declared as a datatype or object property, so the restriction is kept as an @OwlStatement on the class"
             )
             facts.allAxioms().forEach { keepOnClass(classIri, it) }
          }
@@ -504,7 +504,7 @@ internal class OntologyReading(
 
    /**
     * A datatype property's values are always its semantic type, so an `owl:allValuesFrom` on it adds nothing,
-    * unless it names a datatype other than the property's range.  Then it's kept as an `@Axiom`.
+    * unless it names a datatype other than the property's range.  Then it's kept as an `@OwlStatement`.
     */
    private fun addValueFacts(classIri: IRI, type: MemberType, facts: PropertyFacts, property: IRI) {
       val valueFacts = facts.copy(restrictions = facts.restrictions.map { restriction ->
@@ -824,7 +824,7 @@ internal class OntologyReading(
             val propertyFacts = facts.getValue(property)
             val range = valueLinkTargetOf(property)!!
             val target = propertyFacts.only.firstOrNull { isValueClass(it) } ?: range
-            // Any other class named in an owl:allValuesFrom can't be the member's type, so it's kept as an @Axiom
+            // Any other class named in an owl:allValuesFrom can't be the member's type, so it's kept as an @OwlStatement
             val memberFacts = propertyFacts.copy(restrictions = propertyFacts.restrictions.map { restriction ->
                if (restriction.only != null && restriction.only != target && restriction.only != range) restriction.copy(only = null) else restriction
             })
@@ -865,7 +865,7 @@ internal class OntologyReading(
    }
 
    /**
-    * A domain or range written as an anonymous class, such as a union, is kept as an `@Axiom` on the property's
+    * A domain or range written as an anonymous class, such as a union, is kept as an `@OwlStatement` on the property's
     * declaration, eg: `Domain: <A> or <B>`.  One that can't be written is reported.
     */
    private fun keepEnd(property: IRI, node: Resource, end: End) {

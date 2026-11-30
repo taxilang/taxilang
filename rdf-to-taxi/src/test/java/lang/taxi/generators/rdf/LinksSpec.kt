@@ -10,7 +10,7 @@ import io.kotest.matchers.shouldBe
 
 /**
  * Object properties become relationships.  Classes whose restrictions use one take part in it, and an
- * `owl:allValuesFrom` narrows it inside the concept.  Anything else a restriction says is kept as an `@Axiom`.
+ * `owl:allValuesFrom` narrows it inside the concept.  Anything else a restriction says is kept as an `@OwlStatement`.
  * Test names start with the spec ID from rdf-to-taxi-by-example.
  */
 class LinksSpec : DescribeSpec({
@@ -149,7 +149,7 @@ class LinksSpec : DescribeSpec({
             concept FinancialInstrument {}
             @Iri("https://ontology.acme.example/fi/DebtInstrument")
             concept DebtInstrument inherits FinancialInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasParty> some <https://ontology.acme.example/fi/LegalEntity>")
+               @OwlStatement("<https://ontology.acme.example/fi/hasParty> some <https://ontology.acme.example/fi/LegalEntity>")
                hasParty
             }
             @Iri("https://ontology.acme.example/fi/LegalEntity")
@@ -183,7 +183,7 @@ class LinksSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/relatesTo")
             relationship relatesTo: FinancialInstrument -> Party[]
             @Iri("https://ontology.acme.example/fi/isHeldBy")
-            @Axiom("Range: <https://ontology.acme.example/fi/LegalEntity> or <https://ontology.acme.example/fi/DebtInstrument>")
+            @OwlStatement("Range: <https://ontology.acme.example/fi/LegalEntity> or <https://ontology.acme.example/fi/DebtInstrument>")
             relationship isHeldBy: FinancialInstrument -> Party[]
          """
          result.report.entries(ReportCode.DOMAIN_MISSING).single().detail!!.shouldContain("missingDomain (Party) was used")
@@ -279,7 +279,7 @@ class LinksSpec : DescribeSpec({
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasIssuer> exactly 1 <https://ontology.acme.example/fi/BondIssuer>")
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> exactly 1 <https://ontology.acme.example/fi/BondIssuer>")
                hasIssuer
             }
          """
@@ -300,11 +300,11 @@ class LinksSpec : DescribeSpec({
             relationship hasGuarantor
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasGuarantor> some <https://ontology.acme.example/fi/LegalEntity>")
+               @OwlStatement("<https://ontology.acme.example/fi/hasGuarantor> some <https://ontology.acme.example/fi/LegalEntity>")
                hasGuarantor
             }
          """
-         result.reported(ReportCode.AXIOM_PRESERVED).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasGuarantor"))))
+         result.reported(ReportCode.OWL_STATEMENT_PRESERVED).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasGuarantor"))))
       }
 
       it("L-03 a value restriction and a nested restriction are kept as axioms (P-03, P-04)") {
@@ -346,7 +346,7 @@ class LinksSpec : DescribeSpec({
             relationship isHeldBy -> LegalEntity[]
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/isHeldBy> only (<https://ontology.acme.example/fi/Bank> or <https://ontology.acme.example/fi/Fund>)")
+               @OwlStatement("<https://ontology.acme.example/fi/isHeldBy> only (<https://ontology.acme.example/fi/Bank> or <https://ontology.acme.example/fi/Fund>)")
                isHeldBy
             }
          """
@@ -386,7 +386,7 @@ class LinksSpec : DescribeSpec({
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasIssuer> max 0 <https://ontology.acme.example/fi/BondIssuer>")
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> max 0 <https://ontology.acme.example/fi/BondIssuer>")
                hasIssuer
             }
          """
@@ -482,7 +482,7 @@ class LinksSpec : DescribeSpec({
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/DebtInstrument>")
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/DebtInstrument>")
                hasIssuer
             }
          """
@@ -515,7 +515,7 @@ class LinksSpec : DescribeSpec({
             relationship hasGuarantor: FinancialInstrument -> LegalEntity[]
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasGuarantor> min 2")
+               @OwlStatement("<https://ontology.acme.example/fi/hasGuarantor> min 2")
                hasGuarantor
             }
          """
@@ -573,12 +573,12 @@ class LinksSpec : DescribeSpec({
             concept RegulatedIssuer inherits LegalEntity {}
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/BondIssuer>")
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/BondIssuer>")
                hasIssuer
             }
             @Iri("https://ontology.acme.example/fi/RegulatedInstrument")
             concept RegulatedInstrument inherits FinancialInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/RegulatedIssuer>")
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/RegulatedIssuer>")
                hasIssuer
             }
             @Iri("https://ontology.acme.example/fi/RegulatedBond")

@@ -16,11 +16,11 @@ The rows below for V-04, L-02, L-03 and S-02 describe the first version, and are
 |---|---|
 | V-04 | Gone. One semantic type per datatype property, listed by every concept that uses it. No `@Synthesized` subtypes, no `keepGeneric`, and the `@Synthesized` annotation is removed. |
 | L-01, L-02 | Every object property is one relationship, carrying its `@Iri`. A single named domain is its source; otherwise it has none. A single named range is its target; otherwise it has none. `DOMAIN_MISSING` is only reported for a property that has no domain and that no class uses (it's still written). `RANGE_MISSING` is no longer reported for object properties. `missingDomain` and `missingRange` still work. |
-| L-03 | Any restriction on a property makes the class take part in the relationship (a bare line in its body). Only `owl:allValuesFrom` narrows it, and only an unqualified count (or a qualified one on `owl:Thing` or the range) or `owl:FunctionalProperty` sets a cardinality. Everything else a restriction says (`owl:someValuesFrom`, qualified counts, `owl:hasValue`, nested restrictions, unions) is kept as an `@Axiom`. A narrowing that conflicts with the target the class already has is kept as an `@Axiom` too, and reported as `RELATIONSHIP_REFINEMENT_CONFLICT`. |
-| S-02 | A union domain isn't split. The relationship has no source, each member of the union takes part, and the domain is kept as `@Axiom("Domain: …")`. A union range gives a relationship with no target, and is kept as `@Axiom("Range: …")`. `UNION_DOMAIN_SPLIT` and `IRI_DUPLICATE` are gone. |
-| C-04 | The shared package declares `@Iri`, `@Axiom` and `@Deprecated`. Its version is now 2.0.0. |
+| L-03 | Any restriction on a property makes the class take part in the relationship (a bare line in its body). Only `owl:allValuesFrom` narrows it, and only an unqualified count (or a qualified one on `owl:Thing` or the range) or `owl:FunctionalProperty` sets a cardinality. Everything else a restriction says (`owl:someValuesFrom`, qualified counts, `owl:hasValue`, nested restrictions, unions) is kept as an `@OwlStatement`. A narrowing that conflicts with the target the class already has is kept as an `@OwlStatement` too, and reported as `RELATIONSHIP_REFINEMENT_CONFLICT`. |
+| S-02 | A union domain isn't split. The relationship has no source, each member of the union takes part, and the domain is kept as `@OwlStatement("Domain: …")`. A union range gives a relationship with no target, and is kept as `@OwlStatement("Range: …")`. `UNION_DOMAIN_SPLIT` and `IRI_DUPLICATE` are gone. |
+| C-04 | The shared package declares `@Iri`, `@OwlStatement` and `@Deprecated`. Its version is now 2.0.0. |
 
-`@Axiom` holds the axiom in OWL Manchester syntax, with full IRIs. It sits on the line in a concept's body that it
+`@OwlStatement` holds the axiom in OWL Manchester syntax, with full IRIs. It sits on the line in a concept's body that it
 qualifies, or on the concept or relationship it's about. An axiom that names a literal value can't be kept: Taxi reads
 a string literal without unescaping it, so an annotation can't hold Manchester syntax's quotes. Those restrictions are
 reported as `UNSUPPORTED_RESTRICTION`, and the class still takes part.
@@ -33,7 +33,7 @@ traces to the source) and nothing is blocked (every class and object property is
 | `RELATIONSHIP` | 649 | 1,113 | 11 | 92 |
 | `RELATIONSHIP_NARROWING` | 209 | 195 | 0 | 19 |
 | `RELATIONSHIP_PARTICIPATION` | – | 2,571 | – | 79 |
-| `AXIOM_PRESERVED` | – | 2,569 | – | 5 |
+| `OWL_STATEMENT_PRESERVED` | – | 2,569 | – | 5 |
 | `NARROWING_DROPPED` | 1,812 | – | 90 | – |
 | `RELATIONSHIP_REFINEMENT_CONFLICT` | 195 | 3 | 0 | 2 |
 | `DOMAIN_MISSING` | 416 | 113 | 80 | 17 |

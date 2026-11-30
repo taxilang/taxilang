@@ -15,9 +15,9 @@ enum class ReportBucket(val heading: String) {
    COLLAPSED("COLLAPSED"),
 
    /**
-    * Kept with the declaration it belongs to, as an `@Axiom` Taxi doesn't act on.
+    * Kept with the declaration it belongs to, as an `@OwlStatement` Taxi doesn't act on.
     */
-   PRESERVED("PRESERVED AS @Axiom"),
+   PRESERVED("PRESERVED AS @OwlStatement"),
 
    /**
     * Has no equivalent in Taxi (yet), so was left out.  Counted, so the loss is visible.
@@ -47,14 +47,14 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    ENUM_CONSTANT(ReportBucket.EMITTED, "enum constants"),
    LINK_AS_MEMBER(ReportBucket.EMITTED, "object properties pointing at an enum, written as concept members"),
 
-   AXIOM_PRESERVED(ReportBucket.PRESERVED, "An axiom Taxi can't act on, kept as an @Axiom on the declaration it belongs to"),
+   OWL_STATEMENT_PRESERVED(ReportBucket.PRESERVED, "Something the ontology says that Taxi doesn't enforce, kept as an @OwlStatement on the declaration it belongs to"),
 
    COLLAPSED(ReportBucket.COLLAPSED, "A class that only wraps a value, written as a semantic type, or a property that collapsing made unnecessary"),
 
    OBJECT_SUBPROPERTY_DROPPED(ReportBucket.DROPPED, "An object property's parent property. Taxi relationships have no hierarchy, so each is imported on its own"),
    INVERSE_DROPPED(ReportBucket.DROPPED, "owl:inverseOf. Both directions are imported as separate relationships"),
    CARDINALITY_ROUNDED(ReportBucket.DROPPED, "A cardinality other than 0 or 1, written as []"),
-   CARDINALITY_ZERO(ReportBucket.DROPPED, "A restriction saying a class has no values for a property. No member or narrowing is written, and the restriction is kept as an @Axiom"),
+   CARDINALITY_ZERO(ReportBucket.DROPPED, "A restriction saying a class has no values for a property. No member or narrowing is written, and the restriction is kept as an @OwlStatement"),
    RESTRICTION_REDUNDANT(ReportBucket.DROPPED, "A restriction that says no more than the class already has, so the class lists the relationship without narrowing it"),
    REDUNDANT_SUPERCLASS(ReportBucket.DROPPED, "A parent class that is already an ancestor through another parent"),
    UNSUPPORTED_CLASS_EXPRESSION(ReportBucket.DROPPED, "An anonymous class expression (union, intersection, complement, ...)"),
@@ -88,7 +88,7 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    MULTIPLE_RANGES(ReportBucket.NEEDS_DECISION, "A property with several ranges. The first in IRI order is used"),
    MULTIPLE_SUPER_PROPERTIES(ReportBucket.NEEDS_DECISION, "A datatype property with several parent properties. The first in IRI order is used"),
    MEMBER_CARDINALITY_CONFLICT(ReportBucket.NEEDS_DECISION, "A restriction that would widen the cardinality a class inherits, so was left out"),
-   RELATIONSHIP_REFINEMENT_CONFLICT(ReportBucket.NEEDS_DECISION, "Restrictions that say every value is in classes that aren't related, or widen a cardinality. They're kept as @Axiom instead of narrowing the relationship"),
+   RELATIONSHIP_REFINEMENT_CONFLICT(ReportBucket.NEEDS_DECISION, "Restrictions that say every value is in classes that aren't related, or widen a cardinality. They're kept as @OwlStatement instead of narrowing the relationship"),
    SUBCLASS_CYCLE(ReportBucket.NEEDS_DECISION, "Classes that are subclasses of each other. One link was left out"),
    SUBPROPERTY_CYCLE(ReportBucket.NEEDS_DECISION, "Properties that are sub-properties of each other. One link was left out"),
    NAME_COLLISION(ReportBucket.NEEDS_DECISION, "Terms that want the same Taxi name"),

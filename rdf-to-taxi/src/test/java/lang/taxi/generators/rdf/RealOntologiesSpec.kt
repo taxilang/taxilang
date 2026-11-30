@@ -46,7 +46,7 @@ class RealOntologiesSpec : DescribeSpec({
          bond.inheritsFrom.map { it.qualifiedName }.shouldContainAll("fibo.TradableDebtInstrument", "fibo.CreditAgreementRepaidAtMaturity")
          // FIBO says a bond has some coupon payment terms (owl:someValuesFrom), which doesn't narrow the relationship
          val interestTerms = bond.participations.single { it.relationship.qualifiedName == "fibo.hasInterestPaymentTerms" }
-         interestTerms.annotations.single { it.qualifiedName == RdfAnnotations.AXIOM }.parameters["value"] shouldBe
+         interestTerms.annotations.single { it.qualifiedName == RdfAnnotations.OWL_STATEMENT }.parameters["value"] shouldBe
             "<https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/hasInterestPaymentTerms> some " +
             "<https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/CouponPaymentTerms>"
       }

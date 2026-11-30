@@ -16,7 +16,7 @@ object RdfAnnotations {
     */
    const val VERSION = "2.0.0"
    const val IRI = "$NAMESPACE.Iri"
-   const val AXIOM = "$NAMESPACE.Axiom"
+   const val OWL_STATEMENT = "$NAMESPACE.OwlStatement"
    const val DEPRECATED = "$NAMESPACE.Deprecated"
 
    val taxi = """
@@ -30,15 +30,18 @@ object RdfAnnotations {
          }
 
          [[
-         An axiom from the ontology that Taxi keeps, but doesn't act on, written in OWL Manchester syntax
-         with every IRI in full.  A declaration can have several.
+         Something the original ontology says here that Taxi doesn't enforce.
 
-         On a concept, or a line in a concept's body, it's a class the concept is a sub-class of,
-         eg: `<https://example.com/isPlayedBy> some <https://example.com/Person>` says every instance
-         has at least one player that is a Person.  On a relationship or semantic type, it's the
-         property's domain or range, eg: `Domain: <https://example.com/Bond> or <https://example.com/Loan>`.
+         Taxi keeps it for reference only: the compiler doesn't check it, and queries don't rely on it.
+         It's written in OWL (Manchester syntax), with every term as its full IRI, so it can be read
+         without the rest of the schema.  A declaration can have several.
+
+         On a concept, or a line in a concept's body, it's a statement about every instance of the concept.
+         For example, `<https://example.com/isPlayedBy> some <https://example.com/Person>` says each one has
+         at least one player that is a Person.  On a relationship or semantic type, it's the property's
+         domain or range, for example `Domain: <https://example.com/Bond> or <https://example.com/Loan>`.
          ]]
-         annotation Axiom {
+         annotation OwlStatement {
             value : String
          }
 
@@ -54,7 +57,7 @@ object RdfAnnotations {
 
    fun iri(iri: String): Annotation = Annotation(IRI, mapOf("value" to iri))
 
-   fun axiom(axiom: String): Annotation = Annotation(AXIOM, mapOf("value" to axiom))
+   fun owlStatement(axiom: String): Annotation = Annotation(OWL_STATEMENT, mapOf("value" to axiom))
 
    fun deprecated(replacedBy: String? = null): Annotation {
       val parameters = if (replacedBy == null) emptyMap() else mapOf("replacedBy" to replacedBy)

@@ -180,14 +180,14 @@ class SetsAndLeftoversSpec : DescribeSpec({
          concept LegalEntity {}
 
          @Iri("https://ontology.acme.example/fi/hasObligor")
-         @Axiom("Domain: <https://ontology.acme.example/fi/Bond> or <https://ontology.acme.example/fi/Loan>")
+         @OwlStatement("Domain: <https://ontology.acme.example/fi/Bond> or <https://ontology.acme.example/fi/Loan>")
          relationship hasObligor -> LegalEntity[]
       """.trimIndent()
 
       it("S-02 a union in the domain is one relationship with no source, each member takes part, and the domain is kept") {
          val result = importTurtle(obligor)
          result shouldGenerate obligorTaxi
-         result.reported(ReportCode.AXIOM_PRESERVED).shouldContainExactly(listOf(listOf(fi("hasObligor"))))
+         result.reported(ReportCode.OWL_STATEMENT_PRESERVED).shouldContainExactly(listOf(listOf(fi("hasObligor"))))
       }
 
       it("S-02 datatypes in a union domain are left out, and a union with nothing left counts as missing") {
@@ -212,10 +212,10 @@ class SetsAndLeftoversSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/Party")
             concept Party {}
             @Iri("https://ontology.acme.example/fi/hasCode")
-            @Axiom("Domain: <https://ontology.acme.example/fi/Bond> or <http://www.w3.org/2001/XMLSchema#string>")
+            @OwlStatement("Domain: <https://ontology.acme.example/fi/Bond> or <http://www.w3.org/2001/XMLSchema#string>")
             relationship hasCode -> Party[]
             @Iri("https://ontology.acme.example/fi/hasNote")
-            @Axiom("Domain: <http://www.w3.org/2001/XMLSchema#string> or <http://www.w3.org/2001/XMLSchema#date>")
+            @OwlStatement("Domain: <http://www.w3.org/2001/XMLSchema#string> or <http://www.w3.org/2001/XMLSchema#date>")
             relationship hasNote: Party -> Party[]
          """
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasNote"))))
@@ -259,7 +259,7 @@ class SetsAndLeftoversSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/Fund")
             concept Fund {}
             @Iri("https://ontology.acme.example/fi/isHeldBy")
-            @Axiom("Range: <https://ontology.acme.example/fi/Bank> or <https://ontology.acme.example/fi/Fund>")
+            @OwlStatement("Range: <https://ontology.acme.example/fi/Bank> or <https://ontology.acme.example/fi/Fund>")
             relationship isHeldBy: Bond
          """
          result.reported(ReportCode.UNION_RANGE_DROPPED).shouldBeEmpty()
@@ -287,10 +287,10 @@ class SetsAndLeftoversSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/LegalEntity")
             concept LegalEntity {}
             @Iri("https://ontology.acme.example/fi/hasCallAgent")
-            @Axiom("Domain: <https://ontology.acme.example/fi/Bond> and <https://ontology.acme.example/fi/Callable>")
+            @OwlStatement("Domain: <https://ontology.acme.example/fi/Bond> and <https://ontology.acme.example/fi/Callable>")
             relationship hasCallAgent -> LegalEntity[]
             @Iri("https://ontology.acme.example/fi/hasCounterparty")
-            @Axiom("Range: not <https://ontology.acme.example/fi/Bond>")
+            @OwlStatement("Range: not <https://ontology.acme.example/fi/Bond>")
             relationship hasCounterparty: Bond
          """
          result.reported(ReportCode.UNSUPPORTED_CLASS_EXPRESSION).shouldBeEmpty()
@@ -329,7 +329,7 @@ class SetsAndLeftoversSpec : DescribeSpec({
 
             @Iri("https://ontology.acme.example/fi/CoveredBond")
             concept CoveredBond inherits Bond {
-               @Axiom("<https://ontology.acme.example/fi/hasCollateralPool> some <https://ontology.acme.example/fi/CoverPool>")
+               @OwlStatement("<https://ontology.acme.example/fi/hasCollateralPool> some <https://ontology.acme.example/fi/CoverPool>")
                hasCollateralPool
             }
          """

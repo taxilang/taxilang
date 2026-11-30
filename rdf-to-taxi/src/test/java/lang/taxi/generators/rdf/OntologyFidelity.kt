@@ -177,13 +177,13 @@ internal class OntologyFidelity(private val model: Model, private val result: Rd
    }
 
    /**
-    * Every IRI an `@Axiom` names must be in the ontology.
+    * Every IRI an `@OwlStatement` names must be in the ontology.
     */
    private fun checkAxioms(where: String, annotated: Annotatable): List<String> {
-      return annotated.annotations.filter { it.qualifiedName == RdfAnnotations.AXIOM }.flatMap { axiom ->
+      return annotated.annotations.filter { it.qualifiedName == RdfAnnotations.OWL_STATEMENT }.flatMap { axiom ->
          val text = axiom.parameters["value"].toString()
          Regex("<([^>]+)>").findAll(text).map { it.groupValues[1] }.filterNot { mentioned(it) }
-            .map { "$where has @Axiom($text), which names $it, a term not in the ontology" }
+            .map { "$where has @OwlStatement($text), which names $it, a term not in the ontology" }
             .toList()
       }
    }

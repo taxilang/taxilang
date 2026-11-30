@@ -127,7 +127,7 @@ class GenericAndCollapsedValuesSpec : DescribeSpec({
 
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/isIdentifiedBy> exactly 1 <https://ontology.acme.example/fi/Isin>")
+               @OwlStatement("<https://ontology.acme.example/fi/isIdentifiedBy> exactly 1 <https://ontology.acme.example/fi/Isin>")
                Identifier[]
             }
          """

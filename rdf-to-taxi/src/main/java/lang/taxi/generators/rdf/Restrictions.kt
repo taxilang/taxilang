@@ -12,7 +12,7 @@ import org.eclipse.rdf4j.model.vocabulary.XSD
  * [only] is the named class or datatype every value must be (`owl:allValuesFrom`), when the restriction says so.
  * [cardinality] is true for a count that limits every value: unqualified `owl:cardinality`, `owl:minCardinality`
  * or `owl:maxCardinality`, or a qualified one whose class covers every value the property can have.
- * Restrictions that are neither are kept as `@Axiom`, as Taxi has no way to act on them.
+ * Restrictions that are neither are kept as `@OwlStatement`, as Taxi has no way to act on them.
  * [alsoKept] is true when the restriction is acted on, but only in part, so it's kept as well, eg: `exactly 2`,
  * written as `[]`.
  */

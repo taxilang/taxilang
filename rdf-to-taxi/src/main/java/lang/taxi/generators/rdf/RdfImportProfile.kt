@@ -116,7 +116,7 @@ data class RdfImportProfile(
    val allowBreakingChanges: Boolean = false,
    /**
     * The class to use as a relationship's target when an object property has no usable range, or its range is a union.
-    * Without it, such a property is written with no target, and a union range is kept as an `@Axiom`.
+    * Without it, such a property is written with no target, and a union range is kept as an `@OwlStatement`.
     */
    val missingRange: String? = null,
    /**

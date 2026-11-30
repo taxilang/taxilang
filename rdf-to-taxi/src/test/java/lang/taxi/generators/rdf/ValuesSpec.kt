@@ -264,7 +264,7 @@ class ValuesSpec : DescribeSpec({
             concept DebtInstrument { Isin }
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               @Axiom("<https://ontology.acme.example/fi/hasIsin> min 1")
+               @OwlStatement("<https://ontology.acme.example/fi/hasIsin> min 1")
                Isin
             }
          """

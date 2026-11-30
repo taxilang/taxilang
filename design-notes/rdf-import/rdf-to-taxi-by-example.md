@@ -17,7 +17,7 @@ The ontology stays the source of truth and its owners change nothing. Each examp
 > [V-04](#v-04), [L-02](#l-02), [L-03](#l-03), [S-02](#s-02) and the examples that use `owl:someValuesFrom` or a
 > qualified count now follow [what Taxi does with an ontology's semantics](execute-preserve-defer.md). Each object
 > property is one relationship that concepts take part in, only `rdfs:range` and `owl:allValuesFrom` narrow a target,
-> and anything a restriction says that Taxi can't act on is kept as an `@Axiom`.
+> and anything a restriction says that Taxi can't act on is kept as an `@OwlStatement`.
 
 - :status[designed] Settled in earlier design sessions. The page restates it as an example.
 - :status[proposed] New on this page. A reasonable rule that still needs a decision.
@@ -62,11 +62,11 @@ What each OWL construct becomes, and how firm that answer is.
 | [V-05](#v-05) | A class that only wraps a value | Semantic type, by profile pin | :status[designed] |
 | [L-01](#l-01) | `owl:ObjectProperty` | `relationship` | :status[designed] |
 | [L-02](#l-02) | Property with no domain | Relationship with no source, that concepts take part in | :status[designed] |
-| [L-03](#l-03) | A restriction on a subclass | The concept takes part; `allValuesFrom` narrows; the rest is kept as `@Axiom` | :status[designed] |
+| [L-03](#l-03) | A restriction on a subclass | The concept takes part; `allValuesFrom` narrows; the rest is kept as `@OwlStatement` | :status[designed] |
 | [L-04](#l-04) | `rdfs:subPropertyOf` between object properties | Flat today, hierarchy wanted | :status[open] |
 | [L-05](#l-05) | `owl:inverseOf` | Two independent relationships | :status[deferred] |
 | [S-01](#s-01) | Named individuals of a closed class | `enum`, by profile pin | :status[designed] |
-| [S-02](#s-02) | `owl:unionOf` in a domain or range | No source or target, kept as `@Axiom` | :status[designed] |
+| [S-02](#s-02) | `owl:unionOf` in a domain or range | No source or target, kept as `@OwlStatement` | :status[designed] |
 | [S-03](#s-03) | Disjointness, defined classes, chains, `sameAs` | Nothing, counted in the report | :status[deferred] |
 | [N-01](#n-01) | IRI local names and labels | Taxi names | :status[proposed] |
 | [N-05](#n-05) | A new ontology release | Stable names, flagged breaks | :status[proposed] |
@@ -298,7 +298,7 @@ fi:Bond rdfs:subClassOf fi:DebtInstrument ,
 concept Bond inherits DebtInstrument {
    Isin
    MaturityDate?
-   @Axiom("<https://ontology.acme.example/fi/hasCallDate> some <http://www.w3.org/2001/XMLSchema#date>")
+   @OwlStatement("<https://ontology.acme.example/fi/hasCallDate> some <http://www.w3.org/2001/XMLSchema#date>")
    CallDate[]
 }
 ```
@@ -309,7 +309,7 @@ concept Bond inherits DebtInstrument {
 | Exactly one (`owl:cardinality 1`, or min 1 with max 1) | `Isin` | :status[designed] |
 | At most one (`owl:maxCardinality 1`) | `Isin?` | :status[designed] |
 | At least one (`owl:minCardinality 1`) | `Isin[]` | :status[designed] |
-| `owl:someValuesFrom`, or a qualified count on a class other than the range | No cardinality of its own; the restriction is kept as `@Axiom` | :status[designed] |
+| `owl:someValuesFrom`, or a qualified count on a class other than the range | No cardinality of its own; the restriction is kept as `@OwlStatement` | :status[designed] |
 | The property is an `owl:FunctionalProperty` | `Isin?` | :status[proposed] |
 | Only `rdfs:domain`, no cardinality anywhere | `Isin[]` | :status[open] |
 | Any other number ("exactly 2", "at least 3") | `Isin[]`, reported | :status[designed] |
@@ -317,7 +317,7 @@ concept Bond inherits DebtInstrument {
 #### Rules
 
 1. Members are emitted in IRI order of their source property.
-2. A member stated on a parent concept is not repeated on its children, unless the child narrows its cardinality or has an `@Axiom` to keep on it.
+2. A member stated on a parent concept is not repeated on its children, unless the child narrows its cardinality or has an `@OwlStatement` to keep on it.
 3. Several restrictions on the same property within one class are combined before the table is applied.
 4. `rdfs:domain` on a datatype property adds the member to the domain class, as if a restriction had been written there.
 
@@ -455,7 +455,7 @@ type Lei inherits Identifier
 
 @Iri("https://ontology.acme.example/fi/Bond")
 concept Bond inherits DebtInstrument {
-   @Axiom("<https://ontology.acme.example/fi/isIdentifiedBy> exactly 1 <https://ontology.acme.example/fi/Isin>")
+   @OwlStatement("<https://ontology.acme.example/fi/isIdentifiedBy> exactly 1 <https://ontology.acme.example/fi/Isin>")
    Identifier[]
 }
 
@@ -469,7 +469,7 @@ concept Bond inherits DebtInstrument {
 2. A collapsed class becomes a semantic type whose base comes from the range of its one value-carrying property. Its `@Iri` is the class IRI.
 3. Every subclass of a collapsed class collapses too, and inherits from its parent's type.
 4. An object property whose range has collapsed is no longer a link between two things. A restriction on it becomes a member, using the table in [V-02](#v-02). The member's type is the property's range, or the collapsed class an `owl:allValuesFrom` names.
-5. A qualified count only counts values of its class. `owl:onClass fi:Isin ; owl:qualifiedCardinality 1` says a bond has exactly one identifier that is an ISIN, not that its only identifier is an ISIN, so the member is `Identifier[]` and the restriction is kept as `@Axiom`. This reverses the reading agreed in the review of !694.
+5. A qualified count only counts values of its class. `owl:onClass fi:Isin ; owl:qualifiedCardinality 1` says a bond has exactly one identifier that is an ISIN, not that its only identifier is an ISIN, so the member is `Identifier[]` and the restriction is kept as `@OwlStatement`. This reverses the reading agreed in the review of !694.
 6. The value-carrying property and the linking property produce no declarations.
 
 #### Reported
@@ -572,7 +572,7 @@ concept BondIssuer inherits LegalEntity {}
 @Iri("https://ontology.acme.example/fi/Bond")
 concept Bond inherits DebtInstrument {
    hasIssuer -> BondIssuer?
-   @Axiom("<https://ontology.acme.example/fi/hasGuarantor> some <https://ontology.acme.example/fi/Bank>")
+   @OwlStatement("<https://ontology.acme.example/fi/hasGuarantor> some <https://ontology.acme.example/fi/Bank>")
    hasGuarantor
 }
 ```
@@ -582,14 +582,14 @@ concept Bond inherits DebtInstrument {
 
 1. Any restriction on a property, of any kind, makes the class take part in the relationship. It lists it on its own (`hasGuarantor`), unless it narrows it.
 2. Only `owl:allValuesFrom` narrows the target (`hasIssuer -> BondIssuer`), and only an unqualified count, or `owl:FunctionalProperty`, narrows the cardinality ([V-02](#v-02)).
-3. Everything else a restriction says is kept as `@Axiom`, in OWL Manchester syntax with full IRIs: `owl:someValuesFrom`, qualified counts (including `min 0`), `owl:hasValue`, and nested restrictions, unions or intersections in the filler.
+3. Everything else a restriction says is kept as `@OwlStatement`, in OWL Manchester syntax with full IRIs: `owl:someValuesFrom`, qualified counts (including `min 0`), `owl:hasValue`, and nested restrictions, unions or intersections in the filler.
 4. The new target must be the current target or a descendant of it. A union in `owl:allValuesFrom` can't be a narrowing, as the compiler only accepts a concept there.
-5. When an `owl:allValuesFrom` names a class unrelated to the target the class already has, or two parents narrow to unrelated classes, the narrowings that conflict are kept as `@Axiom`, and the class keeps the target it would otherwise have.
+5. When an `owl:allValuesFrom` names a class unrelated to the target the class already has, or two parents narrow to unrelated classes, the narrowings that conflict are kept as `@OwlStatement`, and the class keeps the target it would otherwise have.
 6. :status[rejected] The first version read `owl:someValuesFrom` and qualified counts as narrowings. That said things the ontology doesn't.
 
 #### Reported
 
-`RELATIONSHIP_PARTICIPATION`, `AXIOM_PRESERVED`, `RESTRICTION_REDUNDANT`, and `RELATIONSHIP_REFINEMENT_CONFLICT` for the conflicts in rule 5.
+`RELATIONSHIP_PARTICIPATION`, `OWL_STATEMENT_PRESERVED`, `RESTRICTION_REDUNDANT`, and `RELATIONSHIP_REFINEMENT_CONFLICT` for the conflicts in rule 5.
 
 ### L-04 · Sub-properties of links have nowhere to go yet
 
@@ -730,7 +730,7 @@ concept Bond inherits DebtInstrument {
 2. :status[proposed] A class defined with `owl:oneOf` qualifies without a pin, because the ontology itself has said the set is closed.
 3. Constants are named from the individual's local name and emitted in IRI order.
 4. As in [V-05](#v-05), a property that points at an enum becomes a member and produces no relationship.
-5. The qualified count above is on the property's own range, so it counts every value, and the member is `Currency`. On any other class it would be kept as `@Axiom` ([V-05](#v-05)).
+5. The qualified count above is on the property's own range, so it counts every value, and the member is `Currency`. On any other class it would be kept as `@OwlStatement` ([V-05](#v-05)).
 
 #### Reported
 
@@ -752,7 +752,7 @@ fi:hasObligor a owl:ObjectProperty ;
 
 ```taxi title="Expected out · Taxi"
 @Iri("https://ontology.acme.example/fi/hasObligor")
-@Axiom("Domain: <https://ontology.acme.example/fi/Bond> or <https://ontology.acme.example/fi/Loan>")
+@OwlStatement("Domain: <https://ontology.acme.example/fi/Bond> or <https://ontology.acme.example/fi/Loan>")
 relationship hasObligor -> LegalEntity[]
 
 @Iri("https://ontology.acme.example/fi/Bond")
@@ -769,14 +769,14 @@ concept Loan {
 
 #### Rules
 
-1. A union in the domain gives a relationship with no source. Each class in the union takes part in it, and the domain is kept as `@Axiom("Domain: …")`.
-2. A union in the range gives a relationship with no target, and the range is kept as `@Axiom("Range: …")`.
+1. A union in the domain gives a relationship with no source. Each class in the union takes part in it, and the domain is kept as `@OwlStatement("Domain: …")`.
+2. A union in the range gives a relationship with no target, and the range is kept as `@OwlStatement("Range: …")`.
 3. Intersections and complements in a domain or range are kept the same way.
 4. :status[rejected] The first version split a union domain into one relationship per member (`hasObligorOfBond`, `hasObligorOfLoan`). Those names aren't in the ontology.
 
 #### Reported
 
-`AXIOM_PRESERVED`. `UNION_RANGE_DROPPED` only when the profile's `missingRange` is used instead.
+`OWL_STATEMENT_PRESERVED`. `UNION_RANGE_DROPPED` only when the profile's `missingRange` is used instead.
 
 ### S-03 · Logic for reasoners is dropped and counted
 
@@ -807,7 +807,7 @@ fi:hasUltimateParent owl:propertyChainAxiom
 ```taxi title="Expected out · Taxi"
 @Iri("https://ontology.acme.example/fi/CoveredBond")
 concept CoveredBond inherits Bond {
-   @Axiom("<https://ontology.acme.example/fi/hasCollateralPool> some <https://ontology.acme.example/fi/CoverPool>")
+   @OwlStatement("<https://ontology.acme.example/fi/hasCollateralPool> some <https://ontology.acme.example/fi/CoverPool>")
    hasCollateralPool
 }
 
@@ -821,7 +821,7 @@ relationship controls: LegalEntity -> LegalEntity[]
 1. A defined class (`owl:equivalentClass` with an intersection) is imported as if it were written with `rdfs:subClassOf`. The concept gets the parents and restrictions. Nothing is ever classified into it automatically.
 2. `owl:equivalentClass` between two named classes is dropped. An alignment annotation is a candidate for later.
 3. Transitive, symmetric and reflexive markers are dropped. The relationship itself is still emitted.
-4. `owl:disjointWith`, `owl:propertyChainAxiom`, `owl:sameAs` and `owl:complementOf` are dropped. `owl:hasValue` is kept as `@Axiom` ([L-03](#l-03)), unless it names a literal value: a Taxi annotation can't hold the quotes Manchester syntax puts around a literal, so it's reported instead.
+4. `owl:disjointWith`, `owl:propertyChainAxiom`, `owl:sameAs` and `owl:complementOf` are dropped. `owl:hasValue` is kept as `@OwlStatement` ([L-03](#l-03)), unless it names a literal value: a Taxi annotation can't hold the quotes Manchester syntax puts around a literal, so it's reported instead.
 5. If applications depend on what a reasoner infers, run the importer over the ontology after reasoning. The inferred class hierarchy then arrives as plain `rdfs:subClassOf` and is covered by [C-03](#c-03).
 
 #### Reported
@@ -960,8 +960,8 @@ EMITTED
 COLLAPSED
   value classes             31     under 3 pinned roots
 
-PRESERVED AS @Axiom
-  AXIOM_PRESERVED           58
+PRESERVED AS @OwlStatement
+  OWL_STATEMENT_PRESERVED           58
 
 DROPPED AND COUNTED
   OBJECT_SUBPROPERTY_DROPPED   41
@@ -981,7 +981,7 @@ NEEDS A DECISION
 
 #### Rules
 
-1. Every axiom in the input ends up in exactly one bucket: emitted, collapsed, preserved as `@Axiom`, dropped, or needing a decision.
+1. Every axiom in the input ends up in exactly one bucket: emitted, collapsed, preserved as `@OwlStatement`, dropped, or needing a decision.
 2. Each line can be expanded to the list of IRIs behind it.
 3. The report is also written as JSON so CI can fail a build when a "needs a decision" count goes up.
 
@@ -1253,7 +1253,7 @@ Any RDF tool can expand that JSON-LD into statements. This is the acceptance tes
 4. **Instance identity ([R-02](#r-02)).** Do IRI templates belong in the import profile, on the concept, or on the model that satisfies it?
 5. **Nested results and relationships ([R-01](#r-01)).** How does a TaxiQL result shape say that a nested object is the target of a named relationship?
 6. **Relationship hierarchy ([L-04](#l-04)).** Syntax and planner behaviour for a relationship that specialises another. Wait for the first report's count before scheduling it.
-7. **Unions ([S-02](#s-02)).** Settled: no split. A union domain or range leaves the relationship without that end, and is kept as `@Axiom`.
+7. **Unions ([S-02](#s-02)).** Settled: no split. A union domain or range leaves the relationship without that end, and is kept as `@OwlStatement`.
 8. **SHACL as a second input.** Where an estate maintains SHACL shapes, they state cardinality and datatypes more directly than OWL restrictions do. No example here covers them.
 9. **Alignment.** An annotation for "equivalent to these other IRIs", distinct from `@Iri`, for `owl:equivalentClass` and `skos:exactMatch`.
 

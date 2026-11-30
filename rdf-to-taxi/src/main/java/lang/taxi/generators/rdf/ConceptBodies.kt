@@ -81,18 +81,18 @@ internal data class BodyParticipation(val property: IRI, val axioms: List<String
  *
  * - Only a restriction that limits every value is acted on: `owl:allValuesFrom` narrows a relationship's target, and an
  *   unqualified count (or `owl:FunctionalProperty`) sets a cardinality.  Anything else a restriction says is kept as
- *   an `@Axiom` on the line it qualifies.
+ *   an `@OwlStatement` on the line it qualifies.
  * - A member a parent already has isn't repeated, unless the child narrows its cardinality, or has axioms to keep on it.
  * - When parents disagree about a member's cardinality, the child restates it with the narrowest one.
- * - A restriction that would widen an inherited member's cardinality is kept as an `@Axiom`, and reported.
+ * - A restriction that would widen an inherited member's cardinality is kept as an `@OwlStatement`, and reported.
  * - A class whose restrictions use a relationship takes part in it, whatever kind of restriction it is.  It narrows
  *   the relationship (`isIssuedBy -> Insurer[]`) when the restrictions say something more specific about every value,
  *   and lists it on its own (`isIssuedBy`) otherwise.  The members of a union domain list it too.
  * - A narrowing must point to a concept that is the current target or a sub-class of it, and must not widen the
  *   cardinality.  A restriction that names an unrelated class, or would widen the cardinality, is kept as an
- *   `@Axiom`, reported, and the class keeps the target it would have without it.
+ *   `@OwlStatement`, reported, and the class keeps the target it would have without it.
  * - When parents narrow the same relationship differently, the child restates the most specific narrowing.
- *   When no narrowing is more specific than the others, the parents' narrowings are kept as `@Axiom`s instead,
+ *   When no narrowing is more specific than the others, the parents' narrowings are kept as `@OwlStatement`s instead,
  *   and reported.
  *
  * [hierarchy] holds only the classes that are concepts.
@@ -120,7 +120,7 @@ internal class ConceptBodies(
     * [target] is what they narrow the relationship to, or null when they say nothing about every value's class
     * and the relationship has no target.
     * [onlyLeftOut] are the `owl:allValuesFrom` classes that couldn't be used, and [cardinalityLeftOut] is true when
-    * the stated cardinality couldn't be: both are kept as `@Axiom`s.
+    * the stated cardinality couldn't be: both are kept as `@OwlStatement`s.
     * [actedOn] is true when a class or cardinality the class states for every value was used.
     */
    private class OwnRestriction(
@@ -241,7 +241,7 @@ internal class ConceptBodies(
 
    /**
     * Narrowings are worked out in passes.  When parents narrow a relationship in ways no child can reconcile,
-    * the parents' narrowings are kept as `@Axiom`s instead and the pass is repeated, until every concept compiles.
+    * the parents' narrowings are kept as `@OwlStatement`s instead and the pass is repeated, until every concept compiles.
     */
    private fun computeLinks(report: ImportReportBuilder): LinkPass {
       val leftOut = mutableSetOf<Pair<IRI, IRI>>()
@@ -324,7 +324,7 @@ internal class ConceptBodies(
                   ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT,
                   listOf(classIri.stringValue(), property.stringValue()) + fromParents.map { it.first.stringValue() },
                   detail = "${classIri.localName}'s parents narrow ${property.localName} to unrelated classes " +
-                     "(${parentTargets.joinToString(", ") { it.target.localName }}), so those narrowings are kept as @Axiom instead"
+                     "(${parentTargets.joinToString(", ") { it.target.localName }}), so those narrowings are kept as @OwlStatement instead"
                )
                val conflictingParents = fromParents.map { it.first }
                (conflictingParents + conflictingParents.flatMap { hierarchy.ancestors(it) }).forEach { ancestor ->
@@ -387,7 +387,7 @@ internal class ConceptBodies(
          report.add(
             ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT,
             listOf(classIri.stringValue(), property.stringValue()),
-            detail = "$reason, so it's kept as @Axiom instead"
+            detail = "$reason, so it's kept as @OwlStatement instead"
          )
       }
 
