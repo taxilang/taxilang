@@ -1,12 +1,13 @@
 ---
 title: Relationships without a fixed source
 description: A proposed change to the ontology spec. A relationship can be declared without a source, and the concepts that take part in it list it in their bodies, the way they list semantic types.
-status: designed
-updated: 2026-11-25
+status: implemented
+updated: 2026-11-30
 tags: [ontology, relationship, concept, rdf]
 ---
 
-This note proposes a change to [the ontology spec](spec.md) (draft v0.8). It comes from importing two large,
+This note proposes a change to [the ontology spec](spec.md) (draft v0.8). It was built in !702, with
+projection through `as` added in !703. It comes from importing two large,
 published ontologies, FIBO and QUDT, with the RDF importer (ORBI-73). It's written to be reviewed by
 someone who knows the spec but not the importer.
 
@@ -264,19 +265,19 @@ belong to the concept: `concept Loan { MaturityDate? }`. The proposal does the s
 
 | Item | Change | Status |
 |---|---|---|
-| [A-01](#a-01) | A relationship's source is optional | :status[designed] |
-| [A-02](#a-02) | A concept body can list a relationship it takes part in | :status[designed] |
-| [A-03](#a-03) | Which concepts take part in a relationship | :status[designed] |
-| [A-04](#a-04) | Restrictions apply where a concept takes part | :status[designed] |
-| [A-05](#a-05) | Realisation and traversal follow participation | :status[designed] |
-| [A-06](#a-06) | A relationship's target is optional | :status[designed] |
-| [A-07](#a-07) | A short name that's both a relationship and a type is ambiguous | :status[proposed] |
-| [A-08](#a-08) | A qualified relationship name can be narrowed | :status[proposed] |
-| [A-09](#a-09) | Following a relationship that has no target | :status[designed] |
+| [A-01](#a-01) | A relationship's source is optional | :status[implemented] |
+| [A-02](#a-02) | A concept body can list a relationship it takes part in | :status[implemented] |
+| [A-03](#a-03) | Which concepts take part in a relationship | :status[implemented] |
+| [A-04](#a-04) | Restrictions apply where a concept takes part | :status[implemented] |
+| [A-05](#a-05) | Realisation and traversal follow participation | :status[implemented] |
+| [A-06](#a-06) | A relationship's target is optional | :status[implemented] |
+| [A-07](#a-07) | A short name that's both a relationship and a type is ambiguous | :status[implemented] |
+| [A-08](#a-08) | A qualified relationship name can be narrowed | :status[implemented] |
+| [A-09](#a-09) | Following a relationship that has no target | :status[implemented] |
 
 ### A-01 · A relationship's source is optional
 
-:status[designed]
+:status[implemented]
 
 ```antlr
 relationshipDeclaration
@@ -297,7 +298,7 @@ meaning.
 
 ### A-02 · A concept body can list a relationship it takes part in
 
-:status[designed]
+:status[implemented]
 
 ```antlr
 conceptMember
@@ -330,7 +331,7 @@ with a message pointing at `-> T?`.
 
 ### A-03 · Which concepts take part in a relationship
 
-:status[designed]
+:status[implemented]
 
 A concept takes part in a relationship when any of these holds:
 
@@ -346,7 +347,7 @@ traverse it.
 
 ### A-04 · Restrictions apply where a concept takes part
 
-:status[designed]
+:status[implemented]
 
 C12 becomes: *the restricted name MUST be a relationship. Restricting it makes the enclosing concept take
 part in it.* Today, restricting a relationship whose source isn't the concept or an ancestor of it is an error
@@ -357,7 +358,7 @@ C13, C14 and C15 (narrowing target and cardinality, and conflicts between parent
 
 ### A-05 · Realisation and traversal follow participation
 
-:status[designed]
+:status[implemented]
 
 Where the spec says *the relationship's source*, it now means *a concept that takes part in the relationship*:
 
@@ -371,7 +372,7 @@ the declared scope type.
 
 ### A-06 · A relationship's target is optional
 
-:status[designed]
+:status[implemented]
 
 For properties with no range ([P-03](#p-03)), the target is optional too:
 
@@ -393,7 +394,7 @@ ontology doesn't state.
 
 ### A-07 · A short name that's both a relationship and a type is ambiguous
 
-:status[proposed]
+:status[implemented]
 
 Relationships are looked up before types in a concept body. If an imported type and a relationship share a
 short name, the type would lose without a word. Report it as an ambiguous name instead, and let the author
@@ -401,7 +402,7 @@ qualify it.
 
 ### A-08 · A qualified relationship name can be narrowed
 
-:status[proposed]
+:status[implemented]
 
 `fbc.isIssuedBy` works as a bare listing, but `fbc.isIssuedBy -> Issuer` doesn't parse: the narrowing form
 takes an identifier. Use a qualified name there too. Without it, two relationships with the same short name
@@ -409,7 +410,7 @@ can only be told apart with an import.
 
 ### A-09 · Following a relationship that has no target
 
-:status[designed]
+:status[implemented]
 
 A relationship with no target can be followed. An absent target means there's no declared constraint on
 what's at the other end. It doesn't mean the result is untyped: the type comes from the query.
@@ -542,8 +543,8 @@ What the spike found when it imported FIBO and QUDT with [A-01](#a-01) to [A-06]
 | Item | Finding | Status |
 |---|---|---|
 | [F-01](#f-01) | The proposal beats W-01 and W-03 on every count that matters | :status[designed] |
-| [F-02](#f-02) | Refinement conflicts came from misreading OWL, not from the proposal | :status[proposed] |
-| [F-03](#f-03) | Classes left out of relationships, by cause | :status[proposed] |
+| [F-02](#f-02) | Refinement conflicts came from misreading OWL, not from the proposal | :status[designed] |
+| [F-03](#f-03) | Classes left out of relationships, by cause | :status[designed] |
 
 ### F-01 · Counts
 
@@ -559,7 +560,7 @@ The compiler change was about 400 lines, with no grammar change needed for [A-02
 
 ### F-02 · Refinement conflicts
 
-:status[proposed]
+:status[designed]
 
 The spike reported 369 refinement conflicts in FIBO. The importer read `someValuesFrom`, qualified
 cardinality and `min 0` restrictions as narrowings, but they don't say what *every* value is. FIBO's object
@@ -586,7 +587,7 @@ The fix is E-04 and E-05 in [what Taxi does with an ontology's semantics](../rdf
 
 ### F-03 · Classes left out
 
-:status[proposed]
+:status[designed]
 
 With the spike's rule that every concept taking part needs a target, 228 FIBO classes were left out of a
 relationship they use. None of it came from the missing source:
@@ -594,7 +595,7 @@ relationship they use. None of it came from the missing source:
 | Cause | Classes | Kind |
 |---|---|---|
 | Removed by a refinement conflict ([F-02](#f-02)) | 39 | Importer |
-| Filler is a union of named classes | 51 | Importer: Taxi has unions |
+| Filler is a union of named classes | 51 | Importer: a relationship's ends must be single concepts |
 | Union, intersection, `oneOf` or enum fillers, other | 3 | Importer |
 | Several `someValuesFrom` naming unrelated classes | 36 | Ontology states no single target |
 | Filler is a nested restriction | 34 | Taxi can't name it |
