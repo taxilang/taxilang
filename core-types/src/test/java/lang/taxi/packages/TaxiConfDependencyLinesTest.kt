@@ -19,8 +19,8 @@ class TaxiConfDependencyLinesTest {
 version: 1.0.0
 dependencies: {
    "acme/common": "1.0.0"
-   // An unquoted key with a dot is read by HOCON as a nested object
-   org.test/base: "0.3.0",
+   // A comment
+   "org.test/base": "0.3.0",
    acme/git: "github:acme/git#main"
 }
 """

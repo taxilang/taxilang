@@ -26,11 +26,7 @@ data class ResolvedPackage(
     * The package's project. Its sources are under [TaxiPackageProject.packageRootPath].
     */
    val project: TaxiPackageProject,
-   val source: Source,
-   /**
-    * The resolved projects that need this package, directly or transitively.
-    */
-   val requiredBy: Set<PackageIdentifier>
+   val source: Source
 ) {
    val identifier: PackageIdentifier = project.identifier
 
@@ -54,17 +50,10 @@ data class DependencyProblem(
    val project: TaxiPackageProject,
    /** The `organisation/name` of the entry in the project's taxi.conf. */
    val dependency: ProjectName,
-   /** The version the entry asks for. */
-   val requestedVersion: String,
    val kind: Kind,
    val message: String,
    /** The 1-based line of the entry in the project's taxi.conf, when it could be found. */
-   val line: Int?,
-   /**
-    * For a problem with a transitive dependency, the packages from the entry down to the one
-    * with the problem. Empty when the problem is with the entry itself.
-    */
-   val path: List<PackageIdentifier> = emptyList()
+   val line: Int?
 ) {
    val severity: Severity = kind.severity
 
@@ -74,10 +63,7 @@ data class DependencyProblem(
       /** No repository has the package at this version. */
       NOT_FOUND(Severity.ERROR),
 
-      /** A repository refused the request (HTTP 401 or 403). */
-      NOT_AUTHORISED(Severity.ERROR),
-
-      /** The download failed for another reason, such as the repository being unreachable. */
+      /** The download failed, for example because the repository is unreachable or refused the request. */
       DOWNLOAD_FAILED(Severity.ERROR),
 
       /** The download isn't a usable Taxi package: a corrupt bundle, or a missing or invalid taxi.conf. */

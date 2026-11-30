@@ -8,14 +8,13 @@ import org.eclipse.aether.artifact.DefaultArtifact
 import org.eclipse.aether.impl.ArtifactDescriptorReader
 import org.eclipse.aether.impl.ArtifactResolver
 import org.eclipse.aether.impl.VersionResolver
-import org.eclipse.aether.resolution.ArtifactDescriptorException
+import org.eclipse.aether.repository.WorkspaceRepository
 import org.eclipse.aether.resolution.ArtifactDescriptorPolicy
 import org.eclipse.aether.resolution.ArtifactDescriptorPolicyRequest
 import org.eclipse.aether.resolution.ArtifactDescriptorRequest
 import org.eclipse.aether.resolution.ArtifactDescriptorResult
 import org.eclipse.aether.resolution.ArtifactRequest
 import org.eclipse.aether.resolution.ArtifactResolutionException
-import org.taxilang.packagemanager.WorkspaceProjects
 import org.taxilang.packagemanager.asDependency
 import org.taxilang.packagemanager.asRemoteRepository
 
@@ -55,32 +54,30 @@ class TaxiDescriptorReader(
          request.requestContext
       )
       val policy = getPolicy(session, artifact, request)
-      val workspaceProject = (session.workspaceReader as? WorkspaceProjects)?.find(request.artifact)
-      val project = if (workspaceProject != null) {
-         // A project in the workspace declares where its dependencies come from, as a pom does.
-         // Repositories declared by downloaded packages aren't used.
-         workspaceProject.repositories.forEach { result.addRepository(it.asRemoteRepository()) }
-         workspaceProject
-      } else {
-         try {
-            log().info("Attempting to resolve ${resolveRequest.artifact}")
-            val resolveResult = artifactResolver.resolveArtifact(session, resolveRequest)
-            TaxiProjectLoader(resolveResult.artifact.file.toPath()).load()
-         } catch (e: ArtifactResolutionException) {
-            if ((policy and ArtifactDescriptorPolicy.IGNORE_MISSING) != 0) {
-               return result
-            } else {
-               throw (e)
-            }
-         } catch (e: Exception) {
-            // The taxi.conf was found, but can't be read.
-            if ((policy and ArtifactDescriptorPolicy.IGNORE_INVALID) != 0) {
-               log().warn("The taxi.conf of ${request.artifact} is invalid: ${e::class.java.simpleName} - ${e.message}")
-               result.addException(e)
-               return result
-            } else {
-               throw ArtifactDescriptorException(result, "The taxi.conf of ${request.artifact} is invalid: ${e.message}", e)
-            }
+      val project = try {
+         log().info("Attempting to resolve ${resolveRequest.artifact}")
+         val resolveResult = artifactResolver.resolveArtifact(session, resolveRequest)
+         val project = TaxiProjectLoader(resolveResult.artifact.file.toPath()).load()
+         if (resolveResult.repository is WorkspaceRepository) {
+            // A project in the workspace declares where its dependencies come from, as a pom does.
+            // Repositories declared by downloaded packages aren't used.
+            project.repositories.forEach { result.addRepository(it.asRemoteRepository()) }
+         }
+         project
+      } catch (e: ArtifactResolutionException) {
+         if ((policy and ArtifactDescriptorPolicy.IGNORE_MISSING) != 0) {
+            return result
+         } else {
+            throw (e)
+         }
+      } catch (e: Exception) {
+         // The taxi.conf was found, but can't be read.
+         if ((policy and ArtifactDescriptorPolicy.IGNORE_INVALID) != 0) {
+            log().warn("The taxi.conf of ${request.artifact} is invalid: ${e::class.java.simpleName} - ${e.message}")
+            result.addException(e)
+            return result
+         } else {
+            throw e
          }
       }
       project.dependencyPackages.forEach { packageIdentifier ->

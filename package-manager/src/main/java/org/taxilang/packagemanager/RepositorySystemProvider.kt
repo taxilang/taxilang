@@ -3,8 +3,6 @@ package org.taxilang.packagemanager
 import lang.taxi.packages.PackageIdentifier
 import lang.taxi.packages.ProjectName
 import lang.taxi.packages.TaxiPackageProject
-import lang.taxi.packages.TaxiProjectLoader
-import lang.taxi.utils.log
 import org.eclipse.aether.DefaultRepositorySystemSession
 import org.eclipse.aether.RepositorySystem
 import org.eclipse.aether.RepositorySystemSession
@@ -37,6 +35,7 @@ import org.taxilang.packagemanager.repository.git.GitVersionResolver
 import org.taxilang.packagemanager.repository.nexus.NexusLayoutFactory
 import org.taxilang.packagemanager.repository.nexus.NexusTransportFactory
 import java.io.File
+import java.nio.file.Path
 import kotlin.io.path.isDirectory
 
 object RepositorySystemProvider {
@@ -74,7 +73,7 @@ object RepositorySystemProvider {
          )
          // Keep the nodes that lose a conflict in the graph. PackageManager reads them to report
          // conflicts, and filters them out before downloading anything.
-         setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, ConflictResolver.Verbosity.FULL)
+         setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, ConflictResolver.Verbosity.STANDARD)
 
          // MavenRepositorySystemUtils.newSession() sets these — replicate what's needed
          setChecksumPolicy(null)          // uses default
@@ -146,56 +145,43 @@ class TaxiRepositorySystemSupplier(private val transportFactories: Map<String, T
 }
 
 /**
- * The projects that are open in a workspace, which are used in place of a downloaded package.
+ * Answers Aether's requests for a package with a project that is open in the workspace, in place of a download.
  *
  * A project that is being resolved is matched by organisation and name alone: a workspace holds one
  * version of a package, so it satisfies a dependency on any version. Other projects are looked up
  * through the [TaxiWorkspaceReader], if there is one.
- *
- * This is set as the session's Aether WorkspaceReader so that it travels with the session, but
- * [org.taxilang.packagemanager.layout.TaxiDescriptorReader] and [PackageManager] ask it for projects directly.
  */
 internal class WorkspaceProjects(
    projects: List<TaxiPackageProject>,
    private val reader: TaxiWorkspaceReader?
 ) : WorkspaceReader {
    private val repository = WorkspaceRepository("taxi-workspace")
-   private val projectsByName: Map<ProjectName, TaxiPackageProject> = projects.associateBy { it.identifier.name }
-   private val projectsFromReader = mutableMapOf<PackageIdentifier, TaxiPackageProject?>()
-
-   fun find(name: ProjectName, version: String): TaxiPackageProject? {
-      return projectsByName[name] ?: findWithReader(PackageIdentifier(name, version))
-   }
-
-   fun find(artifact: Artifact): TaxiPackageProject? = find(artifact.projectName(), artifact.requestedVersionOrVersion())
-
-   private fun findWithReader(identifier: PackageIdentifier): TaxiPackageProject? {
-      if (reader == null) {
-         return null
-      }
-      return projectsFromReader.getOrPut(identifier) {
-         val path = reader.findPackage(identifier) ?: return@getOrPut null
-         val taxiConf = if (path.isDirectory()) path.resolve("taxi.conf") else path
-         try {
-            TaxiProjectLoader(taxiConf).load()
-         } catch (e: Exception) {
-            log().warn("Failed to read the workspace project at $taxiConf: ${e::class.java.simpleName} - ${e.message}")
-            null
-         }
+   private val taxiConfByName: Map<ProjectName, Path> = projects.associate { project ->
+      project.identifier.name to requireNotNull(project.taxiConfFile) {
+         "${project.identifier.id} has no taxi.conf file, so its dependencies can't be resolved"
       }
    }
 
    override fun getRepository(): WorkspaceRepository = repository
 
    override fun findArtifact(artifact: Artifact): File? {
-      // Only the taxi.conf of a workspace project is a file. Its sources are read from the project's directory.
-      if (artifact.extension != TaxiArtifactType.TAXI_CONF_FILE.extension) {
-         return null
+      val taxiConf = findTaxiConf(artifact) ?: return null
+      return when (artifact.extension) {
+         TaxiArtifactType.TAXI_CONF_FILE.extension -> taxiConf.toFile()
+         // The project's directory stands in for its bundle
+         TaxiArtifactType.TAXI_PROJECT_BUNDLE.extension -> taxiConf.parent.toFile()
+         else -> null
       }
-      return find(artifact)?.taxiConfFile?.toFile()
    }
 
    override fun findVersions(artifact: Artifact): List<String> {
-      return if (find(artifact) != null) listOf(artifact.version) else emptyList()
+      return if (findTaxiConf(artifact) != null) listOf(artifact.version) else emptyList()
+   }
+
+   private fun findTaxiConf(artifact: Artifact): Path? {
+      val name = ProjectName(artifact.groupId, artifact.artifactId)
+      return taxiConfByName[name]
+         ?: reader?.findPackage(PackageIdentifier(name, artifact.version))
+            ?.let { path -> if (path.isDirectory()) path.resolve("taxi.conf") else path }
    }
 }

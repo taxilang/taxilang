@@ -14,19 +14,17 @@ import org.eclipse.aether.RepositorySystem
 import org.eclipse.aether.RepositorySystemSession
 import org.eclipse.aether.artifact.DefaultArtifact
 import org.eclipse.aether.collection.CollectRequest
-import org.eclipse.aether.collection.DependencyCollectionException
-import org.eclipse.aether.artifact.Artifact
 import org.eclipse.aether.graph.Dependency
+import org.eclipse.aether.graph.DependencyFilter
 import org.eclipse.aether.graph.DependencyNode
 import org.eclipse.aether.installation.InstallRequest
 import org.eclipse.aether.repository.LocalRepository
 import org.eclipse.aether.repository.RemoteRepository
-import org.eclipse.aether.resolution.ArtifactRequest
-import org.eclipse.aether.resolution.ArtifactResolutionException
-import org.eclipse.aether.resolution.ArtifactResult
-import org.eclipse.aether.transfer.ArtifactNotFoundException
+import org.eclipse.aether.repository.WorkspaceRepository
+import org.eclipse.aether.resolution.DependencyRequest
+import org.eclipse.aether.resolution.DependencyResolutionException
 import org.eclipse.aether.util.graph.transformer.ConflictResolver
-import org.taxilang.packagemanager.repository.nexus.HttpRequestFailedException
+import org.eclipse.aether.util.graph.visitor.PathRecordingDependencyVisitor
 import org.taxilang.packagemanager.layout.TaxiArtifactType
 import org.taxilang.packagemanager.repository.git.ArtifactExtensions
 import org.taxilang.packagemanager.repository.git.GitRepositorySupport
@@ -35,7 +33,6 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
-import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.exists
@@ -133,187 +130,147 @@ class PackageManager(
     * from resolving.
     */
    fun resolve(projects: List<TaxiPackageProject>): DependencyResolution {
-      val roots = projects.distinctBy { it.identifier.name }
-      log().info("Resolving dependencies for ${roots.joinToString { it.identifier.id }}")
-      val workspace = WorkspaceProjects(roots, workspaceReader)
-      val session = DefaultRepositorySystemSession(repositorySystemSession).apply {
-         setWorkspaceReader(workspace)
-      }
+      log().info("Resolving dependencies for ${projects.joinToString { it.identifier.id }}")
+      val projectsByName = projects.associateBy { it.identifier.name }
+      val session = DefaultRepositorySystemSession(repositorySystemSession)
+         .setWorkspaceReader(WorkspaceProjects(projects, workspaceReader))
 
       // The projects are direct dependencies of a synthetic root, as the modules of a Maven reactor are.
       // That puts each of them nearer the root than anything that depends on them.
-      val request = CollectRequest().apply {
-         rootArtifact = DefaultArtifact(SYNTHETIC_ROOT_GROUP, SYNTHETIC_ROOT_NAME, "", "0")
-         dependencies = roots.map { it.identifier.asDependency() }
+      val collectRequest = CollectRequest().apply {
+         rootArtifact = DefaultArtifact("taxi.workspace", "workspace", "", "0")
+         dependencies = projects.map { it.identifier.asDependency() }
          repositories = defaultRepositories
       }
-      val graph = try {
-         DependencyGraph(repositorySystem.collectDependencies(session, request).root)
-      } catch (e: DependencyCollectionException) {
-         throw IllegalStateException(
-            "Failed to collect dependencies for ${roots.joinToString { it.identifier.id }}: ${e.message}", e
-         )
-      }
-      val rootNames = roots.map { it.identifier.name }.toSet()
-
-      val loaded = mutableMapOf<ProjectName, Pair<TaxiPackageProject, ResolvedPackage.Source>>()
-      val failures = mutableMapOf<ProjectName, Failure>()
-      val artifactRequests = IdentityHashMap<ArtifactRequest, ProjectName>()
-      graph.selected.filterKeys { it !in rootNames }.forEach { (name, node) ->
-         val workspaceProject = workspace.find(name, node.requestedVersion())
-         if (workspaceProject != null) {
-            loaded[name] = workspaceProject to ResolvedPackage.Source.WORKSPACE
-         } else {
-            artifactRequests[bundleRequest(node)] = name
-         }
+      // The graph keeps the nodes that lost a conflict, so that they can be reported. Don't download them.
+      val request = DependencyRequest(collectRequest, DependencyFilter { node, _ -> node.winner() == null })
+      val result = try {
+         repositorySystem.resolveDependencies(session, request)
+      } catch (e: DependencyResolutionException) {
+         // Thrown when any artifact fails. The result still holds the graph, and the artifacts that resolved.
+         e.result?.takeIf { it.root != null }
+            ?: throw IllegalStateException("Failed to collect dependencies: ${e.message}", e)
       }
 
-      val artifactResults = try {
-         repositorySystem.resolveArtifacts(session, artifactRequests.keys)
-      } catch (e: ArtifactResolutionException) {
-         e.results
-      }
-      artifactResults.forEach { result ->
-         val name = artifactRequests.getValue(result.request)
-         val identifier = PackageIdentifier(name, result.request.artifact.version)
-         val file = result.artifact?.file
-         if (file == null) {
-            failures[name] = downloadFailure(identifier, result)
-         } else {
+      val packages = mutableListOf<ResolvedPackage>()
+      val failures = IdentityHashMap<DependencyNode, Failure>()
+      result.artifactResults
+         .filter { it.request.dependencyNode.projectName() !in projectsByName }
+         .forEach { artifactResult ->
+            val node = artifactResult.request.dependencyNode
+            val identifier = PackageIdentifier(node.projectName(), node.artifact.version)
             try {
-               loaded[name] = loadDownloadedProject(file) to ResolvedPackage.Source.REPOSITORY
+               when {
+                  artifactResult.isResolved -> packages += ResolvedPackage(
+                     loadProject(artifactResult.artifact.file),
+                     if (artifactResult.repository is WorkspaceRepository) ResolvedPackage.Source.WORKSPACE else ResolvedPackage.Source.REPOSITORY
+                  )
+
+                  artifactResult.isMissing -> failures[node] = Failure(
+                     DependencyProblem.Kind.NOT_FOUND,
+                     "${identifier.id} was not found in ${repositoryNames(node)}."
+                  )
+
+                  else -> failures[node] = Failure(
+                     DependencyProblem.Kind.DOWNLOAD_FAILED,
+                     "${identifier.id} could not be downloaded from ${repositoryNames(node)}: ${artifactResult.exceptions.lastOrNull()?.message}"
+                  )
+               }
             } catch (e: Exception) {
                log().warn("${identifier.id} is not a usable taxi package: ${e::class.java.simpleName} - ${e.message}")
-               failures[name] = Failure(
+               failures[node] = Failure(
                   DependencyProblem.Kind.INVALID_PACKAGE,
                   "${identifier.id} is not a usable Taxi package: ${e.message}"
                )
             }
          }
-      }
 
-      val problems = roots.flatMap { root -> findProblems(root, graph, rootNames, loaded, failures) }
-      val requiredBy = mutableMapOf<ProjectName, MutableSet<PackageIdentifier>>()
-      roots.forEach { root ->
-         graph.reachableFrom(root.identifier.name).forEach { name ->
-            requiredBy.getOrPut(name) { linkedSetOf() }.add(root.identifier)
+      val problems = failureProblems(result.root, projectsByName, failures) +
+         result.root.children.flatMap { projectNode ->
+            conflictProblems(result.root, projectNode, projectsByName)
          }
-      }
-      val packages = loaded.map { (name, loadedProject) ->
-         val (project, source) = loadedProject
-         ResolvedPackage(project, source, requiredBy[name].orEmpty())
-      }
       return DependencyResolution(packages, problems)
    }
 
-   private fun findProblems(
-      root: TaxiPackageProject,
-      graph: DependencyGraph,
-      rootNames: Set<ProjectName>,
-      loaded: Map<ProjectName, Pair<TaxiPackageProject, ResolvedPackage.Source>>,
-      failures: Map<ProjectName, Failure>
+   /**
+    * A problem for each taxi.conf entry that leads to a package that failed.
+    * A path in the graph is: the synthetic root, a project, one of its taxi.conf entries, and anything that entry brings in.
+    */
+   private fun failureProblems(
+      root: DependencyNode,
+      projectsByName: Map<ProjectName, TaxiPackageProject>,
+      failures: Map<DependencyNode, Failure>
    ): List<DependencyProblem> {
-      val rootNode = graph.selected[root.identifier.name] ?: return emptyList()
-      val lines = root.taxiConfFile?.let { TaxiConfDependencyLines.read(it) }.orEmpty()
-      val problems = mutableListOf<DependencyProblem>()
-      rootNode.children.forEach { declared ->
-         val name = declared.projectName()
-         val requestedVersion = declared.requestedVersion()
-         val selected = graph.selected[name] ?: return@forEach
-         val selectedVersion = selected.artifact.version
-         fun problem(kind: DependencyProblem.Kind, message: String, path: List<PackageIdentifier> = emptyList()) =
-            DependencyProblem(root, name, requestedVersion, kind, message, lines[name.id], path)
-
-         val workspaceProject = loaded[name]?.takeIf { it.second == ResolvedPackage.Source.WORKSPACE }?.first
-         when {
-            name in rootNames || workspaceProject != null -> {
-               val usedVersion = workspaceProject?.version ?: selectedVersion
-               if (usedVersion != requestedVersion) {
-                  problems += problem(
-                     DependencyProblem.Kind.REPLACED_BY_WORKSPACE_PROJECT,
-                     "Using ${name.id} $usedVersion from this workspace. This project asked for $requestedVersion."
-                  )
-               }
-            }
-
-            selectedVersion != declared.artifact.version -> {
-               val requiredBy = graph.parentsOf(name).filter { it != root.identifier }
-               val requiredByText = if (requiredBy.isEmpty()) "" else ", required by ${requiredBy.joinToString { it.id }}"
-               problems += problem(
-                  DependencyProblem.Kind.VERSION_CONFLICT,
-                  "Using ${name.id} $selectedVersion$requiredByText. This project asked for $requestedVersion."
-               )
-            }
+      val pathsToFailures = PathRecordingDependencyVisitor { node, _ -> (node.winner() ?: node) in failures }
+      root.accept(pathsToFailures)
+      return pathsToFailures.paths.map { path ->
+         val project = projectsByName.getValue(path[1].projectName())
+         val failed = path.last()
+         val failure = failures.getValue(failed.winner() ?: failed)
+         val through = path.subList(2, path.size - 1)
+         val message = if (through.isEmpty()) {
+            failure.message
+         } else {
+            "${failure.message} It is required through ${through.joinToString(" → ") { it.packageId() }}."
          }
-
-         // Problems with this dependency, or with anything it brings in. Another workspace project
-         // reports its own dependencies, so don't walk into those.
-         if (name !in rootNames) {
-            graph.pathsFrom(name, stopAt = rootNames).forEach { path ->
-               val failure = failures[path.last().name] ?: return@forEach
-               if (path.size == 1) {
-                  problems += problem(failure.kind, failure.message)
-               } else {
-                  val through = path.dropLast(1).joinToString(" → ") { it.id }
-                  problems += problem(failure.kind, "${failure.message} It is required through $through.", path)
-               }
-            }
-         }
+         problem(project, path[2], failure.kind, message)
       }
-      return problems
    }
 
-   private fun loadDownloadedProject(file: File): TaxiPackageProject {
-      val path = processArchive(file)
-      val taxiConf = path.resolve("taxi.conf")
-      require(taxiConf.exists()) { "it has no taxi.conf" }
-      return TaxiProjectLoader(taxiConf).load()
-   }
-
-   private fun downloadFailure(identifier: PackageIdentifier, result: ArtifactResult): Failure {
-      val exceptions = result.exceptions
-      val httpStatuses = exceptions
-         .flatMap { exception -> generateSequence<Throwable>(exception) { it.cause }.toList() }
-         .filterIsInstance<HttpRequestFailedException>()
-         .map { it.response.status.code }
-      val repositories = result.request.repositories.map { it.id }
-         .ifEmpty { listOf("the local cache") }
-         .joinToString()
-      return when {
-         httpStatuses.any { it == 401 || it == 403 } -> Failure(
-            DependencyProblem.Kind.NOT_AUTHORISED,
-            "Not authorised to download ${identifier.id} (tried $repositories)."
-         )
-
-         exceptions.all { it is ArtifactNotFoundException } -> Failure(
-            DependencyProblem.Kind.NOT_FOUND,
-            "${identifier.id} was not found in $repositories."
-         )
-
-         else -> {
-            val cause = exceptions.firstOrNull { it !is ArtifactNotFoundException }?.message
-            Failure(
-               DependencyProblem.Kind.DOWNLOAD_FAILED,
-               "${identifier.id} could not be downloaded from $repositories: $cause."
+   /**
+    * A warning for each taxi.conf entry of the project that asked for one version of a package, and got another.
+    */
+   private fun conflictProblems(
+      root: DependencyNode,
+      projectNode: DependencyNode,
+      projectsByName: Map<ProjectName, TaxiPackageProject>
+   ): List<DependencyProblem> {
+      val project = projectsByName.getValue(projectNode.projectName())
+      return projectNode.children.mapNotNull { entry ->
+         val winner = entry.winner()?.takeIf { it.artifact.version != entry.artifact.version }
+            ?: return@mapNotNull null
+         val used = "${winner.projectName().id} ${winner.artifact.version}"
+         val askedFor = "This project asked for ${entry.requestedVersion()}."
+         if (winner.projectName() in projectsByName) {
+            problem(
+               project, entry, DependencyProblem.Kind.REPLACED_BY_WORKSPACE_PROJECT,
+               "Using $used from this workspace. $askedFor"
+            )
+         } else {
+            val pathToWinner = PathRecordingDependencyVisitor { node, _ -> node === winner }
+            root.accept(pathToWinner)
+            val requiredBy = pathToWinner.paths.first().let { path -> path[path.size - 2] }
+            problem(
+               project, entry, DependencyProblem.Kind.VERSION_CONFLICT,
+               "Using $used, required by ${requiredBy.packageId()}. $askedFor"
             )
          }
       }
    }
 
-   private fun bundleRequest(node: DependencyNode): ArtifactRequest {
-      return ArtifactRequest(
-         DefaultArtifact(
-            node.artifact.groupId,
-            node.artifact.artifactId,
-            node.artifact.classifier,
-            TaxiArtifactType.TAXI_PROJECT_BUNDLE.extension,
-            node.artifact.version,
-            node.artifact.properties,
-            node.artifact.file
-         ),
-         node.repositories,
-         node.requestContext
-      )
+   private fun problem(
+      project: TaxiPackageProject,
+      entry: DependencyNode,
+      kind: DependencyProblem.Kind,
+      message: String
+   ): DependencyProblem {
+      val name = entry.projectName()
+      val line = project.taxiConfFile?.let { TaxiConfDependencyLines.read(it)[name.id] }
+      return DependencyProblem(project, name, kind, message, line)
+   }
+
+   private fun repositoryNames(node: DependencyNode): String {
+      return node.repositories.map { it.id }.ifEmpty { listOf("the local cache") }.joinToString()
+   }
+
+   /**
+    * Loads the project at a resolved artifact, which is either a downloaded bundle, or the directory of a
+    * project in the workspace.
+    */
+   private fun loadProject(file: File): TaxiPackageProject {
+      val taxiConf = processArchive(file).resolve("taxi.conf")
+      require(taxiConf.exists()) { "it has no taxi.conf" }
+      return TaxiProjectLoader(taxiConf).load()
    }
 
    private data class Failure(val kind: DependencyProblem.Kind, val message: String)
@@ -367,9 +324,6 @@ class PackageManager(
    }
 
    companion object {
-      private const val SYNTHETIC_ROOT_GROUP = "taxi.workspace"
-      private const val SYNTHETIC_ROOT_NAME = "workspace"
-
       fun withDefaultRepositorySystem(config: ImporterConfig, workspaceReader: TaxiWorkspaceReader? = null): PackageManager {
          val (system, session) = RepositorySystemProvider.build()
          return PackageManager(config, system, session, workspaceReader = workspaceReader)
@@ -377,7 +331,13 @@ class PackageManager(
    }
 }
 
-fun PackageIdentifier.asDependency(file: Path? = null, extension: String? = null): Dependency {
+/**
+ * A dependency on the package's bundle (its taxi.conf and sources).
+ */
+fun PackageIdentifier.asDependency(
+   file: Path? = null,
+   extension: String = TaxiArtifactType.TAXI_PROJECT_BUNDLE.extension
+): Dependency {
    return Dependency(
       DefaultArtifact(
          this.name.organisation,
@@ -411,91 +371,15 @@ internal fun Repository.asRemoteRepository(): RemoteRepository {
    return RemoteRepository.Builder(name, NexusTransportFactory.REPO_TYPE, url).build()
 }
 
-internal fun DependencyNode.projectName(): ProjectName = artifact.projectName()
-internal fun Artifact.projectName(): ProjectName = ProjectName(groupId, artifactId)
+internal fun DependencyNode.projectName(): ProjectName = ProjectName(artifact.groupId, artifact.artifactId)
+private fun DependencyNode.packageId(): String = PackageIdentifier(projectName(), artifact.version).id
 
 /**
- * The version a taxi.conf asked for. Falls back to the artifact's version.
+ * The version a taxi.conf asked for. The artifact's own version is replaced for a git dependency, once it's cloned.
  */
-internal fun DependencyNode.requestedVersion(): String = artifact.requestedVersionOrVersion()
-internal fun Artifact.requestedVersionOrVersion(): String = properties[ArtifactExtensions.REQUESTED_VERSION] ?: version
+private fun DependencyNode.requestedVersion(): String = artifact.properties[ArtifactExtensions.REQUESTED_VERSION] ?: artifact.version
 
 /**
- * A collected dependency graph, after conflicts have been mediated.
- *
- * The conflict resolver runs in its full verbose mode, which keeps the nodes that lost a conflict
- * (marked with the node that won). That keeps every "A depends on B" edge, which is needed to say
- * which taxi.conf entry a problem belongs to.
+ * The node that was selected over this one, if this node lost a version conflict (or is a duplicate).
  */
-internal class DependencyGraph(root: DependencyNode) {
-   /**
-    * The node selected for each package: one per package.
-    */
-   val selected: Map<ProjectName, DependencyNode>
-
-   init {
-      val selected = linkedMapOf<ProjectName, DependencyNode>()
-      val visited = Collections.newSetFromMap(IdentityHashMap<DependencyNode, Boolean>())
-      val queue = ArrayDeque(root.children)
-      while (queue.isNotEmpty()) {
-         val node = queue.removeFirst()
-         if (!visited.add(node) || node.lostConflict()) {
-            continue
-         }
-         selected.putIfAbsent(node.projectName(), node)
-         queue.addAll(node.children)
-      }
-      this.selected = selected
-   }
-
-   private fun DependencyNode.lostConflict(): Boolean = data.containsKey(ConflictResolver.NODE_DATA_WINNER)
-
-   private fun dependenciesOf(name: ProjectName): List<ProjectName> {
-      return selected[name]?.children.orEmpty().map { it.projectName() }.filter { it in selected }
-   }
-
-   private fun identifierOf(name: ProjectName) = PackageIdentifier(name, selected.getValue(name).artifact.version)
-
-   /**
-    * The packages that depend directly on the selected version of the package.
-    */
-   fun parentsOf(name: ProjectName): List<PackageIdentifier> {
-      return selected.filter { (_, node) ->
-         node.children.any { child -> child.projectName() == name && !child.lostConflict() }
-      }.keys.map { identifierOf(it) }
-   }
-
-   /**
-    * Everything the package needs, directly or transitively. Doesn't include the package.
-    */
-   fun reachableFrom(name: ProjectName): Set<ProjectName> {
-      val reached = linkedSetOf<ProjectName>()
-      val queue = ArrayDeque(dependenciesOf(name))
-      while (queue.isNotEmpty()) {
-         val next = queue.removeFirst()
-         if (next != name && reached.add(next)) {
-            queue.addAll(dependenciesOf(next))
-         }
-      }
-      return reached
-   }
-
-   /**
-    * A path from the package to itself and to each package it needs, not passing through [stopAt].
-    * Each package appears once, by the first path found to it.
-    */
-   fun pathsFrom(name: ProjectName, stopAt: Set<ProjectName>): List<List<PackageIdentifier>> {
-      val paths = mutableListOf<List<PackageIdentifier>>()
-      val visited = mutableSetOf<ProjectName>()
-      fun visit(current: ProjectName, pathSoFar: List<PackageIdentifier>) {
-         if (current in stopAt || current !in selected || !visited.add(current)) {
-            return
-         }
-         val path = pathSoFar + identifierOf(current)
-         paths += path
-         dependenciesOf(current).forEach { visit(it, path) }
-      }
-      visit(name, emptyList())
-      return paths
-   }
-}
+private fun DependencyNode.winner(): DependencyNode? = data[ConflictResolver.NODE_DATA_WINNER] as DependencyNode?

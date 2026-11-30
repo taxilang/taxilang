@@ -8,7 +8,6 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import lang.taxi.packages.PackageIdentifier
 import lang.taxi.packages.ProjectName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -51,7 +50,6 @@ class WorkspaceDependencyResolutionTest {
       resolution.packages.map { it.identifier.id }.shouldContainExactly("acme/common/1.0.0")
       val common = resolution.packages.single()
       common.source.shouldBe(ResolvedPackage.Source.REPOSITORY)
-      common.requiredBy.map { it.id }.shouldContainExactlyInAnyOrder("acme/orders/1.0.0", "acme/billing/1.0.0")
       common.project.packageRootPath!!.resolve("src/types.taxi").exists().shouldBe(true)
    }
 
@@ -78,7 +76,6 @@ class WorkspaceDependencyResolutionTest {
       problem.severity.shouldBe(DependencyProblem.Severity.WARNING)
       problem.project.identifier.id.shouldBe("acme/billing/1.0.0")
       problem.dependency.shouldBe(ProjectName("acme", "common"))
-      problem.requestedVersion.shouldBe("2.0.0")
       problem.message.shouldBe("Using acme/common 1.0.0, required by acme/orders/1.0.0. This project asked for 2.0.0.")
       problem.line.shouldBe(lineOf(billingConf, "acme/common"))
    }
@@ -140,9 +137,7 @@ class WorkspaceDependencyResolutionTest {
          .resolve(listOf(loadProject(ordersConf), loadProject(commonConf)))
 
       resolution.problems.shouldBeEmpty()
-      val base = resolution.packages.single()
-      base.identifier.id.shouldBe("acme/base/1.0.0")
-      base.requiredBy.map { it.id }.shouldContainExactlyInAnyOrder("acme/orders/1.0.0", "acme/common/1.1.0")
+      resolution.packages.single().identifier.id.shouldBe("acme/base/1.0.0")
    }
 
    @Test
@@ -166,7 +161,6 @@ class WorkspaceDependencyResolutionTest {
       problem.dependency.shouldBe(ProjectName("acme", "missing"))
       problem.message.shouldBe("acme/missing/3.0.0 was not found in test-remote.")
       problem.line.shouldBe(lineOf(ordersConf, "acme/missing"))
-      problem.path.shouldBeEmpty()
 
       // The single-project call, used by the CLI, fails
       val exception = shouldThrow<TaxiDependencyResolutionException> { packageManager.fetchDependencies(orders) }
@@ -188,10 +182,6 @@ class WorkspaceDependencyResolutionTest {
       problem.dependency.shouldBe(ProjectName("acme", "common"))
       problem.message.shouldBe("acme/base/0.3.0 was not found in test-remote. It is required through acme/common/1.0.0.")
       problem.line.shouldBe(lineOf(ordersConf, "acme/common"))
-      problem.path.shouldContainExactly(
-         PackageIdentifier.fromId("acme/common/1.0.0"),
-         PackageIdentifier.fromId("acme/base/0.3.0")
-      )
    }
 
    @Test
