@@ -572,10 +572,40 @@ Resolution:
 2. If the scope's model realises `worksFor`, the expression resolves within that instance: against the bound or unique nested target path, or against the model itself if realised flat. Nothing is invoked.
 3. Otherwise the expression is a planner target: *a model that realises `worksFor`, reachable from the scope's facts*. This is the existing discovery mechanism with a new kind of target (the set of realising models, per §3.6) rather than a type. An operation is an eligible provider iff its parameters are constructible from the scope's facts under the existing rules **and** it returns a single realiser (or `realiser[]` only when the relationship's target is `[]`). The planner does not post-filter a collection of realisers by identity; that requires the deferred concept-identity design. The planner invokes read operations as it does for any projected field; it cannot invoke mutations because traversal only occurs inside `find`/`stream`/`map`. Only realisers whose target end satisfies the effective target for the scope are eligible. More than one eligible realiser reachable → `RELATIONSHIP_TRAVERSAL_AMBIGUOUS` (narrow with `using { }`); none → `RELATIONSHIP_NO_REALISATION`.
 4. A relationship is never invoked and takes no arguments. `worksFor(...)` in any form is `RELATIONSHIP_NOT_CALLABLE`. Where the intended source is not the current projection scope, the existing scoped-projection mechanisms apply; no relationship-specific syntax is provided in v1.
-5. `::` after a relationship follows existing member-reference semantics on the target model. After a `[]` relationship every subsequent segment MUST carry `[]` (`TRAVERSAL_SCALAR_AFTER_COLLECTION`). Gathers flatten.
+5. `::` after a relationship follows existing member-reference semantics on the target model: it reads from inside the target end only, and never searches for a value the target end doesn't hold. A missing value is a null with a reason, as `::` on a model gives today. To look a value up starting from the target end, project it with `as` (§3.5.1). After a `[]` relationship every subsequent segment MUST carry `[]` (`TRAVERSAL_SCALAR_AFTER_COLLECTION`). Gathers flatten.
 6. The expression's resolved type MUST be assignable to the field's declared type including cardinality (`TRAVERSAL_CARDINALITY_MISMATCH`).
 
 Traversal is only defined on the right-hand side of a projection field in v1. Not as a `find` target, not in criteria.
+
+#### 3.5.1 Projecting the target end with `as`
+
+:status[implemented]
+
+`rel::T` only reads. When the target end doesn't hold `T`, the query can ask for it to be looked up instead, by projecting the target end with `as`. This reuses the existing `expressionGroup typeProjection` production, so there's no grammar change:
+
+```taxi
+find { Bond[] } as {
+    isin:       Isin
+    issuerName: LegalEntityName? = isIssuedBy::LegalEntityName   // read from the issuer, never searched
+    issuerLei:  Lei?             = isIssuedBy as Lei              // the issuer, projected to a Lei
+    issuer:     isIssuedBy as { name: LegalEntityName, lei: Lei } // the issuer, projected to a new shape
+}
+```
+
+Rules:
+
+1. The input to `as` can be a relationship (`isIssuedBy as T`), or a traversal that ends in one (`isInsuredBy::hasAddress as T`). The scope rules are those of steps 1 and 4, with the same errors: the relationship must be in scope, and a later step must be one the previous step's target takes part in.
+2. The traversal gives the target end: the value a realiser binds (§3.4). A relationship with no target is allowed here, since the projection says what to build. On its own, with no `::` and no `as`, it's still `RELATIONSHIP_TRAVERSAL_UNTYPED`.
+3. The planner builds `T` from the target end, and may search from it, using **the target end as the only starting fact**. It doesn't add the facts of the projection scope the field sits in.
+
+   Orbital's ordinary `as` projection passes the outer scope's facts down into the projection. Here that would give wrong answers: projecting a bond's issuer to `LegalEntityName` must not return a `LegalEntityName` the bond itself holds (eg: its trustee's), or one found from the bond's `Isin`. The value has to come from the issuer, or from what can be found starting from the issuer. If nothing can be found from the target end, the value is a null with a reason.
+4. Cardinality comes from the traversal, as in step 1:
+   - When the traversal gives at most one value, the result is optional (`T?`), and a bare `T` field is `TRAVERSAL_CARDINALITY_MISMATCH`. When it always gives one, the result is `T`.
+   - After a `[]` relationship, each target end is projected in turn, so the projection must build a collection: `holders as LegalEntityName[]`, or `as { ... }[]`. This is the existing iteration form of `as` (`Input[] as Output[]`). Building a single value from the whole collection (the existing aggregation form, `Input[] as Output`) isn't supported here, and is `TRAVERSAL_SCALAR_AFTER_COLLECTION`, consistent with step 5.
+   - Projecting a single target end to a collection (`isIssuedBy as Lei[]`) is allowed, and gives many values.
+5. Projection is allowed wherever traversal is: the right-hand side of a projection field (`field: T? = rel as T`), or the field's type (`field: rel as { ... }`). Not as a `find` target, not in criteria, not in a model's fields.
+
+The compiler emits a `ProjectingExpression` whose input is the `RelationshipTraversal` (§3.6). That's how the planner tells this apart from an ordinary projection, and knows to start from the target end alone.
 
 ### 3.6 Compiler representation
 
@@ -597,6 +627,8 @@ RelationshipRealisation {
 ```
 
 **Expression compilation.** When a `typeReference` in expression position resolves, by name, to a `Relationship` rather than a `Type`, the compiler emits a `RelationshipTraversal` expression node — a new node kind, not a `FunctionCall` — carrying the relationship, the effective signature for the declared scope type (§1.8), and the trailing `memberReference` chain. Its static type is the effective target with the chain applied. The planner consumes the node as described in §3.5: navigate within the scope's realisation if there is one, otherwise resolve a realiser as a target.
+
+A traversal projected with `as` (§3.5.1) is a `ProjectingExpression` whose input is the `RelationshipTraversal` (the last step, when it's a chain), and whose projection is the type to build. The traversal has no `::` member, so it gives the target end itself.
 
 `realisers` is derived at compile time and is what the planner queries in §3.5 step 3.
 

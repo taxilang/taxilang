@@ -10,6 +10,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import lang.taxi.expressions.ProjectingExpression
 import lang.taxi.expressions.RelationshipTraversal
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.expressions.traversalCardinality
@@ -481,6 +482,37 @@ class OntologyQuerySpec : DescribeSpec({
          """.trimIndent().errorsOf()
             .withCode(ErrorCodes.UNRESOLVED_TYPE)
             .single().detailMessage.shouldContain("worksFor is not in scope here")
+      }
+
+      it("as projects the target end, keeping where the scope holds it") {
+         val query = """
+            $people
+            find { HrEmployee } as {
+               employer: LegalEntityName? = worksFor as LegalEntityName
+            }
+         """.trimIndent().query()
+         val projecting = query.projectedObjectType!!.field("employer").accessor.shouldBeInstanceOf<ProjectingExpression>()
+         val traversal = projecting.expression.shouldBeInstanceOf<RelationshipTraversal>()
+         traversal.realisation!!.targetPath!!.dottedPath.shouldBe("employer")
+         projecting.projection.sourceType.qualifiedName.shouldBe("LegalEntity")
+         projecting.returnType.qualifiedName.shouldBe("LegalEntityName")
+         projecting.traversalCardinality().shouldBe(Cardinality.ZeroOrOne)
+      }
+
+      it("as after a [] relationship projects each target end") {
+         """
+            $people
+            find { LegalEntity } as {
+               staff: FirstName[] = employs as FirstName[]
+            }
+         """.trimIndent().query().projectedObjectType!!.field("staff").accessor
+            .shouldBeInstanceOf<ProjectingExpression>().traversalCardinality().shouldBe(Cardinality.Many)
+         """
+            $people
+            find { LegalEntity } as {
+               staff: FirstName? = employs as FirstName
+            }
+         """.trimIndent().errorsOf().shouldHaveErrorCode(ErrorCodes.TRAVERSAL_SCALAR_AFTER_COLLECTION)
       }
 
       it("a relationship can't be followed outside a projection") {

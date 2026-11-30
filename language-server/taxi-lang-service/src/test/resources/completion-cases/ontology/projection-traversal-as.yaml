@@ -1,0 +1,20 @@
+# `worksFor as <caret>` in a projection - the relationship's target end is projected, so the types it
+# can be projected to are offered.
+source: |
+  type FirstName inherits String
+  type LegalEntityName inherits String
+  concept Person { FirstName }
+  concept LegalEntity { LegalEntityName }
+  relationship worksFor: Person -> LegalEntity?
+  model Employer satisfies LegalEntity { name: LegalEntityName }
+  model Employee satisfies Person, worksFor {
+     first: FirstName
+     employer: Employer?
+  }
+  find { Employee } as {
+     name: FirstName
+     employerName: LegalEntityName? = worksFor as <caret>
+  }
+expect:
+  contains:
+    - "LegalEntityName"

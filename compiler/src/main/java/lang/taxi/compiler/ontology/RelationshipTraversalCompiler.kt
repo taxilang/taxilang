@@ -12,12 +12,14 @@ import lang.taxi.TaxiParser.MemberReferenceContext
 import lang.taxi.TaxiParser.ParameterConstraintContext
 import lang.taxi.TaxiParser.TypeExpressionContext
 import lang.taxi.TaxiParser.TypeMemberDeclarationContext
+import lang.taxi.TaxiParser.TypeProjectionContext
 import lang.taxi.TaxiParser.TypeReferenceContext
 import lang.taxi.accessors.Argument
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.SymbolKind
 import lang.taxi.compiler.TokenProcessor
 import lang.taxi.expressions.Expression
+import lang.taxi.expressions.ProjectingExpression
 import lang.taxi.expressions.RelationshipTraversal
 import lang.taxi.expressions.traversalCardinality
 import lang.taxi.ontology.Cardinality
@@ -63,7 +65,7 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
     * Compiles [typeReference] as the first step of a relationship traversal from the current projection scope.
     * Returns null if it doesn't name a relationship.  Errors are reported against [context].
     */
-   private fun compileTraversal(
+   fun compileTraversal(
       typeReference: TypeReferenceContext,
       context: ParserRuleContext,
       scopes: List<Argument>
@@ -255,6 +257,30 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
    }
 
    /**
+    * Checks the projection of a relationship traversal, eg: `hasHolders as LegalEntityName[]`.
+    * Returns null when the projection is fine, or when [projecting] doesn't project a traversal.
+    *
+    * After a traversal that gathers, each value is projected in turn, so the projection must build a collection
+    * (`as T[]`).  Building a single value from the whole collection isn't supported.
+    */
+   fun checkProjection(
+      projecting: ProjectingExpression,
+      input: ParserRuleContext,
+      typeProjection: TypeProjectionContext,
+      context: ParserRuleContext
+   ): CompilationError? {
+      val sourceCardinality = projecting.expression.traversalCardinality() ?: return null
+      val projectedType = projecting.projection.projectedType
+      if (sourceCardinality != Cardinality.Many || Arrays.isArray(projectedType)) return null
+      val suggestion = if (typeProjection.anonymousTypeDefinition() != null) "as { ... }[]" else "as ${projectedType.toQualifiedName().parameterizedName}[]"
+      return Errors.withCode(
+         ErrorCodes.TRAVERSAL_SCALAR_AFTER_COLLECTION,
+         "${input.text} gives a collection, so each of its values must be projected. Use $suggestion",
+         context.toCompilationUnit()
+      )
+   }
+
+   /**
     * Checks that a field's value, when it's a relationship traversal, has a cardinality the field accepts:
     * a traversal that may give no value needs a `T?` field, and one that gathers needs a `T[]` field.
     */
@@ -291,6 +317,11 @@ internal class RelationshipTraversalCompiler(private val tokenProcessor: TokenPr
       return tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.TYPE)
          .getOrNull() is Type
    }
+
+   /**
+    * True if [typeReference] names a relationship.
+    */
+   fun namesRelationship(typeReference: TypeReferenceContext): Boolean = resolveRelationship(typeReference) != null
 
    private fun isConceptMember(concept: Concept, type: Type): Boolean {
       return tokenProcessor.ontology.effectiveMembers(concept).members.any { member -> member.type.isAssignableTo(type) }

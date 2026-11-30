@@ -82,6 +82,18 @@ class SemanticTokensServiceSpec :  DescribeSpec({
          )
       }
 
+      it("highlights a relationship that is projected with as the same way as one followed with ::") {
+         val schema = "type LegalEntityName inherits String concept Issuer { LegalEntityName } " +
+            "relationship isIssuedBy -> Issuer concept Bond { isIssuedBy } "
+         val followed = highlightsOf(schema + "find { Bond } as { name: LegalEntityName? = isIssuedBy::LegalEntityName }")
+         val projected = highlightsOf(schema + "find { Bond } as { name: LegalEntityName? = isIssuedBy as LegalEntityName }")
+         // Each query ends: isIssuedBy, then `as` (a keyword) when projected, then LegalEntityName
+         projected.dropLast(3).shouldBe(followed.dropLast(2))
+         projected.takeLast(3).shouldBe(
+            listOf(followed.takeLast(2)[0], "as".length to "keyword", followed.last())
+         )
+      }
+
       it("highlights satisfies as a keyword, but not a field that is called intent") {
          highlightsOf("model Friend satisfies Person { intent : Person }").shouldBe(
             listOf(

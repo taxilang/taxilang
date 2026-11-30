@@ -141,7 +141,7 @@ class ExpressionCompiler(
             // Compile the expression first.
             // We don't pass the targetType, since the expressionGroup is an input into the
             // projection
-            return compile(expressionGroup.expressionGroup(0), targetType = null).flatMap { expression ->
+            return compileProjectionInput(expressionGroup.expressionGroup(0)).flatMap { expression ->
                compileExpressionProjection( // ...then compile the projection
                   expression,
                   expressionGroup.typeProjection()!!
@@ -164,6 +164,14 @@ class ExpressionCompiler(
                               expression.returnType, constraints, projectedTypeAndScope, collectionOptions
                            )!!
                         val projectingExpression = ProjectingExpression(expression, projection)
+                        RelationshipTraversalCompiler(tokenProcessor)
+                           .checkProjection(
+                              projectingExpression,
+                              expressionGroup.expressionGroup(0),
+                              expressionGroup.typeProjection()!!,
+                              expressionGroup
+                           )
+                           ?.let { return@flatMap listOf(it).left() }
                         if (enforceTypeChecks) {
                            typeChecker.ifAssignableOrErrorList(
                               projectingExpression.returnType,
@@ -390,12 +398,24 @@ class ExpressionCompiler(
    }
 
    /**
+    * Compiles the input to an `as` projection.  A relationship name isn't a type, so compiling it as an
+    * ordinary expression fails.  When it is one, it's followed from the projection scope, and the projection
+    * is built from its target end - eg: `isIssuedBy` in `isIssuedBy as LegalEntityName`.
+    */
+   private fun compileProjectionInput(expressionGroup: ExpressionGroupContext): Either<List<CompilationError>, out Expression> {
+      return compile(expressionGroup, targetType = null)
+         .handleErrorWith { errors ->
+            RelationshipTraversalCompiler(tokenProcessor).compileTraversal(expressionGroup, scopes) ?: errors.left()
+         }
+   }
+
+   /**
     * When [expressionGroup] is a relationship with no target, used on its own (eg: `issuer: LegalEntityName = isIssuedBy`),
     * the error explaining that the query must name the type it wants.  Null otherwise, including when it's
-    * followed by `::Member`, which is compiled as a traversal.
+    * followed by `::Member`, which is compiled as a traversal, or projected with `as`, which says what to build.
     */
    private fun untypedTraversalError(expressionGroup: ExpressionGroupContext): CompilationError? {
-      if (isFollowedByMemberReference(expressionGroup)) return null
+      if (isFollowedByMemberReference(expressionGroup) || isProjected(expressionGroup)) return null
       val typeExpression = expressionGroup.expressionAtom()?.typeExpression() ?: return null
       if (typeExpression.parameterConstraint() != null) return null
       val typeReference = typeExpression.nullableTypeReference()?.typeReference() ?: return null
@@ -1369,6 +1389,14 @@ class ExpressionCompiler(
       return parent.memberReference() != null && parent.expressionGroup().firstOrNull() === expressionGroup
    }
 
+   /**
+    * True if [expressionGroup] is the input to an `as` projection, eg: `isIssuedBy` in `isIssuedBy as LegalEntityName`.
+    */
+   private fun isProjected(expressionGroup: ExpressionGroupContext): Boolean {
+      val parent = expressionGroup.parent as? ExpressionGroupContext ?: return false
+      return parent.typeProjection() != null && parent.expressionGroup().firstOrNull() === expressionGroup
+   }
+
    override fun parseTypeMemberReference(
       lhsExpressionGroup: ExpressionGroupContext,
       typeMemberReference: TaxiParser.MemberReferenceContext
@@ -1387,7 +1415,9 @@ class ExpressionCompiler(
       if (previousStep != null) {
          traversalCompiler.compileNextStep(previousStep, typeMemberReference)?.let { nextStep ->
             val checkedStep = nextStep.flatMap { step ->
-               val endsTraversal = !isFollowedByMemberReference(typeMemberReference.parent as ExpressionGroupContext)
+               // A step that's followed by `::Member` or projected with `as` doesn't need a target to say what it gives
+               val traversal = typeMemberReference.parent as ExpressionGroupContext
+               val endsTraversal = !isFollowedByMemberReference(traversal) && !isProjected(traversal)
                val untyped = if (endsTraversal) traversalCompiler.untypedError(step, typeMemberReference) else null
                untyped?.let { listOf(it).left() } ?: step.right()
             }

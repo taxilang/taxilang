@@ -22,6 +22,10 @@ import lang.taxi.types.Type
  * back to the step before it with [previous].  A `::Member` at the end is an ordinary
  * [MemberTypeReferenceExpression], whose source expression is the last step.
  *
+ * A traversal can also be projected with `as`: `isIssuedBy as LegalEntityName`.  That's a [ProjectingExpression]
+ * whose input is the last step, and it projects the target end itself.  The value is built starting from the
+ * target end only, not from the facts of the projection scope the field sits in.
+ *
  * For each step:
  * - [sourceType] is the type the step starts from.  For the first step, it's the projection scope's declared
  *   type (eg: `Person` in `find { Person } as { ... }`), not the model found at runtime.  For a later step, it's
@@ -92,6 +96,9 @@ data class RelationshipTraversal(
  * A relationship with no cardinality (it has no target, and nothing narrows it) gives zero or one value, unless
  * the query gathers with `::Member[]`.
  *
+ * A projection of a traversal (`hasHolders as LegalEntityName[]`) gives many values when it builds a collection,
+ * and otherwise as many as the traversal does.
+ *
  * Returns null for an expression that doesn't start with a relationship traversal.
  */
 fun Expression.traversalCardinality(): Cardinality? {
@@ -105,6 +112,11 @@ fun Expression.traversalCardinality(): Cardinality? {
       is MemberTypeReferenceExpression -> {
          val sourceCardinality = sourceExpression?.traversalCardinality() ?: return null
          if (returnType is ArrayType) Cardinality.Many else sourceCardinality
+      }
+
+      is ProjectingExpression -> {
+         val sourceCardinality = expression.traversalCardinality() ?: return null
+         if (Arrays.isArray(projection.projectedType)) Cardinality.Many else sourceCardinality
       }
 
       else -> null

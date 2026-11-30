@@ -555,9 +555,65 @@ When a step has a target, the next relationship must be one that target takes pa
 After a step with no target, the next relationship only needs a concept that takes part in it.
 The traversal must still end in a type.
 
+### Reading a value, or looking one up: `::` and `as`
+
+There are two ways to get a value from the other end of a relationship:
+
+- `isIssuedBy::LegalEntityName` **reads** the value from the issuer. If the issuer doesn't hold a `LegalEntityName`,
+  the field is empty. Nothing is looked up.
+- `isIssuedBy as LegalEntityName` **projects** the issuer to a `LegalEntityName`. If the issuer doesn't hold one,
+  the query engine can look it up, starting from the issuer.
+
+For example, the bond data might give each issuer's LEI, but not its name. A reference data service can find a name from a LEI:
+
+```taxi
+type Isin inherits String
+type Lei inherits String
+type LegalEntityName inherits String
+
+concept Issuer { Lei }
+relationship isIssuedBy -> Issuer?
+concept Bond { Isin, isIssuedBy }
+
+service LeiRegistry {
+   operation lookupName(Lei): LegalEntityName
+}
+```
+
+```taxi
+find { Bond[] } as {
+   isin:       Isin
+   issuerLei:  Lei?             = isIssuedBy::Lei              // read from the issuer
+   issuerName: LegalEntityName? = isIssuedBy as LegalEntityName // looked up from the issuer's LEI if needed
+}
+```
+
+`isIssuedBy::LegalEntityName` would give an empty name here, because the issuer doesn't hold one.
+`isIssuedBy as LegalEntityName` lets the query engine call `lookupName` with the issuer's LEI.
+
+The lookup starts from the issuer only. The bond's own values, such as its `Isin`, aren't used to find the issuer's name.
+That stops the query returning a name that belongs to something else.
+
+You can also project to a new shape:
+
+```taxi
+find { Bond[] } as {
+   isin:   Isin
+   issuer: isIssuedBy as { name: LegalEntityName, lei: Lei }
+}
+```
+
+Projecting works with every kind of relationship:
+
+- A relationship with no target can be projected, because `as` says what to build. On its own (`issuer: isIssuedBy`) it's still an error.
+- It can end a chain: `isIssuedBy::hasAddress as PostalCode`.
+- The field must be optional (`T?`) when the relationship may have nothing at the other end, just as with `::`.
+- After a `[]` relationship, project each value into a collection: `holders as LegalEntityName[]`, or `as { ... }[]`.
+  Projecting a collection into a single value is an error (`TRAVERSAL_SCALAR_AFTER_COLLECTION`).
+
 ### Where you can follow a relationship
 
-- Only on the right-hand side of a field in a projection. Not as a `find` target, and not in criteria.
+- Only in a field of a projection, either after `=` or, with `as`, as the field's type. Not as a `find` target, not in criteria, and not in a model's fields.
 - A relationship can't be called. `worksFor()` or `worksFor(this.id)` is an error (`RELATIONSHIP_NOT_CALLABLE`).
 
 <Callout type="warning" title="Query execution is coming">
