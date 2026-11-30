@@ -12,16 +12,13 @@ enum class DeclarationKind {
    CONCEPT,
    ENUM,
    SEMANTIC_TYPE,
-   SYNTHESIZED_TYPE,
    RELATIONSHIP
 }
 
 /**
  * The Taxi name a term was given.
  *
- * [key] is the term's IRI, or for a declaration the importer creates, a key made from the IRIs it comes from
- * (a synthesized type is `<class IRI> <property IRI>`, and a relationship split from a union domain is
- * `<property IRI> <member IRI>`).
+ * [key] is the term's IRI.
  * [label] is the term's label when it was named, so a reworded label can be reported.
  */
 data class LockedName(

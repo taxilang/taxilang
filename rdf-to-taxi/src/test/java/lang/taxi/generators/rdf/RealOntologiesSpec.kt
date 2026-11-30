@@ -1,6 +1,7 @@
 package lang.taxi.generators.rdf
 
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
@@ -22,6 +23,8 @@ import java.util.zip.ZipInputStream
 class RealOntologiesSpec : DescribeSpec({
 
    describe("FIBO, with the parts of OMG Commons it imports") {
+      val fiboSources by lazy { zippedSources("/ontologies/fibo-and-commons.zip") }
+      val fibo by lazy { OntologyGraph.load(fiboSources) }
       val result by lazy {
          RdfTaxiGenerator(
             RdfImportProfile(
@@ -30,7 +33,7 @@ class RealOntologiesSpec : DescribeSpec({
                   "https://www.omg.org/spec/Commons/" to "omg.commons"
                )
             )
-         ).generate(zippedSources("/ontologies/fibo-and-commons.zip"))
+         ).generate(fiboSources)
       }
 
       it("reads every file, and the Taxi it generates compiles without errors") {
@@ -38,11 +41,29 @@ class RealOntologiesSpec : DescribeSpec({
          result.shouldCompileWithoutErrors()
       }
 
-      it("keeps a class's parents, and narrows relationships from its restrictions") {
+      it("keeps a class's parents, and the relationships it takes part in, with what its restrictions say") {
          val bond = result.document.concept("fibo.Bond")
          bond.inheritsFrom.map { it.qualifiedName }.shouldContainAll("fibo.TradableDebtInstrument", "fibo.CreditAgreementRepaidAtMaturity")
-         bond.restrictions.map { it.relationship.qualifiedName to elementName(it.targetType) }
-            .shouldContain("fibo.hasInterestPaymentTerms" to "fibo.CouponPaymentTerms")
+         // FIBO says a bond has some coupon payment terms (owl:someValuesFrom), which doesn't narrow the relationship
+         val interestTerms = bond.participations.single { it.relationship.qualifiedName == "fibo.hasInterestPaymentTerms" }
+         interestTerms.annotations.single { it.qualifiedName == RdfAnnotations.OWL_STATEMENT }.parameters["value"] shouldBe
+            "<https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/hasInterestPaymentTerms> some " +
+            "<https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/CouponPaymentTerms>"
+      }
+
+      it("writes one relationship for each object property, with no inferred source or target (E-03)") {
+         val isIssuedBy = result.document.relationship("fibo.isIssuedBy")
+         isIssuedBy.source shouldBe null
+         isIssuedBy.target shouldBe null
+         result.document.relationships.size shouldBe 1113
+      }
+
+      it("M-01: writes nothing the ontology doesn't say") {
+         OntologyFidelity(fibo.model, result).nothingInvented().shouldBeEmpty()
+      }
+
+      it("M-02: imports every class and every object property") {
+         OntologyFidelity(fibo.model, result).nothingBlocked().shouldBeEmpty()
       }
 
       it("refers to terms FIBO takes from OMG Commons in their own namespace") {
@@ -55,10 +76,11 @@ class RealOntologiesSpec : DescribeSpec({
    }
 
    describe("the QUDT schema") {
+      val qudtSources by lazy { listOf("SCHEMA_QUDT.ttl", "SCHEMA_QUDT-DATATYPE.ttl").map { resourceSource("/ontologies/qudt/$it") } }
       val result by lazy {
          RdfTaxiGenerator(
             RdfImportProfile(namespaces = mapOf("http://qudt.org/schema/qudt/" to "qudt"))
-         ).generate(listOf("SCHEMA_QUDT.ttl", "SCHEMA_QUDT-DATATYPE.ttl").map { resourceSource("/ontologies/qudt/$it") })
+         ).generate(qudtSources)
       }
 
       it("the Taxi it generates compiles without errors") {
@@ -66,12 +88,30 @@ class RealOntologiesSpec : DescribeSpec({
       }
 
       it("writes datatype properties as members, object properties as relationships, and closed sets as enums") {
-         result.document.concept("qudt.Unit").members.map { it.type.qualifiedName }.shouldContain("qudt.UnitUcumCode")
+         result.document.concept("qudt.Unit").members.map { elementName(it.type) }.shouldContain("qudt.UcumCode")
          result.document.relationship("qudt.baseUnitOfSystem").let { relationship ->
             relationship.source?.qualifiedName shouldBe "qudt.Unit"
             relationship.target?.let(::elementName) shouldBe "qudt.SystemOfUnits"
          }
          result.document.enumType("qudt.AlignmentType").values.size shouldBe 3
+      }
+
+      it("writes relationships with no domain, and the concepts that use them take part (E-03)") {
+         val applicableUnit = result.document.relationship("qudt.applicableUnit")
+         applicableUnit.source shouldBe null
+         applicableUnit.target?.let(::elementName) shouldBe "qudt.Unit"
+         result.document.concept("qudt.QuantityKind").participations.map { it.relationship.qualifiedName }.shouldContain("qudt.applicableUnit")
+      }
+
+      it("M-01: writes nothing the ontology doesn't say") {
+         OntologyFidelity(OntologyGraph.load(qudtSources).model, result).nothingInvented().shouldBeEmpty()
+      }
+
+      it("M-02: imports every class and every object property") {
+         val fidelity = OntologyFidelity(OntologyGraph.load(qudtSources).model, result)
+         fidelity.nothingBlocked().shouldBeEmpty()
+         // qudt:alignment links to an enum, and no class uses it, so there's no concept to give it to as a member
+         fidelity.unusedEnumLinks() shouldBe listOf("http://qudt.org/schema/qudt/alignment")
       }
 
       it("produces the same report counts as last time") {

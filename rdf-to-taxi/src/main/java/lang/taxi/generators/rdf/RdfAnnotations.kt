@@ -14,9 +14,9 @@ object RdfAnnotations {
    /**
     * The version of the package that holds these declarations.  Change it whenever [taxi] changes.
     */
-   const val VERSION = "1.0.0"
+   const val VERSION = "2.0.0"
    const val IRI = "$NAMESPACE.Iri"
-   const val SYNTHESIZED = "$NAMESPACE.Synthesized"
+   const val OWL_STATEMENT = "$NAMESPACE.OwlStatement"
    const val DEPRECATED = "$NAMESPACE.Deprecated"
 
    val taxi = """
@@ -30,11 +30,20 @@ object RdfAnnotations {
          }
 
          [[
-         Marks a declaration the importer created because the ontology needs one in Taxi,
-         though no term in the ontology corresponds to it.
-         Data written back out as RDF uses the IRI of the nearest ancestor that has one.
+         Something the original ontology says here that Taxi doesn't enforce.
+
+         Taxi keeps it for reference only: the compiler doesn't check it, and queries don't rely on it.
+         It's written in OWL (Manchester syntax), with every term as its full IRI, so it can be read
+         without the rest of the schema.  A declaration can have several.
+
+         On a concept, or a line in a concept's body, it's a statement about every instance of the concept.
+         For example, `<https://example.com/isPlayedBy> some <https://example.com/Person>` says each one has
+         at least one player that is a Person.  On a relationship or semantic type, it's the property's
+         domain or range, for example `Domain: <https://example.com/Bond> or <https://example.com/Loan>`.
          ]]
-         annotation Synthesized
+         annotation OwlStatement {
+            value : String
+         }
 
          [[
          Marks a declaration whose ontology term is deprecated (owl:deprecated true).
@@ -48,7 +57,7 @@ object RdfAnnotations {
 
    fun iri(iri: String): Annotation = Annotation(IRI, mapOf("value" to iri))
 
-   fun synthesized(): Annotation = Annotation(SYNTHESIZED)
+   fun owlStatement(axiom: String): Annotation = Annotation(OWL_STATEMENT, mapOf("value" to axiom))
 
    fun deprecated(replacedBy: String? = null): Annotation {
       val parameters = if (replacedBy == null) emptyMap() else mapOf("replacedBy" to replacedBy)
