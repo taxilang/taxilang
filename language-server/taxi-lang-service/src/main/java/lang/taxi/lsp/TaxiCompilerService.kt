@@ -23,8 +23,8 @@ import org.eclipse.lsp4j.TextDocumentIdentifier
 import org.eclipse.lsp4j.WorkDoneProgressBegin
 import org.eclipse.lsp4j.WorkDoneProgressEnd
 import org.eclipse.lsp4j.jsonrpc.messages.Either
-import lang.taxi.lsp.utils.Ranges
-import org.taxilang.packagemanager.TaxiDependencyResolutionException
+import org.eclipse.lsp4j.DiagnosticSeverity
+import org.taxilang.packagemanager.DependencyProblem
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Sinks
 import java.io.PrintWriter
@@ -190,9 +190,6 @@ class TaxiCompilerService(
          val message = FileDiagnosticMessage(e.path, e.message, e.lineNumber)
          taxiConfDiagnostics.emitNext(message, Sinks.EmitFailureHandler.FAIL_FAST)
          return
-      } catch (e: TaxiDependencyResolutionException) {
-         log().error("Cannot resolve dependencies for project ${e.project.identifier.id} - ${e.message}")
-         reportDependencyProblems(e)
       } catch (e:Exception) {
          log().error("Exception thrown while reading taxi projects - ${e::class.simpleName} - ${e.message}", e)
          return
@@ -200,8 +197,9 @@ class TaxiCompilerService(
 
       val loadedSources = try {
          val loadedSources = this.workspaceSourceService.loadSources()
-         // At this point, the taxi.conf is valid, and all deps have been resolved
-         this.taxiProjects.forEach { it.taxiConfFile?.let { removeTaxiConfErrors(it) } }
+         // At this point, the taxi.conf is valid. Dependencies that couldn't be resolved are
+         // reported against the taxi.conf, and don't stop the sources loading.
+         reportDependencyProblems(this.workspaceSourceService.dependencyProblems())
          loadedSources
       } catch (e: DependencyCollectionException) { // Generally, these errors are caught above
          cancelProgress("Unable to collect requested dependencies: ${e.message}")
@@ -238,21 +236,24 @@ class TaxiCompilerService(
 
    }
 
-   private fun reportDependencyProblems(e: TaxiDependencyResolutionException) {
-      val taxiConfFile = e.project.taxiConfFile ?: return
-      val messages = e.problems.map { problem ->
-         // Problem lines are 1-based, LSP lines are 0-based
-         problem.message to Ranges.fullLine((problem.line ?: 1) - 1)
+   /**
+    * Reports the problems against each project's taxi.conf.
+    * A project with no problems gets an empty list, which clears anything reported earlier.
+    */
+   private fun reportDependencyProblems(problems: List<DependencyProblem>) {
+      val problemsByTaxiConf = problems.groupBy { it.project.taxiConfFile }
+      val messages = FileDiagnosticMessageCollection()
+      this.taxiProjects.mapNotNull { it.taxiConfFile }.forEach { taxiConfFile ->
+         val diagnostics = problemsByTaxiConf[taxiConfFile].orEmpty().map { problem ->
+            val severity = when (problem.severity) {
+               DependencyProblem.Severity.ERROR -> DiagnosticSeverity.Error
+               DependencyProblem.Severity.WARNING -> DiagnosticSeverity.Warning
+            }
+            FileDiagnostic(problem.message, problem.line, severity)
+         }
+         messages.fold(FileDiagnosticMessage(taxiConfFile, diagnostics))
       }
-      taxiConfDiagnostics.emitNext(FileDiagnosticMessage(taxiConfFile, messages), Sinks.EmitFailureHandler.FAIL_FAST)
-   }
-
-   private fun removeTaxiConfErrors(path: Path) {
-      reportTaxiConfMessages(FileDiagnosticMessage(path, emptyList()))
-   }
-
-   private fun reportTaxiConfMessages(message: FileDiagnosticMessage) {
-      taxiConfDiagnostics.emitNext(message, Sinks.EmitFailureHandler.FAIL_FAST)
+      taxiConfDiagnostics.emitNext(messages, Sinks.EmitFailureHandler.FAIL_FAST)
    }
 
    fun reloadSourcesAndTriggerCompilation(): Sinks.EmitResult {

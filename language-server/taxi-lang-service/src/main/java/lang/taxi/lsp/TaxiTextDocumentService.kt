@@ -97,17 +97,28 @@ class FileDiagnosticMessageCollection() : DiagnosticMessagesWrapper {
 }
 
 /**
+ * A message about one line of a file.
+ *
+ * @param lineNumber the 1-based line the message is about. Shown on the first line when null.
+ */
+data class FileDiagnostic(
+   val message: String,
+   val lineNumber: Int?,
+   val severity: DiagnosticSeverity = DiagnosticSeverity.Error
+)
+
+/**
  * A diagnostic message (ie., compilation error) on something other than a .taxi source file.
  * (eg: the taxi.conf file, or possibly a connections.conf etc)
  */
-class FileDiagnosticMessage(private val path: Path, private val messageAndLineNumber: List<Pair<String, Range>>) :
+class FileDiagnosticMessage(private val path: Path, private val diagnostics: List<FileDiagnostic>) :
    DiagnosticMessagesWrapper {
    /**
     * @param lineNumber the 1-based line the message is about, as HOCON reports it
     */
    constructor(path: Path, message: String, lineNumber: Int?) : this(
       path,
-      listOf(message to Ranges.fullLine((lineNumber ?: 1) - 1))
+      listOf(FileDiagnostic(message, lineNumber))
    )
 
    override val countOfSources: Int = 1
@@ -115,11 +126,12 @@ class FileDiagnosticMessage(private val path: Path, private val messageAndLineNu
    override val messages: Map<String, List<Diagnostic>>
       get() {
          val sourceName = SourceNames.normalize(path)
-         val diagnosticMessages = messageAndLineNumber.map { (message, range) ->
+         val diagnosticMessages = diagnostics.map { diagnostic ->
             Diagnostic(
-               range,
-               message,
-               DiagnosticSeverity.Error,
+               // LSP lines are 0-based
+               Ranges.fullLine((diagnostic.lineNumber ?: 1) - 1),
+               diagnostic.message,
+               diagnostic.severity,
                sourceName
             )
          }

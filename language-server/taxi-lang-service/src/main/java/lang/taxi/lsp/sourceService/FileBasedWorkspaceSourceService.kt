@@ -1,5 +1,7 @@
 package lang.taxi.lsp.sourceService
 
+import lang.taxi.packages.ImporterConfig
+import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
@@ -7,10 +9,11 @@ import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.services.LanguageClient
+import org.taxilang.packagemanager.DependencyProblem
+import org.taxilang.packagemanager.PackageManager
 import java.io.File
 import java.net.URI
 import java.nio.file.Path
-import kotlin.io.path.isDirectory
 
 /**
  * Responsible in a LSP service for deciding where to discover sources from.
@@ -38,17 +41,39 @@ open class FileBasedWorkspaceSourceService(
       }
    }
 
+   @Volatile
+   private var dependencyProblems: List<DependencyProblem> = emptyList()
+
+   override fun dependencyProblems(): List<DependencyProblem> = dependencyProblems
+
+   /**
+    * Loads the projects in the workspace, with the sources of the packages each one depends on.
+    *
+    * The projects are resolved together, so that a dependency on another project in the workspace
+    * uses that project, and so that the workspace gets one version of each package.
+    * A dependency that can't be resolved doesn't stop the projects loading: see [dependencyProblems].
+    */
    protected fun loadTaxiPackages(): List<TaxiPackageSources> {
-      val taxiConfFiles = FileWorkspaceProjectFinder.findTaxiConfFiles(root)
-      val workspaceReader = TaxiLspWorkspaceReader(taxiConfFiles)
-      return taxiConfFiles.map { path ->
-         val packageRootPath = if (path.isDirectory()) {
-            path
-         } else {
-            path.parent
-         }
-         TaxiSourcesLoader.loadPackageAndDependencies(packageRootPath, workspaceReader = workspaceReader)
+      val projects = loadProjects()
+      if (projects.isEmpty()) {
+         dependencyProblems = emptyList()
+         return emptyList()
       }
+      val resolution = packageManager(projects).resolve(projects)
+      dependencyProblems = resolution.problems
+      val sourcesByPackage = resolution.packages.associateWith { resolved ->
+         TaxiSourcesLoader(resolved.project.packageRootPath!!).load()
+      }
+      return projects.map { project ->
+         val dependencySources = sourcesByPackage
+            .filterKeys { resolved -> project.identifier in resolved.requiredBy }
+            .values.flatten()
+         TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project, dependencySources)
+      }
+   }
+
+   protected open fun packageManager(projects: List<TaxiPackageProject>): PackageManager {
+      return PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(projects.first()))
    }
 
    override fun loadSources(): List<Pair<TaxiPackageProject?, Sequence<SourceCode>>> {
@@ -64,8 +89,9 @@ open class FileBasedWorkspaceSourceService(
    }
 
    override fun loadProjects(): List<TaxiPackageProject> {
-      val taxiPackageSources = loadTaxiPackages()
-      return taxiPackageSources.map { it.project }
+      return FileWorkspaceProjectFinder.findTaxiConfFiles(root).map { taxiConfFile ->
+         TaxiPackageLoader(taxiConfFile).load()
+      }
    }
 
    protected fun loadAllTaxiFilesUnderRoot(): Sequence<SourceCode> {
