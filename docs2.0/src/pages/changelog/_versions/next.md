@@ -1,11 +1,16 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-11-27
+releaseDate: 2026-11-30
 title: next release notes
 ---
 ## next
-2026-11-27
+2026-11-30
+
+### Bug Fixes
+
+* **compiler:** apply @Format declared in a type extension (ORBI-109) ([7be5286](https://gitlab.com/taxi-lang/taxi-lang/commit/7be528603eb56aedb7340632774fc42505e5554c))
+
 
 ### Features
 
