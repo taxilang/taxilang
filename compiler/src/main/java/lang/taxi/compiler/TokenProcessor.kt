@@ -819,7 +819,16 @@ class TokenProcessor(
 //               defaultValueParser.parseDefaultValue(defaultDefinitionContext, refinedType!!)
 //            }?.collectError(errors)?.getOrElse { null }
 
-         FieldExtension(fieldName, fieldAnnotations, refinedType, null)
+         // Read @Format here, as inline fields do in FieldCompiler, so the extension's format takes effect (ORBI-109)
+         val fieldType = refinedType ?: if (type.hasField(fieldName)) type.field(fieldName).type else null
+         val fieldFormat = fieldType?.let {
+            parseTypeFormat(fieldAnnotations, fieldType, member).getOrElse { formatErrors ->
+               this.errors.addAll(formatErrors)
+               null
+            }
+         }
+
+         FieldExtension(fieldName, fieldAnnotations, refinedType, null, fieldFormat)
       }
       val errorMessage =
          type.addExtension(ObjectTypeExtension(annotations, fieldExtensions, typeDoc, typeRule.toCompilationUnit()))

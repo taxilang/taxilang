@@ -20,7 +20,12 @@ data class FieldExtension(
    override val annotations: List<Annotation>,
    val refinedType: Type?,
    @Deprecated("Will be removed.  Use Expressions instead")
-   val defaultValue: Any?
+   val defaultValue: Any?,
+   /**
+    * The format declared with @Format on this field extension, if any.
+    * When present, it takes precedence over a format declared inline on the field.
+    */
+   val fieldFormat: FormatsAndZoneOffset? = null
 ) : Annotatable
 
 data class ObjectTypeExtension(
@@ -370,7 +375,15 @@ data class ObjectType(
                .asSequence()
                .mapNotNull { refinement -> refinement.refinedType?.let { refinement.refinedType to refinement.defaultValue } }
                .firstOrNull() ?: field.type to null
-            field.copy(annotations = collatedAnnotations, type = refinedType)
+            // A @Format declared in an extension overrides the field's inline format.
+            // When several extensions declare one, the last declared wins.
+            // Components not set by the extension (eg., the offset) fall back to the inline format.
+            val fieldFormat = fieldExtensions
+               .mapNotNull { it.fieldFormat }
+               .fold(field.fieldFormat) { inherited, extensionFormat ->
+                  FormatsAndZoneOffset.merged(extensionFormat, inherited)
+               }
+            field.copy(annotations = collatedAnnotations, type = refinedType, fieldFormat = fieldFormat)
          } ?: emptyList()
       }
 

@@ -34,6 +34,167 @@ class ExtensionsTest {
       expect(person.annotations).size.to.equal(1)
    }
 
+   // ORBI-109
+   @Test
+   fun `Format declared in a type extension sets the field format`() {
+      val doc = Compiler(
+         """
+         model Event {
+           id: EventId inherits String
+           at: EventTime inherits Date
+         }
+         type extension Event {
+           @Format("dd/MM/yyyy")
+           at
+         }
+         """.trimIndent()
+      ).compile()
+      val inline = Compiler(
+         """
+         model Event {
+           id: EventId inherits String
+           @Format("dd/MM/yyyy")
+           at: EventTime inherits Date
+         }
+         """.trimIndent()
+      ).compile()
+      val expected = inline.objectType("Event").field("at")
+      expected.format.should.equal(listOf("dd/MM/yyyy"))
+
+      val field = doc.objectType("Event").field("at")
+      field.format.should.equal(expected.format)
+      field.formatAndZoneOffset.should.equal(expected.formatAndZoneOffset)
+      field.fieldFormat.should.equal(expected.fieldFormat)
+   }
+
+   @Test
+   fun `Format declared in a type extension overrides the inline format`() {
+      val doc = Compiler(
+         """
+         model Event {
+           @Format("yyyyMMdd")
+           at: EventTime inherits Date
+         }
+         type extension Event {
+           @Format("dd/MM/yyyy")
+           at
+         }
+         """.trimIndent()
+      ).compile()
+      doc.objectType("Event").field("at").format.should.equal(listOf("dd/MM/yyyy"))
+   }
+
+   @Test
+   fun `Format declared in a type extension overrides the format inherited from the type`() {
+      val doc = Compiler(
+         """
+         @Format("yyyyMMdd")
+         type EventTime inherits Date
+         model Event {
+           at: EventTime
+         }
+         type extension Event {
+           @Format("dd/MM/yyyy")
+           at
+         }
+         """.trimIndent()
+      ).compile()
+      doc.objectType("Event").field("at").format.should.equal(listOf("dd/MM/yyyy"))
+      doc.type("EventTime").format.should.equal(listOf("yyyyMMdd"))
+   }
+
+   @Test
+   fun `when several type extensions declare a Format the last declared wins`() {
+      val doc = Compiler(
+         """
+         model Event {
+           at: EventTime inherits Date
+         }
+         type extension Event {
+           @Format("yyyyMMdd")
+           at
+         }
+         type extension Event {
+           @Format("dd/MM/yyyy")
+           at
+         }
+         """.trimIndent()
+      ).compile()
+      doc.objectType("Event").field("at").format.should.equal(listOf("dd/MM/yyyy"))
+   }
+
+   @Test
+   fun `a field extension without Format leaves the inline format untouched`() {
+      val doc = Compiler(
+         """
+         model Event {
+           @Format("yyyyMMdd")
+           at: EventTime inherits Date
+         }
+         type extension Event {
+           @Documented
+           at
+         }
+         """.trimIndent()
+      ).compile()
+      val field = doc.objectType("Event").field("at")
+      field.format.should.equal(listOf("yyyyMMdd"))
+      field.annotations.map { it.name }.should.contain("Documented")
+   }
+
+   @Test
+   fun `Format with an offset declared in a type extension sets the format and offset`() {
+      val doc = Compiler(
+         """
+         model Event {
+           at: EventTime inherits Instant
+         }
+         type extension Event {
+           @Format(value = "dd/MM/yyyy HH:mm:ss", offset = 60)
+           at
+         }
+         """.trimIndent()
+      ).compile()
+      val field = doc.objectType("Event").field("at")
+      field.format.should.equal(listOf("dd/MM/yyyy HH:mm:ss"))
+      field.offset.should.equal(60)
+   }
+
+   @Test
+   fun `an offset only Format in a type extension keeps the inline pattern`() {
+      val doc = Compiler(
+         """
+         model Event {
+           @Format("dd/MM/yyyy HH:mm:ss")
+           at: EventTime inherits Instant
+         }
+         type extension Event {
+           @Format(offset = 60)
+           at
+         }
+         """.trimIndent()
+      ).compile()
+      val field = doc.objectType("Event").field("at")
+      field.format.should.equal(listOf("dd/MM/yyyy HH:mm:ss"))
+      field.offset.should.equal(60)
+   }
+
+   @Test
+   fun `an offset in a type extension Format on a Date field is a compilation error`() {
+      val errors = Compiler(
+         """
+         model Event {
+           at: EventTime inherits Date
+         }
+         type extension Event {
+           @Format(value = "dd/MM/yyyy", offset = 60)
+           at
+         }
+         """.trimIndent()
+      ).validate().filter { it.severity == lang.taxi.messages.Severity.ERROR }
+      errors.map { it.detailMessage }.should.equal(listOf("Offset is only applicable to Instant based types"))
+   }
+
    @Test
    fun typesCanAddAnnotationsThroughExtensions() {
       val source = """
