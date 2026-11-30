@@ -249,7 +249,7 @@ class TaxiCompilerService(
                DependencyProblem.Severity.ERROR -> DiagnosticSeverity.Error
                DependencyProblem.Severity.WARNING -> DiagnosticSeverity.Warning
             }
-            FileDiagnostic(problem.message, problem.line, severity)
+            FileDiagnosticMessage.lineDiagnostic(problem.message, problem.line, severity)
          }
          messages.fold(FileDiagnosticMessage(taxiConfFile, diagnostics))
       }

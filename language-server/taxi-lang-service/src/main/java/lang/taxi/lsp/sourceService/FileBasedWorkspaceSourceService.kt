@@ -47,7 +47,7 @@ open class FileBasedWorkspaceSourceService(
    override fun dependencyProblems(): List<DependencyProblem> = dependencyProblems
 
    /**
-    * Loads the projects in the workspace, with the sources of the packages each one depends on.
+    * Loads the projects in the workspace, and the packages they depend on.
     *
     * The projects are resolved together, so that a dependency on another project in the workspace
     * uses that project, and so that the workspace gets one version of each package.
@@ -61,14 +61,9 @@ open class FileBasedWorkspaceSourceService(
       }
       val resolution = packageManager(projects).resolve(projects)
       dependencyProblems = resolution.problems
-      val sourcesByPackage = resolution.packages.associateWith { resolved ->
-         TaxiSourcesLoader(resolved.project.packageRootPath!!).load()
-      }
-      return projects.map { project ->
-         val dependencySources = sourcesByPackage
-            .filterKeys { resolved -> project.identifier in resolved.requiredBy }
-            .values.flatten()
-         TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project, dependencySources)
+      val dependencies = resolution.packages.map { it.project }
+      return (projects + dependencies).map { project ->
+         TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project)
       }
    }
 
