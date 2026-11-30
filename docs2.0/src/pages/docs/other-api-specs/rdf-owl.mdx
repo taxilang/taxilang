@@ -16,6 +16,10 @@ The importer writes Taxi packages from it, and you regenerate them when the onto
 The importer reads Turtle, RDF/XML and N-Triples files.
 It doesn't run a reasoner. If your applications depend on inferred statements, run a reasoner over the ontology first.
 
+The importer never writes something the ontology doesn't say. Where Taxi has no way to act on an axiom, the axiom is
+kept, word for word, in an `@Axiom` annotation on the declaration it belongs to. The class or property it's about is
+still imported.
+
 ## What becomes what
 
 | In the ontology | In Taxi |
@@ -23,26 +27,37 @@ It doesn't run a reasoner. If your applications depend on inferred statements, r
 | `owl:Class` | A [`concept`](/docs/language/concepts), carrying the class's IRI in `@Iri` |
 | `rdfs:subClassOf` a named class | `inherits` (several parents are allowed) |
 | `rdfs:label`, `skos:definition`, `skos:altLabel` | Docs on the declaration |
-| `owl:DatatypeProperty` | A semantic type, such as `type Isin inherits String` |
+| `owl:DatatypeProperty` | One semantic type, such as `type Isin inherits String`, shared by every class that uses it |
 | A restriction on a datatype property | A member of the concept, such as `Isin` or `MaturityDate?` |
 | `rdfs:subPropertyOf` between datatype properties | Type inheritance |
-| `owl:ObjectProperty` | A [`relationship`](/docs/language/relationships) |
-| A restriction on an object property | A narrowing line in the concept, such as `hasIssuer -> BondIssuer` |
+| `owl:ObjectProperty` | One [`relationship`](/docs/language/relationships). A single named `rdfs:domain` is its source, and a single named `rdfs:range` its target |
+| A restriction on an object property | The concept takes part in the relationship, and lists it in its body, such as `isIssuedBy` |
+| `owl:allValuesFrom` on an object property | A narrowing line in the concept, such as `hasIssuer -> BondIssuer` |
+| What else a restriction says, such as `owl:someValuesFrom` | An `@Axiom` on the line it's about |
 | A class whose individuals are a closed set | An `enum` (listed in the profile, or defined with `owl:oneOf`) |
 | A class that only wraps a value, such as an identifier | A semantic type (listed in the profile) |
 | `owl:Ontology` | A Taxi package, with its own `taxi.conf` |
 
 ### How many values
 
-Cardinality comes from the restrictions on a class:
+Cardinality comes from `owl:FunctionalProperty`, and from the counts in a class's restrictions that apply to every value:
 
 | The ontology says | Taxi member |
 |---|---|
 | Exactly one | `Isin` |
 | At most one, or the property is functional | `Isin?` |
-| At least one, or `owl:someValuesFrom` | `Isin[]` |
+| At least one | `Isin[]` |
 | Nothing about how many | `Isin[]` (the profile can make this `Isin?`) |
-| Any other number | `Isin[]`, and the report says it was rounded |
+| Any other number | `Isin[]`. The report says it was rounded, and the restriction is kept as an `@Axiom` |
+
+A count applies to every value when it's `owl:cardinality`, `owl:minCardinality` or `owl:maxCardinality`, or a
+qualified count whose class is `owl:Thing` or the property's own range.
+
+A qualified count on any other class only counts the values of that class. For example,
+`owl:onClass fi:Isin ; owl:qualifiedCardinality 1` says a bond has exactly one identifier that is an ISIN, but nothing
+about its other identifiers. So it doesn't set the cardinality: the concept lists the member or relationship with the
+cardinality it would otherwise have, and the restriction is kept as an `@Axiom`. In the same way, `owl:someValuesFrom`
+says at least one value is of a class, not what every value is, so it doesn't narrow anything.
 
 ## A worked example
 
@@ -127,6 +142,57 @@ A few things to notice:
 Your systems then describe their own data with these types, and say which concepts their models satisfy.
 See [Concepts](/docs/language/concepts) for how a model satisfies a concept.
 
+## Relationships, and the concepts that take part in them
+
+Most ontologies don't give their object properties a domain. Each class that uses a property says so in its own
+restrictions instead, and many unrelated classes use the same property. A financial instrument, an insurance policy
+and a licence are all issued by something.
+
+So each object property becomes one relationship, and each class whose restrictions use it takes part in it, by
+listing it in its body:
+
+```turtle
+fi:isIssuedBy a owl:ObjectProperty .            # no domain, and no range
+
+fi:FinancialInstrument rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty fi:isIssuedBy ; owl:someValuesFrom fi:Issuer ] .
+
+fi:InsurancePolicy rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty fi:isIssuedBy ; owl:allValuesFrom fi:Insurer ] .
+```
+
+```taxi
+@Iri("https://ontology.acme.example/fi/isIssuedBy")
+relationship isIssuedBy
+
+concept FinancialInstrument {
+   @Axiom("<https://ontology.acme.example/fi/isIssuedBy> some <https://ontology.acme.example/fi/Issuer>")
+   isIssuedBy
+}
+
+concept InsurancePolicy {
+   isIssuedBy -> Insurer[]
+}
+```
+
+- `owl:allValuesFrom` says what every value is, so `InsurancePolicy` narrows the relationship to `Insurer`.
+- `owl:someValuesFrom` only says at least one value is an `Issuer`, so `FinancialInstrument` takes part without
+  narrowing it, and the restriction is kept in `@Axiom`.
+- A property with a single named domain keeps it as the relationship's source, as in the example above.
+- A domain that's a union of classes (`Bond or Loan`) isn't a single source. The relationship has no source, each class
+  in the union takes part in it, and the domain is kept: `@Axiom("Domain: <…/Bond> or <…/Loan>")`.
+- A property with no range, or a range that's a union of classes, has no target. A union range is kept in the same way:
+  `@Axiom("Range: <…/Bank> or <…/Fund>")`.
+
+A query can still follow a relationship with no target, by asking for the type it wants at the other end, such as
+`isIssuedBy::LegalEntityName`. See [Relationships](/docs/language/relationships).
+
+### Datatype properties shared by unrelated classes
+
+A datatype property is one semantic type, however many classes use it. If `hasName` is used by both `Person` and
+`LegalEntity`, both concepts list the same `Name` type. A model that needs to tell a person's name from a company's
+declares its own subtype.
+
 ## Running the import
 
 Use the `taxi import rdf` command:
@@ -189,9 +255,6 @@ enums: ["https://ontology.acme.example/fi/Currency"]
 // Classes that only wrap a value
 collapse: ["https://ontology.acme.example/fi/Identifier"]
 
-// Properties to keep as one type, even when unrelated classes use them
-keepGeneric: []
-
 // The class to use when an object property has no domain or range
 missingDomain: "https://ontology.acme.example/party/Party"
 missingRange: "https://ontology.acme.example/party/Party"
@@ -209,25 +272,18 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `unstatedCardinality` | `many` (the default) or `optional`: used when the ontology doesn't say how many values a property has. |
 | `enums` | Classes to import as enums. Each named individual becomes a constant. |
 | `collapse` | Classes to import as semantic types. Their subclasses become subtypes. |
-| `keepGeneric` | Datatype properties not to split into one subtype per class. |
-| `missingDomain`, `missingRange` | A class to use when an object property has no usable domain or range. Without them, such properties aren't imported. |
+| `missingDomain`, `missingRange` | A class to use as the source or target when an object property has no usable domain or range. Without them, such a relationship has no source or no target. |
 | `allowBreakingChanges` | Allow breaking changes without the `--allow-breaking` option. |
 
-An `enums`, `collapse` or `keepGeneric` entry that isn't in the ontology is an error, so stale entries get noticed.
-
-### Generic properties
-
-Some properties are used by unrelated classes. For example, `hasName` might be used by both `Person` and `LegalEntity`.
-One `Name` type would make a person's name and a company's name interchangeable.
-So the importer makes a subtype for each class, such as `PersonName` and `LegalEntityName`, marked `@Synthesized`.
-List the property under `keepGeneric` to turn this off.
+An `enums` or `collapse` entry that isn't in the ontology is an error, so stale entries get noticed.
 
 ## The import report
 
-The report says where every term and axiom ended up. Each line is in one of four groups:
+The report says where every term and axiom ended up. Each line is in one of five groups:
 
 - **Emitted**: written to Taxi.
 - **Collapsed**: folded into another declaration, such as a value class becoming a semantic type.
+- **Preserved as `@Axiom`**: an axiom Taxi doesn't act on, kept on the declaration it belongs to.
 - **Dropped and counted**: has no Taxi equivalent yet, so was left out.
 - **Needs a decision**: the importer made a choice someone should check. Usually a profile entry resolves it.
 
@@ -264,22 +320,40 @@ The generated Taxi uses three annotations, declared in the `lang.taxi.formats.rd
 | Annotation | Meaning |
 |---|---|
 | `@Iri(value)` | The full IRI of the ontology term a declaration was imported from. |
-| `@Synthesized` | A declaration the importer created, with no term of its own in the ontology. |
+| `@Axiom(value)` | An axiom from the ontology that Taxi keeps but doesn't act on. A declaration can have several. |
 | `@Deprecated(replacedBy)` | The ontology marks the term as deprecated. `replacedBy` is the replacement's IRI, if there is one. |
 
-`@Iri` doesn't change how Taxi compiles or how queries are planned. It records where each declaration came from.
+`@Iri` and `@Axiom` don't change how Taxi compiles or how queries are planned. `@Iri` records where each declaration
+came from.
+
+`@Axiom` holds the axiom in [OWL Manchester syntax](https://www.w3.org/TR/owl2-manchester-syntax/), with every IRI in
+full, so it stands on its own. On a concept, or a line in a concept's body, it's a class the concept is a sub-class of,
+such as `<…/isPlayedBy> some <…/Person>`. On a relationship or a semantic type, it's the property's domain or range,
+such as `Domain: <…/Bond> or <…/Loan>`. Tools can show it, search it, or give it to a model as context.
 
 ## What isn't supported yet
 
-Some OWL constructs have no Taxi equivalent yet. The importer leaves them out and counts them in the report:
+Some OWL constructs are kept as `@Axiom`, but Taxi doesn't act on them:
+
+- **Existential restrictions** (`owl:someValuesFrom`). Taxi has no way to require that a link exists.
+- **Qualified counts** (`owl:onClass` with `owl:qualifiedCardinality`, and the `min` and `max` forms), unless the class
+  is `owl:Thing` or the property's range.
+- **Values** (`owl:hasValue`) that name an individual.
+- **Classes Taxi can't name**: a union, an intersection or a nested restriction, in a restriction, a domain or a range.
+  A relationship's ends must each be a single concept.
+- **Restrictions that conflict**: an `owl:allValuesFrom` naming a class unrelated to the target the concept already
+  has. The concept keeps that target, and the report lists the conflict.
+
+Some have no Taxi equivalent yet. The importer leaves them out and counts them in the report:
 
 - **Relationship hierarchies.** `rdfs:subPropertyOf` between object properties isn't kept.
   Each relationship is imported on its own, and takes its domain and range from its parent when it has none.
 - **Inverses.** `owl:inverseOf` isn't kept. Both directions are imported as separate relationships.
-- **A union in a range.** There's no root concept to point to, so the property isn't imported, unless the profile names a `missingRange`.
-  A union in a domain gives one relationship per member, such as `hasObligorOfBond` and `hasObligorOfLoan`.
-- **Logic for reasoners**, such as `owl:disjointWith`, `owl:propertyChainAxiom`, `owl:hasValue` and `owl:sameAs`.
-  Transitive, symmetric and reflexive markers are dropped, but the relationship is still imported.
+- **Literal values in an axiom**, such as `owl:hasValue "true"^^xsd:boolean`. A Taxi annotation can't hold the quotes
+  Manchester syntax puts around a literal, so the restriction is reported instead of kept. The class still takes part
+  in the relationship, or has the member.
+- **Logic for reasoners**, such as `owl:disjointWith`, `owl:propertyChainAxiom`, `owl:sameAs`, and a union among a
+  class's parents. Transitive, symmetric and reflexive markers are dropped, but the relationship is still imported.
 - **Named individuals** of classes that aren't listed as enums. These are instance data.
 
 <Callout type="note" title="Inferred statements">
