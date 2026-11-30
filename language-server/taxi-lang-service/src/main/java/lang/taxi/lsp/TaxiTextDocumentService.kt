@@ -102,9 +102,12 @@ class FileDiagnosticMessageCollection() : DiagnosticMessagesWrapper {
  */
 class FileDiagnosticMessage(private val path: Path, private val messageAndLineNumber: List<Pair<String, Range>>) :
    DiagnosticMessagesWrapper {
+   /**
+    * @param lineNumber the 1-based line the message is about, as HOCON reports it
+    */
    constructor(path: Path, message: String, lineNumber: Int?) : this(
       path,
-      listOf(message to Ranges.fullLine(lineNumber ?: 1))
+      listOf(message to Ranges.fullLine((lineNumber ?: 1) - 1))
    )
 
    override val countOfSources: Int = 1

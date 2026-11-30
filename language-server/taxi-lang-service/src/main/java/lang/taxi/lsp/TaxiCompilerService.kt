@@ -23,9 +23,8 @@ import org.eclipse.lsp4j.TextDocumentIdentifier
 import org.eclipse.lsp4j.WorkDoneProgressBegin
 import org.eclipse.lsp4j.WorkDoneProgressEnd
 import org.eclipse.lsp4j.jsonrpc.messages.Either
-import org.taxilang.packagemanager.TaxiArtifactResolutionException
-import org.taxilang.packagemanager.TaxiConfigurationException
-import org.taxilang.packagemanager.TaxiDependencyCollectionException
+import lang.taxi.lsp.utils.Ranges
+import org.taxilang.packagemanager.TaxiDependencyResolutionException
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Sinks
 import java.io.PrintWriter
@@ -191,12 +190,9 @@ class TaxiCompilerService(
          val message = FileDiagnosticMessage(e.path, e.message, e.lineNumber)
          taxiConfDiagnostics.emitNext(message, Sinks.EmitFailureHandler.FAIL_FAST)
          return
-      } catch (e: TaxiArtifactResolutionException) {
-         log().error("Cannot resolve dependencies for project ${e.project.identifier.id} - ${e.message}", e)
-         reportTaxiConfigException(e)
-      } catch (e: TaxiDependencyCollectionException) {
-         log().error("Failed to collect dependencies for project ${e.project.identifier.id} - ${e.message}", e)
-         reportTaxiConfigException(e)
+      } catch (e: TaxiDependencyResolutionException) {
+         log().error("Cannot resolve dependencies for project ${e.project.identifier.id} - ${e.message}")
+         reportDependencyProblems(e)
       } catch (e:Exception) {
          log().error("Exception thrown while reading taxi projects - ${e::class.simpleName} - ${e.message}", e)
          return
@@ -242,15 +238,13 @@ class TaxiCompilerService(
 
    }
 
-   private fun reportTaxiConfigException(e: TaxiConfigurationException) {
-      if (e.project.taxiConfFile != null) {
-         val message = FileDiagnosticMessage(
-            e.project.taxiConfFile!!,
-            e.message ?: "A ${e::class.simpleName} error occurred",
-            null
-         )
-         taxiConfDiagnostics.emitNext(message, Sinks.EmitFailureHandler.FAIL_FAST)
+   private fun reportDependencyProblems(e: TaxiDependencyResolutionException) {
+      val taxiConfFile = e.project.taxiConfFile ?: return
+      val messages = e.problems.map { problem ->
+         // Problem lines are 1-based, LSP lines are 0-based
+         problem.message to Ranges.fullLine((problem.line ?: 1) - 1)
       }
+      taxiConfDiagnostics.emitNext(FileDiagnosticMessage(taxiConfFile, messages), Sinks.EmitFailureHandler.FAIL_FAST)
    }
 
    private fun removeTaxiConfErrors(path: Path) {
