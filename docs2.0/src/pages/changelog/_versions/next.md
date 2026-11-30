@@ -14,6 +14,7 @@ title: next release notes
 
 ### Features
 
+* **compiler:** project a relationship's target end with 'as' (ORBI-73) ([00a9ab1](https://gitlab.com/taxi-lang/taxi-lang/commit/00a9ab1f8c20e1c1ed11d8d5a445bb43ce2c3b05))
 * **compiler:** relationships without a fixed source or target (ORBI-73) ([508b2bc](https://gitlab.com/taxi-lang/taxi-lang/commit/508b2bcd8ecd9bcc7f7656dea45a89d490f54cee))
 * **language-server:** complete editor support for concepts, intents and relationships (ORB-1245) ([dbd0e2d](https://gitlab.com/taxi-lang/taxi-lang/commit/dbd0e2d18cd84015705b23b5c0c24dc517395941))
 * ontology primitives — concept, intent, relationship (ORB-1245) ([7b035fc](https://gitlab.com/taxi-lang/taxi-lang/commit/7b035fc699ea8c89344efcf5a072b955d1926ff8))
