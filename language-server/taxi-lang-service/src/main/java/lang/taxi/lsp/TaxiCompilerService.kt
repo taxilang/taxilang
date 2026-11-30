@@ -196,11 +196,7 @@ class TaxiCompilerService(
       }
 
       val loadedSources = try {
-         val loadedSources = this.workspaceSourceService.loadSources()
-         // At this point, the taxi.conf is valid. Dependencies that couldn't be resolved are
-         // reported against the taxi.conf, and don't stop the sources loading.
-         reportDependencyProblems(this.workspaceSourceService.dependencyProblems())
-         loadedSources
+         this.workspaceSourceService.loadSources()
       } catch (e: DependencyCollectionException) { // Generally, these errors are caught above
          cancelProgress("Unable to collect requested dependencies: ${e.message}")
          this.workspaceSourceService.loadSources()
@@ -212,6 +208,9 @@ class TaxiCompilerService(
          cancelProgress("An error occurred loading the project: ${e.message}")
          this.workspaceSourceService.loadSources()
       }
+      // At this point, the taxi.conf is valid. Dependencies that couldn't be resolved are
+      // reported against the taxi.conf, and don't stop the sources loading.
+      reportDependencyProblems(this.workspaceSourceService.dependencyProblems())
 
       loadedSources
          .flatMap { it.second }

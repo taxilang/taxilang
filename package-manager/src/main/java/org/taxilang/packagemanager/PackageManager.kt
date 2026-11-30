@@ -138,7 +138,8 @@ class PackageManager(
       // The projects are direct dependencies of a synthetic root, as the modules of a Maven reactor are.
       // That puts each of them nearer the root than anything that depends on them.
       val collectRequest = CollectRequest().apply {
-         rootArtifact = DefaultArtifact("taxi.workspace", "workspace", "", "0")
+         // A taxi project's organisation can't contain a slash, so no project can have these coordinates
+         rootArtifact = DefaultArtifact("taxi/workspace", "root", "", "0")
          dependencies = projects.map { it.identifier.asDependency() }
          repositories = defaultRepositories
       }

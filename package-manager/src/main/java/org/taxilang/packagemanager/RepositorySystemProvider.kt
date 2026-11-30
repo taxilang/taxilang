@@ -37,6 +37,7 @@ import org.taxilang.packagemanager.repository.nexus.NexusTransportFactory
 import java.io.File
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
+import kotlin.io.path.isRegularFile
 
 object RepositorySystemProvider {
    fun build(): Pair<RepositorySystem, RepositorySystemSession> {
@@ -183,5 +184,6 @@ internal class WorkspaceProjects(
       return taxiConfByName[name]
          ?: reader?.findPackage(PackageIdentifier(name, artifact.version))
             ?.let { path -> if (path.isDirectory()) path.resolve("taxi.conf") else path }
+            ?.takeIf { it.isRegularFile() }
    }
 }

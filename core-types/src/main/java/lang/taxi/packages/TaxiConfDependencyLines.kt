@@ -14,6 +14,7 @@ object TaxiConfDependencyLines {
    /**
     * Returns the line of each dependency, keyed by the dependency's `organisation/name`.
     * Returns an empty map if the file can't be parsed, or declares no dependencies.
+    * A dependency that is declared in a file the taxi.conf includes has no line here.
     */
    fun read(taxiConfFile: Path): Map<String, Int> {
       val dependencies = try {
@@ -21,6 +22,8 @@ object TaxiConfDependencyLines {
       } catch (e: Exception) {
          return emptyMap()
       }
-      return (dependencies as? ConfigObject).orEmpty().mapValues { (_, value) -> value.origin().lineNumber() }
+      return (dependencies as? ConfigObject).orEmpty()
+         .filterValues { value -> value.origin().filename() == taxiConfFile.toFile().path }
+         .mapValues { (_, value) -> value.origin().lineNumber() }
    }
 }

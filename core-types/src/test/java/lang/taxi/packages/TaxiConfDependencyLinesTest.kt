@@ -36,6 +36,26 @@ dependencies: {
    }
 
    @Test
+   fun `a dependency declared in an included file has no line`() {
+      folder.resolve("shared.conf").writeText(
+         """
+
+
+dependencies: { "acme/shared": "1.0.0" }
+"""
+      )
+      val taxiConf = folder.resolve("taxi.conf")
+      taxiConf.writeText(
+         """name: acme/orders
+include "shared.conf"
+dependencies: { "acme/common": "1.0.0" }
+"""
+      )
+
+      TaxiConfDependencyLines.read(taxiConf).shouldBe(mapOf("acme/common" to 3))
+   }
+
+   @Test
    fun `is empty when there are no dependencies`() {
       val taxiConf = folder.resolve("taxi.conf")
       taxiConf.writeText("name: acme/orders\nversion: 1.0.0\n")

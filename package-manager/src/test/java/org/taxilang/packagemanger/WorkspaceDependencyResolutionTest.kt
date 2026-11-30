@@ -68,8 +68,9 @@ class WorkspaceDependencyResolutionTest {
          .resolve(listOf(loadProject(ordersConf), loadProject(billingConf)))
 
       resolution.packages.map { it.identifier.id }.shouldContainExactly("acme/common/1.0.0")
-      // The version that lost is never downloaded
-      cacheDir.toPath().resolve("acme/common/2.0.0/bundle").exists().shouldBeFalse()
+      // The bundle of the version that lost is never downloaded
+      cacheDir.toPath().resolve("acme/common/1.0.0/common-1.0.0.zip").exists().shouldBe(true)
+      cacheDir.toPath().resolve("acme/common/2.0.0/common-2.0.0.zip").exists().shouldBeFalse()
 
       val problem = resolution.problems.single()
       problem.kind.shouldBe(DependencyProblem.Kind.VERSION_CONFLICT)
