@@ -20,6 +20,7 @@ title: next release notes
 * ontology primitives — concept, intent, relationship (ORB-1245) ([7b035fc](https://gitlab.com/taxi-lang/taxi-lang/commit/7b035fc699ea8c89344efcf5a072b955d1926ff8))
 * **policies:** deprecate internal and external rule scopes (ORBI-22) ([c0249eb](https://gitlab.com/taxi-lang/taxi-lang/commit/c0249eb26aa7f3b6aa14784415f8d87fc7c742d7))
 * **policies:** write rules, and policies against services and operations (ORBI-22) ([a77bd58](https://gitlab.com/taxi-lang/taxi-lang/commit/a77bd58135ce408564cd60b4d90878fb2858b44f))
+* **rdf-to-taxi:** import object properties as relationships concepts take part in (ORBI-73) ([bb64b9e](https://gitlab.com/taxi-lang/taxi-lang/commit/bb64b9e25a5169c3ddf6be27e98c55671097160a))
 * **rdf-to-taxi:** import OWL/RDF ontologies as Taxi packages (ORBI-73) ([e0ff7e6](https://gitlab.com/taxi-lang/taxi-lang/commit/e0ff7e62c45a123b1877de2166ad4c0e494e2df4))
 
 
