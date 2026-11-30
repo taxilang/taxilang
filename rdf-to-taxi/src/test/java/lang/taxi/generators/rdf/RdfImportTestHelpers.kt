@@ -51,7 +51,7 @@ fun RdfImportResult.shouldCompileWithoutErrors() {
  */
 infix fun RdfImportResult.shouldGenerate(expected: String) {
    shouldCompileWithoutErrors()
-   val expectedSource = "import ${RdfAnnotations.IRI}\nimport ${RdfAnnotations.SYNTHESIZED}\n" +
+   val expectedSource = "import ${RdfAnnotations.IRI}\nimport ${RdfAnnotations.AXIOM}\n" +
       "namespace acme.fi {\n${expected.trimIndent()}\n}"
    TestHelpers.expectToCompileTheSame(
       listOf(RdfAnnotations.taxi) + taxi,

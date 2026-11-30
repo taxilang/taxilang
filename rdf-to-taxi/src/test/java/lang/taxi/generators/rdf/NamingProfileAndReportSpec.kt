@@ -309,7 +309,8 @@ class NamingProfileAndReportSpec : DescribeSpec({
          result.shouldCompileWithoutErrors()
          result.report.count(ReportCode.CONCEPT) shouldBe 4
          result.report.count(ReportCode.SEMANTIC_TYPE) shouldBe 1
-         result.report.count(ReportCode.RELATIONSHIP) shouldBe 2
+         // hasParty has no domain, and no class uses it, so it's written with no source, and reported
+         result.report.count(ReportCode.RELATIONSHIP) shouldBe 3
          result.report.count(ReportCode.CONCEPT_MEMBER) shouldBe 1
          result.reported(ReportCode.OBJECT_SUBPROPERTY_DROPPED).shouldContainExactly(listOf(listOf(fi("hasIssuer"), fi("hasParty"))))
          result.reported(ReportCode.INVERSE_DROPPED).shouldContainExactly(listOf(listOf(fi("hasIssuer"), fi("isIssuerOf"))))

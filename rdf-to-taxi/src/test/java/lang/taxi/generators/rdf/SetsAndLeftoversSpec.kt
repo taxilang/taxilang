@@ -158,7 +158,7 @@ class SetsAndLeftoversSpec : DescribeSpec({
       }
    }
 
-   describe("S-02 unions are split or dropped") {
+   describe("S-02 unions in a domain or range are kept as axioms") {
       val obligor = """
          fi:Bond a owl:Class .
          fi:Loan a owl:Class .
@@ -169,23 +169,25 @@ class SetsAndLeftoversSpec : DescribeSpec({
       """
       val obligorTaxi = """
          @Iri("https://ontology.acme.example/fi/Bond")
-         concept Bond {}
+         concept Bond {
+            hasObligor
+         }
          @Iri("https://ontology.acme.example/fi/Loan")
-         concept Loan {}
+         concept Loan {
+            hasObligor
+         }
          @Iri("https://ontology.acme.example/fi/LegalEntity")
          concept LegalEntity {}
 
          @Iri("https://ontology.acme.example/fi/hasObligor")
-         relationship hasObligorOfBond: Bond -> LegalEntity[]
-
-         @Iri("https://ontology.acme.example/fi/hasObligor")
-         relationship hasObligorOfLoan: Loan -> LegalEntity[]
+         @Axiom("Domain: <https://ontology.acme.example/fi/Bond> or <https://ontology.acme.example/fi/Loan>")
+         relationship hasObligor -> LegalEntity[]
       """.trimIndent()
 
-      it("S-02 a union in the domain gives one relationship per member, named with an Of suffix, all carrying the same @Iri") {
+      it("S-02 a union in the domain is one relationship with no source, each member takes part, and the domain is kept") {
          val result = importTurtle(obligor)
          result shouldGenerate obligorTaxi
-         result.reported(ReportCode.UNION_DOMAIN_SPLIT).shouldContainExactly(listOf(listOf(fi("hasObligor"), fi("Bond"), fi("Loan"))))
+         result.reported(ReportCode.AXIOM_PRESERVED).shouldContainExactly(listOf(listOf(fi("hasObligor"))))
       }
 
       it("S-02 datatypes in a union domain are left out, and a union with nothing left counts as missing") {
@@ -204,25 +206,22 @@ class SetsAndLeftoversSpec : DescribeSpec({
          )
          result shouldGenerate """
             @Iri("https://ontology.acme.example/fi/Bond")
-            concept Bond {}
+            concept Bond {
+               hasCode
+            }
             @Iri("https://ontology.acme.example/fi/Party")
             concept Party {}
             @Iri("https://ontology.acme.example/fi/hasCode")
-            relationship hasCode: Bond -> Party[]
+            @Axiom("Domain: <https://ontology.acme.example/fi/Bond> or <http://www.w3.org/2001/XMLSchema#string>")
+            relationship hasCode -> Party[]
             @Iri("https://ontology.acme.example/fi/hasNote")
+            @Axiom("Domain: <http://www.w3.org/2001/XMLSchema#string> or <http://www.w3.org/2001/XMLSchema#date>")
             relationship hasNote: Party -> Party[]
          """
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasNote"))))
       }
 
-      it("S-02 the importer reports relationships that share an @Iri") {
-         val entry = importTurtle(obligor).report.entries(ReportCode.IRI_DUPLICATE).single()
-         entry.iris shouldBe listOf(fi("hasObligor"))
-         entry.taxiNames shouldBe listOf("hasObligorOfBond", "hasObligorOfLoan")
-         entry.bucket shouldBe ReportBucket.NEEDS_DECISION
-      }
-
-      it("S-02 a restriction narrows the relationship for the union member the class inherits from") {
+      it("S-02 a restriction narrows the relationship in a union member's sub-class") {
          importTurtle(
             """
             $obligor
@@ -236,12 +235,12 @@ class SetsAndLeftoversSpec : DescribeSpec({
             concept Bank inherits LegalEntity {}
             @Iri("https://ontology.acme.example/fi/SecuredBond")
             concept SecuredBond inherits Bond {
-               hasObligorOfBond -> Bank[]
+               hasObligor -> Bank[]
             }
          """
       }
 
-      it("S-02 a union in the range isn't written, and needs a decision") {
+      it("S-02 a union in the range gives a relationship with no target, and the range is kept") {
          val result = importTurtle(
             """
             fi:Bond a owl:Class .
@@ -252,13 +251,21 @@ class SetsAndLeftoversSpec : DescribeSpec({
                 rdfs:range [ owl:unionOf ( fi:Bank fi:Fund ) ] .
             """
          )
-         result.shouldCompileWithoutErrors()
-         result.document.relationships.shouldBeEmpty()
-         result.reported(ReportCode.UNION_RANGE_DROPPED).shouldContainExactly(listOf(listOf(fi("isHeldBy"), fi("Bank"), fi("Fund"))))
-         result.report.entries(ReportCode.UNION_RANGE_DROPPED).single().bucket shouldBe ReportBucket.NEEDS_DECISION
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+            @Iri("https://ontology.acme.example/fi/Bank")
+            concept Bank {}
+            @Iri("https://ontology.acme.example/fi/Fund")
+            concept Fund {}
+            @Iri("https://ontology.acme.example/fi/isHeldBy")
+            @Axiom("Range: <https://ontology.acme.example/fi/Bank> or <https://ontology.acme.example/fi/Fund>")
+            relationship isHeldBy: Bond
+         """
+         result.reported(ReportCode.UNION_RANGE_DROPPED).shouldBeEmpty()
       }
 
-      it("S-02 intersections and complements in a domain or range are dropped and counted") {
+      it("S-02 intersections and complements in a domain or range are kept as axioms") {
          val result = importTurtle(
             """
             fi:Bond a owl:Class .
@@ -272,12 +279,24 @@ class SetsAndLeftoversSpec : DescribeSpec({
                 rdfs:range [ owl:complementOf fi:Bond ] .
             """
          )
-         result.shouldCompileWithoutErrors()
-         result.document.relationships.shouldBeEmpty()
-         result.reported(ReportCode.UNSUPPORTED_CLASS_EXPRESSION).shouldContainExactly(listOf(listOf(fi("hasCallAgent"))))
-         result.reported(ReportCode.COMPLEMENT_OF_DROPPED).shouldContainExactly(listOf(listOf(fi("hasCounterparty"))))
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond {}
+            @Iri("https://ontology.acme.example/fi/Callable")
+            concept Callable {}
+            @Iri("https://ontology.acme.example/fi/LegalEntity")
+            concept LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/hasCallAgent")
+            @Axiom("Domain: <https://ontology.acme.example/fi/Bond> and <https://ontology.acme.example/fi/Callable>")
+            relationship hasCallAgent -> LegalEntity[]
+            @Iri("https://ontology.acme.example/fi/hasCounterparty")
+            @Axiom("Range: not <https://ontology.acme.example/fi/Bond>")
+            relationship hasCounterparty: Bond
+         """
+         result.reported(ReportCode.UNSUPPORTED_CLASS_EXPRESSION).shouldBeEmpty()
+         result.reported(ReportCode.COMPLEMENT_OF_DROPPED).shouldBeEmpty()
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasCallAgent"))))
-         result.reported(ReportCode.RANGE_MISSING).shouldContainExactly(listOf(listOf(fi("hasCounterparty"))))
+         result.reported(ReportCode.RANGE_MISSING).shouldBeEmpty()
       }
    }
 
@@ -310,7 +329,8 @@ class SetsAndLeftoversSpec : DescribeSpec({
 
             @Iri("https://ontology.acme.example/fi/CoveredBond")
             concept CoveredBond inherits Bond {
-               hasCollateralPool -> CoverPool[]
+               @Axiom("<https://ontology.acme.example/fi/hasCollateralPool> some <https://ontology.acme.example/fi/CoverPool>")
+               hasCollateralPool
             }
          """
       }
@@ -362,7 +382,8 @@ class SetsAndLeftoversSpec : DescribeSpec({
          result.reported(ReportCode.COMPLEMENT_OF_DROPPED).shouldContainExactly(listOf(listOf(fi("NonBond"))))
          result.reported(ReportCode.PROPERTY_CHAIN_DROPPED)
             .shouldContainExactly(listOf(listOf(fi("hasUltimateParent"), fi("hasParent"), fi("hasParent"))))
-         result.reported(ReportCode.HAS_VALUE_DROPPED).shouldContainExactly(listOf(listOf(fi("AaaBond"), fi("hasRating"))))
+         // A literal value can't be held in a Taxi annotation as written, so this restriction can't be kept
+         result.reported(ReportCode.UNSUPPORTED_RESTRICTION).shouldContainExactly(listOf(listOf(fi("AaaBond"), fi("hasRating"))))
          result.reported(ReportCode.SAME_AS_DROPPED).shouldContainExactly(listOf(listOf(fi("Acme"), fi("AcmeCorp"))))
          result.reported(ReportCode.UNHANDLED_STATEMENT).shouldBeEmpty()
       }

@@ -25,18 +25,6 @@ internal data class EnumClass(val iri: IRI, val constants: List<IRI>)
 internal data class CollapsedClass(val iri: IRI, val parent: IRI?, val baseType: PrimitiveType)
 
 /**
- * A subtype of a datatype property's type, made for one class, because unrelated classes use the property.
- * eg: `PersonName` for `fi:Person` and `fi:hasName`.
- */
-internal data class SynthesizedType(val owner: IRI, val property: IRI) {
-   /**
-    * The key a profile uses to rename it: the class IRI and the property IRI, separated by a space.
-    */
-   val key: String
-      get() = "${owner.stringValue()} ${property.stringValue()}"
-}
-
-/**
  * The parts of an ontology the importer uses, read out of the RDF statements and keyed by IRI.
  * Everything is in IRI order.
  */
@@ -67,18 +55,22 @@ internal class OntologyTerms(
     * The Taxi base type of each datatype property that has no parent property and a range Taxi can represent.
     */
    val baseTypes: Map<IRI, PrimitiveType>,
-   val synthesizedTypes: List<SynthesizedType>,
-   /**
-    * Datatype properties split into synthesized types, and the classes each was split across.
-    */
-   val genericSplits: Map<IRI, List<IRI>>,
    val functionalProperties: Set<IRI>,
    val valueFacts: Map<IRI, Map<MemberType, MemberFacts>>,
    val linkFacts: Map<IRI, Map<IRI, PropertyFacts>>,
    /**
-    * The relationships to write.  An object property whose domain is a union has one for each member of the union.
+    * The relationships to write, one for each object property that doesn't link to an enum or a collapsed class.
     */
-   val relationshipEnds: Map<RelationshipKey, RelationshipEnds>
+   val relationshipEnds: Map<IRI, RelationshipEnds>,
+   /**
+    * Axioms kept on a concept's declaration, in OWL Manchester syntax: restrictions on properties that aren't
+    * imported, such as the inverse of a property.
+    */
+   val classAxioms: Map<IRI, List<String>>,
+   /**
+    * Axioms kept on a relationship's or semantic type's declaration, eg: `Domain: <A> or <B>`.
+    */
+   val declarationAxioms: Map<IRI, List<String>>
 )
 
 /**
@@ -90,9 +82,9 @@ internal class OntologyReading(
    private val report: ImportReportBuilder,
    private val unstated: Cardinality
 ) {
-   private enum class End(val predicate: IRI, val description: String) {
-      DOMAIN(RDFS.DOMAIN, "domain"),
-      RANGE(RDFS.RANGE, "range");
+   private enum class End(val predicate: IRI, val description: String, val keyword: String) {
+      DOMAIN(RDFS.DOMAIN, "domain", "Domain"),
+      RANGE(RDFS.RANGE, "range", "Range");
 
       val opposite: End
          get() = if (this == DOMAIN) RANGE else DOMAIN
@@ -142,6 +134,9 @@ internal class OntologyReading(
 
    private val valueFacts = mutableMapOf<IRI, MutableMap<MemberType, MemberFacts>>()
    private val linkFacts = mutableMapOf<IRI, MutableMap<IRI, PropertyFacts>>()
+   private val classAxioms = mutableMapOf<IRI, MutableList<String>>()
+   private val declarationAxioms = mutableMapOf<IRI, MutableList<String>>()
+   private val manchester = ManchesterSyntax(graph)
 
    fun read(): OntologyTerms {
       checkProfileEntries()
@@ -178,7 +173,6 @@ internal class OntologyReading(
       val droppedValueProperties = valuePropertiesToDrop(collapsed.second, propertyHierarchy)
       val emittedDatatypeProperties = datatypeProperties.filterNot { it in droppedValueProperties }
 
-      val genericSplits = splitGenericProperties(emittedDatatypeProperties, conceptClasses, conceptHierarchy)
       reportCollapseCandidates(conceptClasses, conceptHierarchy, relationshipEnds)
       reportDroppedIndividuals()
 
@@ -190,20 +184,20 @@ internal class OntologyReading(
          datatypeProperties = emittedDatatypeProperties,
          propertyHierarchy = propertyHierarchy,
          baseTypes = baseTypes,
-         synthesizedTypes = genericSplits.flatMap { (property, owners) -> owners.map { SynthesizedType(it, property) } },
-         genericSplits = genericSplits,
          functionalProperties = functionalProperties,
-         valueFacts = valueFacts.filterKeys { it in conceptClasses },
-         linkFacts = linkFacts.filterKeys { it in conceptClasses },
-         relationshipEnds = relationshipEnds
+         valueFacts = valueFacts.filterKeys { it in conceptSet },
+         linkFacts = linkFacts.filterKeys { it in conceptSet },
+         relationshipEnds = relationshipEnds,
+         classAxioms = classAxioms.filterKeys { it in conceptSet }.mapValues { (_, axioms) -> axioms.distinct() },
+         declarationAxioms = declarationAxioms.mapValues { (_, axioms) -> axioms.distinct() }
       )
    }
 
    /**
-    * Every class, property or individual the profile names in `enums`, `collapse` or `keepGeneric` must be in the ontology.
+    * Every class the profile names in `enums` or `collapse` must be in the ontology.
     */
    private fun checkProfileEntries() {
-      val stale = listOf("enums" to profile.enums, "collapse" to profile.collapse, "keepGeneric" to profile.keepGeneric)
+      val stale = listOf("enums" to profile.enums, "collapse" to profile.collapse)
          .flatMap { (setting, iris) -> iris.filterNot { graph.mentions(iri(it)) }.map { "$setting: $it" } }
       val inBoth = profile.enums.intersect(profile.collapse.toSet()).map { "enums and collapse: $it" }
       val fallbacks = listOfNotNull(profile.missingDomain?.let { "missingDomain" to it }, profile.missingRange?.let { "missingRange" to it })
@@ -391,68 +385,85 @@ internal class OntologyReading(
       graph.markUsed(expression.node)
    }
 
+   /**
+    * Reads one restriction among a class's parents.  Any restriction on a property shows the class uses it.
+    * Taxi acts on the parts that say something about every value (`owl:allValuesFrom`, and counts that limit every
+    * value), and the restriction is kept as an `@Axiom` when it says anything else.
+    */
    private fun readRestriction(classIri: IRI, restriction: Resource) {
       graph.markUsed(restriction)
-      val property = graph.iriObjects(restriction, OWL.ONPROPERTY).firstOrNull()
-      if (property == null) {
-         report.add(ReportCode.UNSUPPORTED_RESTRICTION, classIri.stringValue(), detail = "a restriction on an anonymous property")
-         return
-      }
-      val iris = listOf(classIri.stringValue(), property.stringValue())
-      if (graph.objects(restriction, OWL.HASVALUE).isNotEmpty()) {
-         report.add(ReportCode.HAS_VALUE_DROPPED, iris)
-         return
-      }
-      val fillerValues = listOf(OWL.ALLVALUESFROM, OWL.SOMEVALUESFROM, OWL.ONCLASS, OWL.ONDATARANGE)
-         .flatMap { graph.objects(restriction, it) }
-      fillerValues.filterIsInstance<Resource>().filterNot { it is IRI }.forEach { node ->
-         dropClassExpression(graph.classExpression(node), listOf(classIri, property), "a restriction's values")
-      }
-      val fillers = fillerValues.filterIsInstance<IRI>().filterNot { graph.isBuiltInClass(it) }.distinct()
-      val qualifiedMax = graph.integer(restriction, OWL.MAXQUALIFIEDCARDINALITY)
-      if (qualifiedMax != null && !qualifiesEveryValue(restriction, property)) {
+      val written = manchester.restriction(restriction)
+      val property = graph.objects(restriction, OWL.ONPROPERTY).singleOrNull() as? IRI
+      val axiom = written?.takeIf { ManchesterSyntax.fitsInAnnotation(it) }
+      if (axiom == null) {
+         val why = if (written == null) "it can't be written in OWL Manchester syntax" else "$written names a literal value, which a Taxi annotation can't hold as written"
          report.add(
             ReportCode.UNSUPPORTED_RESTRICTION,
-            iris,
-            detail = "at most $qualifiedMax values of one class (owl:maxQualifiedCardinality). " +
-               "This says nothing about how many values there are in all, and Taxi can't limit the values of one class, so the restriction was left out"
+            listOfNotNull(classIri.stringValue(), property?.stringValue()),
+            detail = "$why, so the restriction couldn't be kept"
          )
+      }
+      if (property == null) {
+         // eg: a restriction on the inverse of a property
+         axiom?.let { keepOnClass(classIri, it) }
          return
       }
-      val exactly = listOfNotNull(graph.integer(restriction, OWL.CARDINALITY), graph.integer(restriction, OWL.QUALIFIEDCARDINALITY))
-      val atLeastOne = if (graph.objects(restriction, OWL.SOMEVALUESFROM).isNotEmpty()) 1 else null
-      val facts = PropertyFacts(
-         min = (exactly + listOfNotNull(
-            graph.integer(restriction, OWL.MINCARDINALITY),
-            graph.integer(restriction, OWL.MINQUALIFIEDCARDINALITY),
-            atLeastOne
-         )).maxOrNull(),
-         max = (exactly + listOfNotNull(
-            graph.integer(restriction, OWL.MAXCARDINALITY),
-            qualifiedMax
-         )).minOrNull(),
-         fillers = fillers.sortedWith(iriOrder)
-      )
+      val facts = statedFacts(restriction, property, axiom)
+      val namedFillers = listOf(OWL.ALLVALUESFROM, OWL.SOMEVALUESFROM, OWL.ONCLASS, OWL.ONDATARANGE)
+         .flatMap { graph.objects(restriction, it) }
+         .filterIsInstance<IRI>()
+         .filterNot { graph.isBuiltInClass(it) }
 
       when {
          property in datatypeProperties -> addValueFacts(classIri, MemberType.OfProperty(property), facts, property)
 
          property in objectProperties -> {
-            val classFillers = fillers.filter { referenceClass(it, classIri) }
+            facts.only.filterNot { graph.isDatatype(it) }.forEach { referenceClass(it, classIri) }
             val classFacts = linkFacts.getOrPut(classIri) { mutableMapOf() }
-            val withFillers = facts.copy(fillers = classFillers)
-            classFacts[property] = classFacts[property]?.combine(withFillers) ?: withFillers
+            classFacts[property] = classFacts[property]?.combine(facts) ?: facts
          }
 
-         fillers.isNotEmpty() && fillers.all { graph.isDatatype(it) } -> {
+         namedFillers.isNotEmpty() && namedFillers.all { graph.isDatatype(it) } -> {
             datatypeProperties.add(property)
-            inferredRanges[property] = fillers.first()
+            inferredRanges[property] = namedFillers.first()
             reportUndeclared(property, "used in a restriction on ${classIri.stringValue()} with a datatype, so imported as a datatype property")
             addValueFacts(classIri, MemberType.OfProperty(property), facts, property)
          }
 
          else -> restrictionsOnUndeclaredProperties.add(Triple(classIri, property, facts))
       }
+   }
+
+   /**
+    * What one restriction says, in the terms Taxi can act on.
+    */
+   private fun statedFacts(restriction: Resource, property: IRI, axiom: String?): PropertyFacts {
+      val only = graph.objects(restriction, OWL.ALLVALUESFROM).singleOrNull()
+         ?.let { it as? IRI }
+         ?.takeUnless { graph.isBuiltInClass(it) }
+      val qualified = listOf(OWL.QUALIFIEDCARDINALITY, OWL.MINQUALIFIEDCARDINALITY, OWL.MAXQUALIFIEDCARDINALITY)
+         .any { graph.objects(restriction, it).isNotEmpty() }
+      val exactly = listOfNotNull(graph.integer(restriction, OWL.CARDINALITY), graph.integer(restriction, OWL.QUALIFIEDCARDINALITY))
+      // A minimum of 0 says nothing
+      val min = (exactly + listOfNotNull(graph.integer(restriction, OWL.MINCARDINALITY), graph.integer(restriction, OWL.MINQUALIFIEDCARDINALITY)))
+         .maxOrNull()?.takeIf { it > 0 }
+      val max = (exactly + listOfNotNull(graph.integer(restriction, OWL.MAXCARDINALITY), graph.integer(restriction, OWL.MAXQUALIFIEDCARDINALITY))).minOrNull()
+      // A qualified count only limits the values of one class, unless that class covers every value
+      val counts = listOf(OWL.CARDINALITY, OWL.MINCARDINALITY, OWL.MAXCARDINALITY).any { graph.objects(restriction, it).isNotEmpty() } || qualified
+      val limitsEveryValue = counts && (!qualified || qualifiesEveryValue(restriction, property))
+      if (!limitsEveryValue) {
+         return PropertyFacts(restrictions = listOf(StatedRestriction(axiom, only = only)))
+      }
+      val rounded = listOfNotNull(min, max).any { it > 1 }
+      return PropertyFacts(min, max, listOf(StatedRestriction(axiom, only = only, cardinality = true, alsoKept = rounded)))
+   }
+
+   private fun keepOnClass(classIri: IRI, axiom: String) {
+      classAxioms.getOrPut(classIri) { mutableListOf() }.add(axiom)
+   }
+
+   private fun keepOnDeclaration(iri: IRI, axiom: String) {
+      declarationAxioms.getOrPut(iri) { mutableListOf() }.add(axiom)
    }
 
    /**
@@ -466,8 +477,9 @@ internal class OntologyReading(
          } else {
             reportUndeclared(
                property,
-               "used in a restriction on ${classIri.stringValue()}, but not declared as a datatype or object property, so the restriction was left out"
+               "used in a restriction on ${classIri.stringValue()}, but not declared as a datatype or object property, so the restriction is kept as an @Axiom on the class"
             )
+            facts.allAxioms().forEach { keepOnClass(classIri, it) }
          }
       }
    }
@@ -479,12 +491,30 @@ internal class OntologyReading(
     */
    private fun qualifiesEveryValue(restriction: Resource, property: IRI): Boolean {
       val qualifiers = graph.objects(restriction, OWL.ONCLASS) + graph.objects(restriction, OWL.ONDATARANGE)
-      val ranges = graph.iriObjects(property, RDFS.RANGE)
-      return qualifiers.all { qualifier -> qualifier is IRI && (graph.isBuiltInClass(qualifier) || qualifier in ranges) }
+      return qualifiers.all { qualifier -> qualifier is IRI && coversEveryValue(qualifier, property) }
    }
 
+   /**
+    * True when every value of the property is a [classOrDatatype]: it's a built-in class such as owl:Thing or
+    * rdfs:Literal, or the property's own range.
+    */
+   private fun coversEveryValue(classOrDatatype: IRI, property: IRI): Boolean =
+      graph.isBuiltInClass(classOrDatatype) || classOrDatatype in graph.iriObjects(property, RDFS.RANGE) ||
+         classOrDatatype == inferredRanges[property]
+
+   /**
+    * A datatype property's values are always its semantic type, so an `owl:allValuesFrom` on it adds nothing,
+    * unless it names a datatype other than the property's range.  Then it's kept as an `@Axiom`.
+    */
    private fun addValueFacts(classIri: IRI, type: MemberType, facts: PropertyFacts, property: IRI) {
-      val memberFacts = MemberFacts(facts.copy(fillers = emptyList()), property in functionalProperties, property.stringValue())
+      val valueFacts = facts.copy(restrictions = facts.restrictions.map { restriction ->
+         if (restriction.only != null && !coversEveryValue(restriction.only, property)) restriction.copy(only = null) else restriction
+      })
+      addMemberFacts(classIri, type, valueFacts, property)
+   }
+
+   private fun addMemberFacts(classIri: IRI, type: MemberType, facts: PropertyFacts, property: IRI) {
+      val memberFacts = MemberFacts(facts, property in functionalProperties, property.stringValue())
       val classFacts = valueFacts.getOrPut(classIri) { mutableMapOf() }
       classFacts[type] = classFacts[type]?.combine(memberFacts) ?: memberFacts
    }
@@ -649,7 +679,7 @@ internal class OntologyReading(
    private fun readDatatypePropertyDomains() {
       datatypeProperties.forEach { property ->
          graph.objects(property, RDFS.DOMAIN).filterIsInstance<Resource>().filterNot { it is IRI }.forEach { node ->
-            dropClassExpression(graph.classExpression(node), listOf(property), "the domain of ${property.localName}")
+            keepEnd(property, node, End.DOMAIN)
          }
          val domains = graph.iriObjects(property, RDFS.DOMAIN).filter { referenceClass(it, property) }
          if (domains.size > 1) {
@@ -663,7 +693,7 @@ internal class OntologyReading(
       }
    }
 
-   private fun readObjectProperties(): Map<RelationshipKey, RelationshipEnds> {
+   private fun readObjectProperties(): Map<IRI, RelationshipEnds> {
       val statedParents = objectProperties.associateWith { property ->
          graph.iriObjects(property, RDFS.SUBPROPERTYOF).filter { it != property && it in objectProperties }
       }
@@ -715,22 +745,13 @@ internal class OntologyReading(
          }
          val functional = property in functionalProperties
          val cardinality = if (functional) Cardinality.ZeroOrOne else unstated
-         val sources = when (domain) {
+         val domainClasses = when (domain) {
             is EndValue.Named -> listOf(domain.iri)
             is EndValue.Union -> domain.members
             null -> emptyList()
          }
 
          when {
-            range is EndValue.Union -> {
-               report.add(
-                  ReportCode.UNION_RANGE_DROPPED,
-                  (listOf(property) + range.members).map { it.stringValue() },
-                  detail = "its range is a union, and there is no root concept to point to, so no relationship was written"
-               )
-               graph.markUsed(property)
-            }
-
             range is EndValue.Named && isValueClass(range.iri) && domain == null && linkFacts.values.none { property in it } -> {
                // No class to add the member to: no domain, and no class restricts the property
                valueLinkTargets[property] = range.iri
@@ -747,7 +768,7 @@ internal class OntologyReading(
                // A link to an enum or a collapsed class is a value, so it becomes a member of the domain, not a relationship
                valueLinkTargets[property] = range.iri
                referenceClass(range.iri, property)
-               sources.filter { referenceClass(it, property) && !isValueClass(it) }.forEach { source ->
+               domainClasses.filter { referenceClass(it, property) && !isValueClass(it) }.forEach { source ->
                   addLinkAsMember(source, property, range.iri, PropertyFacts())
                }
                if (range.iri in collapsedClasses) {
@@ -758,50 +779,37 @@ internal class OntologyReading(
                graph.markUsed(property)
             }
 
-            range == null || domain == null -> {
-               if (domain == null) {
-                  report.add(ReportCode.DOMAIN_MISSING, property.stringValue(), detail = whyMissing(property, End.DOMAIN))
-               }
-               if (range == null) {
-                  report.add(ReportCode.RANGE_MISSING, property.stringValue(), detail = whyMissing(property, End.RANGE))
-               }
-               graph.markUsed(property)
-            }
-
             else -> {
-               val target = (range as EndValue.Named).iri
-               val conceptSources = sources.filter { source ->
-                  referenceClass(source, property)
-                  if (isValueClass(source)) {
+               // Every other object property is one relationship.  A single named domain is its source.
+               // The members of a union domain, and the classes whose restrictions use it, take part in it.
+               val conceptDomain = domainClasses.filter { domainClass ->
+                  referenceClass(domainClass, property)
+                  if (isValueClass(domainClass)) {
                      report.add(
                         ReportCode.DOMAIN_NOT_A_CONCEPT,
-                        listOf(property.stringValue(), source.stringValue()),
-                        detail = "${source.localName} is an enum or a collapsed class, so can't be the source of a relationship"
+                        listOf(property.stringValue(), domainClass.stringValue()),
+                        detail = "${domainClass.localName} is an enum or a collapsed class, so can't take part in a relationship"
                      )
                   }
-                  !isValueClass(source)
+                  !isValueClass(domainClass)
                }
-               referenceClass(target, property)
-               if (conceptSources.size > 1) {
+               val target = (range as? EndValue.Named)?.iri?.also { referenceClass(it, property) }
+               val restrictedBy = linkFacts.any { (classIri, facts) -> property in facts && !isValueClass(classIri) }
+               if (domain == null && !restrictedBy) {
                   report.add(
-                     ReportCode.UNION_DOMAIN_SPLIT,
-                     (listOf(property) + conceptSources).map { it.stringValue() },
-                     detail = "one relationship for each member of the union"
+                     ReportCode.DOMAIN_MISSING,
+                     iris,
+                     detail = "${whyMissingPrefix(property, End.DOMAIN)}, and no class's restrictions use it, so no concept takes part in it"
                   )
                }
-               conceptSources.forEach { source ->
-                  val key = RelationshipKey(property, if (conceptSources.size > 1) source else null)
-                  relationships.add(RelationshipEnds(key, source, target, cardinality))
-               }
-               if (conceptSources.isEmpty()) {
-                  graph.markUsed(property)
-               }
+               val source = if (domain is EndValue.Named) conceptDomain.singleOrNull() else null
+               val listedBy = if (domain is EndValue.Union) conceptDomain else emptyList()
+               relationships.add(RelationshipEnds(property, source, target, cardinality, listedBy))
             }
          }
       }
       routeLinksToValueClasses()
-      return relationships.sortedWith(compareBy({ it.key.property.stringValue() }, { it.key.unionMember?.stringValue() ?: "" }))
-         .associateBy { it.key }
+      return relationships.sortedBy { it.property.stringValue() }.associateBy { it.property }
    }
 
    /**
@@ -815,8 +823,12 @@ internal class OntologyReading(
          valueLinks.forEach { property ->
             val propertyFacts = facts.getValue(property)
             val range = valueLinkTargetOf(property)!!
-            val target = propertyFacts.fillers.firstOrNull { isValueClass(it) } ?: range
-            addLinkAsMember(classIri, property, target, propertyFacts)
+            val target = propertyFacts.only.firstOrNull { isValueClass(it) } ?: range
+            // Any other class named in an owl:allValuesFrom can't be the member's type, so it's kept as an @Axiom
+            val memberFacts = propertyFacts.copy(restrictions = propertyFacts.restrictions.map { restriction ->
+               if (restriction.only != null && restriction.only != target && restriction.only != range) restriction.copy(only = null) else restriction
+            })
+            addLinkAsMember(classIri, property, target, memberFacts)
             facts.remove(property)
          }
       }
@@ -825,7 +837,7 @@ internal class OntologyReading(
    private fun valueLinkTargetOf(property: IRI): IRI? = valueLinkTargets[property]
 
    private fun addLinkAsMember(classIri: IRI, property: IRI, target: IRI, facts: PropertyFacts) {
-      addValueFacts(classIri, MemberType.OfClass(target), facts, property)
+      addMemberFacts(classIri, MemberType.OfClass(target), facts, property)
    }
 
    /**
@@ -841,22 +853,29 @@ internal class OntologyReading(
          report.add(code, (listOf(property) + named).map { it.stringValue() }, detail = "${named.first().localName} is used")
       }
       val unions = values.filterIsInstance<Resource>().filterNot { it is IRI }.mapNotNull { node ->
-         when (val expression = graph.classExpression(node)) {
-            is ClassExpression.Union -> {
-               graph.markUsed(node)
-               expression.members.filterIsInstance<IRI>()
-                  .filterNot { graph.isBuiltInClass(it) || graph.isDatatype(it) }
-                  .sortedWith(iriOrder)
-                  .ifEmpty { null }
-                  ?.let { members -> EndValue.Union(members) }
-            }
-            else -> {
-               dropClassExpression(expression, listOf(property), "the ${end.description} of ${property.localName}")
-               null
-            }
-         }
+         val expression = graph.classExpression(node)
+         keepEnd(property, node, end)
+         (expression as? ClassExpression.Union)?.members?.filterIsInstance<IRI>()
+            ?.filterNot { graph.isBuiltInClass(it) || graph.isDatatype(it) }
+            ?.sortedWith(iriOrder)
+            ?.ifEmpty { null }
+            ?.let { members -> EndValue.Union(members) }
       }
       return named.firstOrNull()?.let { EndValue.Named(it) } ?: unions.firstOrNull()
+   }
+
+   /**
+    * A domain or range written as an anonymous class, such as a union, is kept as an `@Axiom` on the property's
+    * declaration, eg: `Domain: <A> or <B>`.  One that can't be written is reported.
+    */
+   private fun keepEnd(property: IRI, node: Resource, end: End) {
+      val text = manchester.classExpression(node)?.takeIf { ManchesterSyntax.fitsInAnnotation(it) }
+      if (text == null) {
+         dropClassExpression(graph.classExpression(node), listOf(property), "the ${end.description} of ${property.localName}")
+         return
+      }
+      keepOnDeclaration(property, "${end.keyword}: $text")
+      graph.markUsed(node)
    }
 
    /**
@@ -881,8 +900,6 @@ internal class OntologyReading(
          .mapValues { (_, inverses) -> inverses.sortedWith(iriOrder) }
    }
 
-   private fun whyMissing(property: IRI, end: End): String = whyMissingPrefix(property, end) + ", so no relationship was written"
-
    private fun whyMissingPrefix(property: IRI, end: End): String {
       val stated = graph.objects(property, end.predicate)
       return when {
@@ -894,49 +911,13 @@ internal class OntologyReading(
    }
 
    /**
-    * A datatype property is generic when unrelated classes use it: none of them inherits from another.
-    * Each of those classes gets a synthesized subtype of the property's type (eg: `PersonName` and `LegalEntityName`),
-    * and its descendants use the same subtype.  The profile's `keepGeneric` turns this off for a property.
-    *
-    * Returns each property that was split, and the classes it was split across.
-    */
-   private fun splitGenericProperties(
-      properties: List<IRI>,
-      conceptClasses: List<IRI>,
-      hierarchy: Hierarchy
-   ): Map<IRI, List<IRI>> {
-      val keepGeneric = profile.keepGeneric.toSet()
-      return properties.filterNot { it.stringValue() in keepGeneric }.mapNotNull { property ->
-         val memberType = MemberType.OfProperty(property)
-         val users = conceptClasses.filter { valueFacts[it]?.containsKey(memberType) == true }
-         val roots = users.filter { user -> users.none { other -> other != user && hierarchy.isSameOrDescendant(user, other) } }
-         if (roots.size < 2) return@mapNotNull null
-         users.forEach { user ->
-            val userRoots = roots.filter { hierarchy.isSameOrDescendant(user, it) }
-            if (userRoots.size > 1) {
-               report.add(
-                  ReportCode.GENERIC_PROPERTY_AMBIGUOUS,
-                  (listOf(user, property) + userRoots).map { it.stringValue() },
-                  detail = "${user.localName} inherits from ${userRoots.joinToString(" and ") { it.localName }}, which each have their own subtype of ${property.localName}. " +
-                     "${user.localName}'s own restriction uses ${userRoots.first().localName}'s"
-               )
-            }
-            val root = userRoots.first()
-            val classFacts = valueFacts.getValue(user)
-            classFacts[MemberType.Synthesized(root, property)] = classFacts.remove(memberType)!!
-         }
-         property to roots
-      }.toMap()
-   }
-
-   /**
     * Reports concepts shaped like a class that only wraps a value: exactly one datatype property, no restrictions on
     * object properties, the range of an object property, and the source of no relationship.  Adding one to `collapse` makes it a semantic type.
     */
    private fun reportCollapseCandidates(
       conceptClasses: List<IRI>,
       hierarchy: Hierarchy,
-      relationships: Map<RelationshipKey, RelationshipEnds>
+      relationships: Map<IRI, RelationshipEnds>
    ) {
       val candidates = conceptClasses.filter { classIri ->
          val members = valueFacts[classIri].orEmpty().keys

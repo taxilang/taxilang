@@ -14,9 +14,9 @@ object RdfAnnotations {
    /**
     * The version of the package that holds these declarations.  Change it whenever [taxi] changes.
     */
-   const val VERSION = "1.0.0"
+   const val VERSION = "2.0.0"
    const val IRI = "$NAMESPACE.Iri"
-   const val SYNTHESIZED = "$NAMESPACE.Synthesized"
+   const val AXIOM = "$NAMESPACE.Axiom"
    const val DEPRECATED = "$NAMESPACE.Deprecated"
 
    val taxi = """
@@ -30,11 +30,17 @@ object RdfAnnotations {
          }
 
          [[
-         Marks a declaration the importer created because the ontology needs one in Taxi,
-         though no term in the ontology corresponds to it.
-         Data written back out as RDF uses the IRI of the nearest ancestor that has one.
+         An axiom from the ontology that Taxi keeps, but doesn't act on, written in OWL Manchester syntax
+         with every IRI in full.  A declaration can have several.
+
+         On a concept, or a line in a concept's body, it's a class the concept is a sub-class of,
+         eg: `<https://example.com/isPlayedBy> some <https://example.com/Person>` says every instance
+         has at least one player that is a Person.  On a relationship or semantic type, it's the
+         property's domain or range, eg: `Domain: <https://example.com/Bond> or <https://example.com/Loan>`.
          ]]
-         annotation Synthesized
+         annotation Axiom {
+            value : String
+         }
 
          [[
          Marks a declaration whose ontology term is deprecated (owl:deprecated true).
@@ -48,7 +54,7 @@ object RdfAnnotations {
 
    fun iri(iri: String): Annotation = Annotation(IRI, mapOf("value" to iri))
 
-   fun synthesized(): Annotation = Annotation(SYNTHESIZED)
+   fun axiom(axiom: String): Annotation = Annotation(AXIOM, mapOf("value" to axiom))
 
    fun deprecated(replacedBy: String? = null): Annotation {
       val parameters = if (replacedBy == null) emptyMap() else mapOf("replacedBy" to replacedBy)

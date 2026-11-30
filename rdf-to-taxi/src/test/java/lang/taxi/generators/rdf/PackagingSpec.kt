@@ -59,7 +59,7 @@ class PackagingSpec : DescribeSpec({
          fiProject.name shouldBe "acme/ontology-fi"
          fiProject.version shouldBe "2026.3.0"
          fiProject.sourceRoot shouldBe "src/"
-         fiProject.dependencies shouldBe mapOf("taxi/rdf-annotations" to "1.0.0", "acme/ontology-party" to "2026.3.0")
+         fiProject.dependencies shouldBe mapOf("taxi/rdf-annotations" to RdfAnnotations.VERSION, "acme/ontology-party" to "2026.3.0")
          TaxiPackageLoader.forDirectoryContainingTaxiFile(output.resolve("taxi-rdf-annotations")).load().name shouldBe "taxi/rdf-annotations"
 
          val sources = written.filter { it.toString().endsWith(".taxi") }.map { it.readText() }

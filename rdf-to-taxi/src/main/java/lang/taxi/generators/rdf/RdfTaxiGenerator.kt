@@ -13,6 +13,7 @@ import lang.taxi.types.CompilationUnit
 import lang.taxi.types.Concept
 import lang.taxi.types.ConceptDefinition
 import lang.taxi.types.ConceptMember
+import lang.taxi.types.ConceptParticipation
 import lang.taxi.types.ConceptRestriction
 import lang.taxi.types.EnumDefinition
 import lang.taxi.types.EnumType
@@ -63,12 +64,16 @@ data class RdfImportResult(
  * Imports an RDF / OWL ontology as Taxi:
  *
  * - each class becomes a concept, and `rdfs:subClassOf` between named classes becomes `inherits`
- * - each datatype property becomes a semantic type, and restrictions on it become concept members
- * - each object property with a domain and range becomes a relationship, and restrictions on it narrow the relationship
+ * - each datatype property becomes one semantic type, a member of every concept whose restrictions use it
+ * - each object property becomes one relationship.  A single named domain is its source, and a single named range
+ *   its target.  Each class whose restrictions use it takes part in it, listing it in its body, and narrowing it
+ *   when an `owl:allValuesFrom` says what every value is
  * - classes the profile lists (or that list their members with `owl:oneOf`) become enums
  * - classes the profile lists as only wrapping a value become semantic types
  *
- * Anything with no Taxi equivalent is left out and counted in the [ImportReport].
+ * The importer never writes something the ontology doesn't say.  An axiom Taxi can't act on (such as
+ * `owl:someValuesFrom`) is kept as an `@Axiom` on the declaration it belongs to.  Anything else with no Taxi
+ * equivalent is left out and counted in the [ImportReport].
  * The ontology is read as it is: no reasoning is done, so run it through a reasoner first if inferred
  * statements matter.
  *
@@ -131,6 +136,7 @@ private class OntologyImport(
          linkFacts = terms.linkFacts,
          functionalProperties = terms.functionalProperties,
          relationships = relationshipEnds,
+         classAxioms = terms.classAxioms,
          unstated = unstated
       ).compute(report)
       val document = buildDocument(terms, relationshipEnds, conceptBodies)
@@ -192,8 +198,18 @@ private class OntologyImport(
       }
    }
 
-   private fun annotationsFor(iri: IRI): List<Annotation> =
-      listOfNotNull(RdfAnnotations.iri(iri.stringValue()), deprecation(iri)?.let { RdfAnnotations.deprecated(it.replacedBy) })
+   private fun annotationsFor(iri: IRI, axioms: List<String> = emptyList()): List<Annotation> =
+      listOfNotNull(RdfAnnotations.iri(iri.stringValue()), deprecation(iri)?.let { RdfAnnotations.deprecated(it.replacedBy) }) +
+         axiomAnnotations(listOf(iri.stringValue()), axioms)
+
+   /**
+    * The `@Axiom` annotations for axioms kept on a declaration (or a line in a concept's body), each counted in the report.
+    * [iris] are the terms the declaration or line comes from.
+    */
+   private fun axiomAnnotations(iris: List<String>, axioms: List<String>): List<Annotation> = axioms.map { axiom ->
+      report.add(ReportCode.AXIOM_PRESERVED, iris, detail = axiom)
+      RdfAnnotations.axiom(axiom)
+   }
 
    private fun docFor(iri: IRI): String? {
       val deprecated = deprecation(iri)?.let { deprecation ->
@@ -204,12 +220,12 @@ private class OntologyImport(
 
    /**
     * Classes are named first, so they keep their names when something else wants the same one.
-    * Then datatype properties, the synthesized types (which are named after a class and a property), and relationships.
+    * Then datatype properties, and relationships.
     *
     * Returns the relationships to write: an object property that is also a class or a datatype property is
     * imported as that, and reported, as a relationship can't share its name.
     */
-   private fun assignNames(terms: OntologyTerms): Map<RelationshipKey, RelationshipEnds> {
+   private fun assignNames(terms: OntologyTerms): Map<IRI, RelationshipEnds> {
       val classes = (terms.conceptClasses + terms.enums.map { it.iri } + terms.collapsed.map { it.iri }).sortedBy { it.stringValue() }
       val enums = terms.enums.map { it.iri }.toSet()
       val collapsed = terms.collapsed.map { it.iri }.toSet()
@@ -220,51 +236,22 @@ private class OntologyImport(
       }
       // Later batches go first here, so a key that is also named in an earlier batch is held for that one
       names.reserveLockedNames(
-         terms.relationshipEnds.keys.associate { it.nameKey to DeclarationKind.RELATIONSHIP } +
-            terms.synthesizedTypes.associate { it.key to DeclarationKind.SYNTHESIZED_TYPE } +
+         terms.relationshipEnds.keys.associate { it.stringValue() to DeclarationKind.RELATIONSHIP } +
             terms.datatypeProperties.associate { it.stringValue() to DeclarationKind.SEMANTIC_TYPE } +
             classes.associate { it.stringValue() to classKind(it) }
       )
       names.assign(classes.map { classIri -> names.requestFor(classIri, TermKind.CLASS, classKind(classIri)) })
       names.assign(terms.datatypeProperties.map { names.requestFor(it, TermKind.DATATYPE_PROPERTY, DeclarationKind.SEMANTIC_TYPE) })
-      names.assign(terms.synthesizedTypes.map { synthesized ->
-         NameRequest(
-            key = synthesized.key,
-            iris = listOf(synthesized.owner.stringValue(), synthesized.property.stringValue()),
-            namespace = profile.namespaceFor(synthesized.owner.stringValue()),
-            name = profile.names[synthesized.key]
-               ?: (names.typeName(synthesized.owner.stringValue()) + names.typeName(synthesized.property.stringValue())),
-            kind = TermKind.SYNTHESIZED,
-            namespaceSuffix = names.namespaceSuffixFor(synthesized.owner),
-            declarationKind = DeclarationKind.SYNTHESIZED_TYPE
-         )
-      })
-      val (alreadyNamed, relationshipEnds) = terms.relationshipEnds.entries.partition { (key, _) -> names.isNamed(key.nameKey) }
-      alreadyNamed.forEach { (key, _) ->
+      val (alreadyNamed, relationshipEnds) = terms.relationshipEnds.entries.partition { (property, _) -> names.isNamed(property.stringValue()) }
+      alreadyNamed.forEach { (property, _) ->
          report.add(
             ReportCode.RELATIONSHIP_NAME_TAKEN,
-            key.property.stringValue(),
-            detail = "${key.property.localName} is also declared as a class or a datatype property, and imported as that, so no relationship was written",
-            taxiName = names.qualifiedName(key.nameKey)
+            property.stringValue(),
+            detail = "${property.localName} is also declared as a class or a datatype property, and imported as that, so no relationship was written",
+            taxiName = names.qualifiedName(property)
          )
       }
-      names.assign(relationshipEnds.map { (key, _) ->
-         val member = key.unionMember
-         if (member == null) {
-            names.requestFor(key.property, TermKind.OBJECT_PROPERTY, DeclarationKind.RELATIONSHIP)
-         } else {
-            // A relationship for one member of a union domain, eg: hasObligorOfBond
-            NameRequest(
-               key = key.nameKey,
-               iris = listOf(key.property.stringValue(), member.stringValue()),
-               namespace = profile.namespaceFor(key.property.stringValue()),
-               name = names.deriveName(key.property, TermKind.OBJECT_PROPERTY) + "Of" + names.typeName(member.stringValue()),
-               kind = TermKind.OBJECT_PROPERTY,
-               namespaceSuffix = names.namespaceSuffixFor(key.property),
-               declarationKind = DeclarationKind.RELATIONSHIP
-            )
-         }
-      })
+      names.assign(relationshipEnds.map { (property, _) -> names.requestFor(property, TermKind.OBJECT_PROPERTY, DeclarationKind.RELATIONSHIP) })
       return relationshipEnds.associate { it.key to it.value }
    }
 
@@ -275,7 +262,7 @@ private class OntologyImport(
 
    private fun buildDocument(
       terms: OntologyTerms,
-      relationshipEnds: Map<RelationshipKey, RelationshipEnds>,
+      relationshipEnds: Map<IRI, RelationshipEnds>,
       conceptBodies: Map<IRI, ConceptBody>
    ): TaxiDocument {
       // Concepts refer to each other, and to relationships that refer back to them, so they're created empty and defined last
@@ -283,57 +270,25 @@ private class OntologyImport(
       val enums = terms.enums.associate { it.iri to buildEnum(it) }
       val collapsed = buildCollapsedTypes(terms.collapsed)
       val semanticTypes = buildSemanticTypes(terms)
-      val synthesizedTypes = terms.synthesizedTypes.associate { synthesized ->
-         val qualifiedName = names.qualifiedName(synthesized.key)
-         report.add(
-            ReportCode.SYNTHESIZED_TYPE,
-            listOf(synthesized.owner.stringValue(), synthesized.property.stringValue()),
-            taxiName = qualifiedName
-         )
-         (synthesized.owner to synthesized.property) to ObjectType(
-            qualifiedName,
-            ObjectTypeDefinition(
-               inheritsFrom = listOf(semanticTypes.getValue(synthesized.property)),
-               annotations = setOf(RdfAnnotations.synthesized()),
-               compilationUnit = CompilationUnit.unspecified()
-            )
-         )
-      }
-      terms.genericSplits.forEach { (property, owners) ->
-         report.addWithNames(
-            ReportCode.GENERIC_PROPERTY_SPLIT,
-            (listOf(property) + owners).map { it.stringValue() },
-            owners.map { owner -> synthesizedTypes.getValue(owner to property).toQualifiedName().typeName },
-            detail = "${property.localName} is used by ${owners.joinToString(", ") { it.localName }}, which don't inherit from each other"
-         )
-      }
 
       fun memberType(type: MemberType): Type = when (type) {
          is MemberType.OfProperty -> semanticTypes.getValue(type.property)
          is MemberType.OfClass -> enums[type.classIri] ?: collapsed.getValue(type.classIri)
-         is MemberType.Synthesized -> synthesizedTypes.getValue(type.owner to type.property)
       }
 
-      val relationships = relationshipEnds.mapValues { (key, ends) ->
-         report.add(ReportCode.RELATIONSHIP, key.property.stringValue(), taxiName = names.qualifiedName(key.nameKey))
+      val relationships = relationshipEnds.mapValues { (property, ends) ->
+         val qualifiedName = names.qualifiedName(property)
+         report.add(ReportCode.RELATIONSHIP, property.stringValue(), taxiName = qualifiedName)
          Relationship(
-            names.qualifiedName(key.nameKey),
+            qualifiedName,
             RelationshipDefinition(
-               source = concepts.getValue(ends.source),
-               target = withCardinality(concepts.getValue(ends.target), ends.cardinality),
-               targetNullable = ends.cardinality == Cardinality.ZeroOrOne,
-               annotations = annotationsFor(key.property),
-               typeDoc = docFor(key.property),
+               source = ends.source?.let { concepts.getValue(it) },
+               target = ends.target?.let { withCardinality(concepts.getValue(it), ends.cardinality) },
+               targetNullable = ends.target != null && ends.cardinality == Cardinality.ZeroOrOne,
+               annotations = annotationsFor(property, terms.declarationAxioms[property].orEmpty()),
+               typeDoc = docFor(property),
                compilationUnit = CompilationUnit.unspecified()
             )
-         )
-      }
-      relationshipEnds.keys.groupBy { it.property }.filterValues { it.size > 1 }.forEach { (property, keys) ->
-         report.addWithNames(
-            ReportCode.IRI_DUPLICATE,
-            listOf(property.stringValue()),
-            keys.map { names.typeName(it.nameKey) },
-            detail = "${keys.size} relationships carry @Iri(\"${property.stringValue()}\")"
          )
       }
 
@@ -345,40 +300,63 @@ private class OntologyImport(
                report.add(ReportCode.CONCEPT_MEMBER, listOf(classIri.stringValue(), member.order))
                ConceptMember(
                   type = withCardinality(memberType(member.type), member.cardinality),
-                  nullable = member.cardinality == Cardinality.ZeroOrOne
+                  nullable = member.cardinality == Cardinality.ZeroOrOne,
+                  annotations = axiomAnnotations(listOf(classIri.stringValue(), member.order), member.axioms)
                )
             },
             restrictions = body.narrowings.map { narrowing ->
                report.add(
                   ReportCode.RELATIONSHIP_NARROWING,
-                  listOf(classIri.stringValue(), narrowing.relationship.property.stringValue(), narrowing.target.stringValue())
+                  listOf(classIri.stringValue(), narrowing.property.stringValue(), narrowing.target.stringValue())
                )
                ConceptRestriction(
-                  relationship = relationships.getValue(narrowing.relationship),
+                  relationship = relationships.getValue(narrowing.property),
                   targetType = withCardinality(concepts.getValue(narrowing.target), narrowing.cardinality),
-                  nullable = narrowing.cardinality == Cardinality.ZeroOrOne
+                  nullable = narrowing.cardinality == Cardinality.ZeroOrOne,
+                  annotations = axiomAnnotations(listOf(classIri.stringValue(), narrowing.property.stringValue()), narrowing.axioms)
+               )
+            },
+            participations = body.participations.map { participation ->
+               ConceptParticipation(
+                  relationship = relationships.getValue(participation.property),
+                  annotations = axiomAnnotations(listOf(classIri.stringValue(), participation.property.stringValue()), participation.axioms)
                )
             },
             inheritsFrom = terms.conceptHierarchy.parentsOf(classIri).map { concepts.getValue(it) },
-            annotations = annotationsFor(classIri),
+            annotations = annotationsFor(classIri, body.axioms),
             typeDoc = docFor(classIri),
             compilationUnit = CompilationUnit.unspecified()
          )
          report.add(ReportCode.CONCEPT, classIri.stringValue(), taxiName = concept.qualifiedName)
       }
+      reportAxiomsWithNoDeclaration(terms, relationshipEnds.keys + semanticTypes.keys)
 
       concepts.forEach { (iri, concept) -> sourceIris[concept.qualifiedName] = iri.stringValue() }
       enums.forEach { (iri, enum) -> sourceIris[enum.qualifiedName] = iri.stringValue() }
       collapsed.forEach { (iri, type) -> sourceIris[type.qualifiedName] = iri.stringValue() }
       semanticTypes.forEach { (iri, type) -> sourceIris[type.qualifiedName] = iri.stringValue() }
-      // A synthesized type goes with the class it was made for
-      synthesizedTypes.forEach { (owner, type) -> sourceIris[type.qualifiedName] = owner.first.stringValue() }
-      relationships.forEach { (key, relationship) -> sourceIris[relationship.qualifiedName] = key.property.stringValue() }
+      relationships.forEach { (property, relationship) -> sourceIris[relationship.qualifiedName] = property.stringValue() }
 
       val types: Set<Type> = LinkedHashSet<Type>(
-         concepts.values + enums.values + collapsed.values + semanticTypes.values.sortedBy { it.qualifiedName } + synthesizedTypes.values
+         concepts.values + enums.values + collapsed.values + semanticTypes.values.sortedBy { it.qualifiedName }
       )
       return TaxiDocument(types, emptySet(), relationships = LinkedHashSet(relationships.values))
+   }
+
+   /**
+    * A domain or range kept for a property that isn't written as a relationship or semantic type (eg: it links to
+    * an enum, so became a member) has nowhere to go, so it's reported.
+    */
+   private fun reportAxiomsWithNoDeclaration(terms: OntologyTerms, declared: Set<IRI>) {
+      terms.declarationAxioms.filterKeys { it !in declared }.forEach { (property, axioms) ->
+         axioms.forEach { axiom ->
+            report.add(
+               ReportCode.UNSUPPORTED_CLASS_EXPRESSION,
+               property.stringValue(),
+               detail = "$axiom, on ${property.localName}, which isn't written as a relationship or semantic type"
+            )
+         }
+      }
    }
 
    /**
@@ -450,7 +428,7 @@ private class OntologyImport(
             names.qualifiedName(property),
             ObjectTypeDefinition(
                inheritsFrom = listOf(parentType),
-               annotations = annotationsFor(property).toSet(),
+               annotations = annotationsFor(property, terms.declarationAxioms[property].orEmpty()).toSet(),
                typeDoc = docFor(property),
                compilationUnit = CompilationUnit.unspecified()
             )

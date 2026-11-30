@@ -6,24 +6,66 @@ import org.eclipse.rdf4j.model.IRI
 import org.eclipse.rdf4j.model.vocabulary.XSD
 
 /**
+ * One restriction a class states on a property, written out in OWL Manchester syntax ([axiom]).
+ * [axiom] is null when it can't be kept (which is reported).
+ *
+ * [only] is the named class or datatype every value must be (`owl:allValuesFrom`), when the restriction says so.
+ * [cardinality] is true for a count that limits every value: unqualified `owl:cardinality`, `owl:minCardinality`
+ * or `owl:maxCardinality`, or a qualified one whose class covers every value the property can have.
+ * Restrictions that are neither are kept as `@Axiom`, as Taxi has no way to act on them.
+ * [alsoKept] is true when the restriction is acted on, but only in part, so it's kept as well, eg: `exactly 2`,
+ * written as `[]`.
+ */
+internal data class StatedRestriction(
+   val axiom: String?,
+   val only: IRI? = null,
+   val cardinality: Boolean = false,
+   val alsoKept: Boolean = false
+) {
+   /**
+    * True when Taxi can't act on the restriction at all.
+    */
+   val keptOnly: Boolean
+      get() = only == null && !cardinality
+}
+
+/**
  * What a class's restrictions say about one property, once every restriction on that property is combined.
  *
- * [min] and [max] are the tightest bounds stated, or null when none was.
- * [fillers] are the named classes or datatypes the values must be (from `owl:allValuesFrom`,
- * `owl:someValuesFrom`, `owl:onClass` and `owl:onDataRange`).
+ * [min] and [max] are the tightest bounds stated by restrictions that limit every value, or null when none was.
+ * [restrictions] are the restrictions themselves.
  */
 internal data class PropertyFacts(
    val min: Int? = null,
    val max: Int? = null,
-   val fillers: List<IRI> = emptyList()
+   val restrictions: List<StatedRestriction> = emptyList()
 ) {
    val statesCardinality: Boolean
       get() = min != null || max != null
 
+   /**
+    * The named classes every value must be (from `owl:allValuesFrom`), in IRI order.
+    */
+   val only: List<IRI>
+      get() = restrictions.mapNotNull { it.only }.distinct().sortedBy { it.stringValue() }
+
+   /**
+    * The axioms to keep, given which parts Taxi couldn't act on: [onlyLeftOut] are `owl:allValuesFrom` classes that
+    * couldn't narrow the target, and [cardinalityLeftOut] is true when the stated cardinality couldn't be used.
+    */
+   fun axiomsToKeep(onlyLeftOut: Collection<IRI> = emptyList(), cardinalityLeftOut: Boolean = false): List<String> =
+      restrictions.filter { restriction ->
+         restriction.keptOnly || restriction.alsoKept ||
+            (restriction.only != null && restriction.only in onlyLeftOut) ||
+            (restriction.cardinality && cardinalityLeftOut)
+      }.mapNotNull { it.axiom }.distinct()
+
+   fun allAxioms(): List<String> = restrictions.mapNotNull { it.axiom }.distinct()
+
    fun combine(other: PropertyFacts): PropertyFacts = PropertyFacts(
       min = listOfNotNull(min, other.min).maxOrNull(),
       max = listOfNotNull(max, other.max).minOrNull(),
-      fillers = (fillers + other.fillers).distinct().sortedBy { it.stringValue() }
+      restrictions = (restrictions + other.restrictions).distinct()
    )
 }
 
@@ -42,7 +84,7 @@ internal object CardinalityRules {
     * |-------------------------------------------------------|------|
     * | exactly one (cardinality 1, or min 1 with max 1)      | `T`  |
     * | at most one (max 1, or a functional property)         | `T?` |
-    * | at least one (min 1, or someValuesFrom)               | `T[]`|
+    * | at least one (min 1)                                  | `T[]`|
     * | nothing about how many                                | [unstated] |
     * | any other number                                      | `T[]`, reported as rounded |
     */
@@ -51,6 +93,8 @@ internal object CardinalityRules {
          return CardinalityChoice(null)
       }
       val upper = listOfNotNull(max, if (functional) 1 else null).minOrNull()
+      // A minimum of 0 says nothing
+      val min = min?.takeIf { it > 0 }
       val lower = min ?: 0
       return when {
          upper == null && min == null -> CardinalityChoice(unstated)

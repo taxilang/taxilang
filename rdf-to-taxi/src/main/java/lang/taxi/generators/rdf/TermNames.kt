@@ -22,11 +22,6 @@ internal enum class TermKind {
    DATATYPE_PROPERTY,
 
    /**
-    * A semantic type the importer creates, with no term of its own in the ontology.
-    */
-   SYNTHESIZED,
-
-   /**
     * Becomes a relationship.  The local name is kept as it is, as it reads as a verb (eg: `hasIssuer`).
     */
    OBJECT_PROPERTY
@@ -60,7 +55,7 @@ internal data class NameRequest(
  * Characters that can't appear in a Taxi name become `_`, and names that are Taxi keywords
  * or built-in types get a `_` suffix.
  *
- * Names are given out in batches: classes first, then datatype properties, then synthesized types, then relationships.
+ * Names are given out in batches: classes first, then datatype properties, then relationships.
  * A name taken in an earlier batch is kept.  A name kept from the lock file is held for its declaration from the start,
  * so nothing new in an earlier batch can take it.  When names clash:
  * - a datatype property that clashes with a class gets a `Value` suffix (eg: `IsinValue`)
@@ -331,7 +326,7 @@ internal class TermNames(
    private fun nameFromLocalName(localName: String, kind: TermKind): String = when (kind) {
       TermKind.DATATYPE_PROPERTY -> localName.replace(leadingHas, "").trimStart('_').ifEmpty { localName }.capitalised()
       TermKind.OBJECT_PROPERTY -> localName
-      TermKind.CLASS, TermKind.SYNTHESIZED -> localName.capitalised()
+      TermKind.CLASS -> localName.capitalised()
    }
 
    /**

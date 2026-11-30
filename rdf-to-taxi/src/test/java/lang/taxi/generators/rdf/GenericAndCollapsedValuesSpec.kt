@@ -8,12 +8,12 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 
 /**
- * Generic datatype properties get a synthesized subtype per class, and classes that only wrap a value collapse into types.
+ * A datatype property shared by unrelated classes is one semantic type, and classes that only wrap a value collapse into types.
  * Test names start with the spec ID from rdf-to-taxi-by-example.
  */
 class GenericAndCollapsedValuesSpec : DescribeSpec({
 
-   describe("V-04 generic properties get a subtype per class") {
+   describe("V-04 a property shared by unrelated classes is one type, listed by each") {
       val names = """
          fi:hasName a owl:DatatypeProperty ;
              rdfs:range xsd:string .
@@ -29,58 +29,32 @@ class GenericAndCollapsedValuesSpec : DescribeSpec({
                owl:cardinality "1"^^xsd:nonNegativeInteger ] .
       """
 
-      it("V-04 a property used by unrelated classes gets a synthesized subtype for each, with no @Iri") {
-         val result = importTurtle(names)
-         result shouldGenerate """
+      it("V-04 every class that uses the property lists the same semantic type, and no subtypes are made") {
+         importTurtle(names) shouldGenerate """
             @Iri("https://ontology.acme.example/fi/hasName")
             type Name inherits String
 
-            @Synthesized
-            type PersonName inherits Name
-
-            @Synthesized
-            type LegalEntityName inherits Name
-
             @Iri("https://ontology.acme.example/fi/Person")
             concept Person {
-               PersonName
+               Name
             }
 
             @Iri("https://ontology.acme.example/fi/LegalEntity")
             concept LegalEntity {
-               LegalEntityName
+               Name
             }
          """
-         result.report.entries(ReportCode.GENERIC_PROPERTY_SPLIT).single().let { entry ->
-            entry.iris shouldBe listOf(fi("hasName"), fi("LegalEntity"), fi("Person"))
-            entry.taxiNames shouldBe listOf("LegalEntityName", "PersonName")
-            entry.bucket shouldBe ReportBucket.NEEDS_DECISION
-         }
       }
 
-      it("V-04 a class that inherits from one of them uses its ancestor's subtype") {
-         importTurtle(
-            """
-            $names
-            fi:Employee rdfs:subClassOf fi:Person ,
-                [ a owl:Restriction ; owl:onProperty fi:hasName ; owl:cardinality 1 ] .
-            fi:Contractor rdfs:subClassOf fi:Person .
-            fi:Contractor rdfs:subClassOf [ a owl:Restriction ; owl:onProperty fi:hasName ; owl:maxCardinality 1 ] .
-            """
-         ).document.let { document ->
-            document.concept("acme.fi.Employee").members.shouldBeEmpty()
-            document.concept("acme.fi.Contractor").members.shouldBeEmpty()
-            document.concept("acme.fi.Person").members.single().type.qualifiedName shouldBe "acme.fi.PersonName"
-         }
-      }
-
-      it("V-04 a property used only by a class and its descendants isn't split") {
+      it("V-04 a class that inherits the member doesn't repeat it, unless it narrows the cardinality") {
          val result = importTurtle(
             """
             fi:hasName a owl:DatatypeProperty ; rdfs:range xsd:string .
             fi:Person rdfs:subClassOf [ a owl:Restriction ; owl:onProperty fi:hasName ; owl:maxCardinality 1 ] .
             fi:Employee rdfs:subClassOf fi:Person ,
                 [ a owl:Restriction ; owl:onProperty fi:hasName ; owl:cardinality 1 ] .
+            fi:Contractor rdfs:subClassOf fi:Person ,
+                [ a owl:Restriction ; owl:onProperty fi:hasName ; owl:maxCardinality 1 ] .
             """
          )
          result shouldGenerate """
@@ -90,41 +64,12 @@ class GenericAndCollapsedValuesSpec : DescribeSpec({
             concept Person { Name? }
             @Iri("https://ontology.acme.example/fi/Employee")
             concept Employee inherits Person { Name }
+            @Iri("https://ontology.acme.example/fi/Contractor")
+            concept Contractor inherits Person {}
          """
-         result.reported(ReportCode.GENERIC_PROPERTY_SPLIT).shouldBeEmpty()
       }
 
-      it("V-04 domains count as uses, as restrictions do") {
-         importTurtle(
-            """
-            fi:Person a owl:Class .
-            fi:LegalEntity a owl:Class .
-            fi:hasName a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:domain fi:Person .
-            fi:LegalEntity rdfs:subClassOf [ a owl:Restriction ; owl:onProperty fi:hasName ; owl:cardinality 1 ] .
-            """
-         ).document.concept("acme.fi.Person").members.single().type.toQualifiedName().parameterizedName shouldBe
-            "lang.taxi.Array<acme.fi.PersonName>"
-      }
-
-      it("V-04 the profile's keepGeneric turns the split off for a property") {
-         val result = importTurtle(names, acmeProfile.copy(keepGeneric = listOf(fi("hasName"))))
-         result shouldGenerate """
-            @Iri("https://ontology.acme.example/fi/hasName")
-            type Name inherits String
-            @Iri("https://ontology.acme.example/fi/Person")
-            concept Person { Name }
-            @Iri("https://ontology.acme.example/fi/LegalEntity")
-            concept LegalEntity { Name }
-         """
-         result.reported(ReportCode.GENERIC_PROPERTY_SPLIT).shouldBeEmpty()
-      }
-
-      it("V-04 the profile can rename a synthesized type, keyed by the class IRI and the property IRI") {
-         importTurtle(names, acmeProfile.copy(names = mapOf("${fi("Person")} ${fi("hasName")}" to "PersonFullName")))
-            .document.concept("acme.fi.Person").members.single().type.qualifiedName shouldBe "acme.fi.PersonFullName"
-      }
-
-      it("V-04 a class that inherits two subtypes of the property, and restates it, needs a decision") {
+      it("V-04 a class that inherits the property from two parents, and restates it, uses the same type") {
          val result = importTurtle(
             """
             $names
@@ -133,8 +78,7 @@ class GenericAndCollapsedValuesSpec : DescribeSpec({
             """
          )
          result.shouldCompileWithoutErrors()
-         result.reported(ReportCode.GENERIC_PROPERTY_AMBIGUOUS)
-            .shouldContainExactly(listOf(listOf(fi("SoleTrader"), fi("hasName"), fi("LegalEntity"), fi("Person"))))
+         result.document.concept("acme.fi.SoleTrader").members.shouldBeEmpty()
       }
    }
 
@@ -165,6 +109,8 @@ class GenericAndCollapsedValuesSpec : DescribeSpec({
       val collapseProfile = acmeProfile.copy(collapse = listOf(fi("Identifier")))
 
       it("V-05 a pinned class and its subclasses become semantic types, and links to them become members") {
+         // The qualified cardinality only counts a bond's identifiers that are ISINs, so the member is the
+         // property's range, and the restriction is kept as an axiom (P-02)
          val result = importTurtle(identifiers, collapseProfile)
          result shouldGenerate """
             @Iri("https://ontology.acme.example/fi/Identifier")
@@ -181,7 +127,8 @@ class GenericAndCollapsedValuesSpec : DescribeSpec({
 
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               Isin
+               @Axiom("<https://ontology.acme.example/fi/isIdentifiedBy> exactly 1 <https://ontology.acme.example/fi/Isin>")
+               Identifier[]
             }
          """
          result.document.relationships.shouldBeEmpty()
@@ -247,17 +194,15 @@ class GenericAndCollapsedValuesSpec : DescribeSpec({
          error.message!! shouldContain "collapse: https://ontology.acme.example/fi/Identifier isn't in the ontology"
       }
 
-      it("N-03 reads enums, collapse and keepGeneric from HOCON") {
+      it("N-03 reads enums and collapse from HOCON") {
          val profile = RdfImportProfile.parse(
             """
             enums: ["https://ontology.acme.example/fi/Currency"]
             collapse: ["https://ontology.acme.example/fi/Identifier"]
-            keepGeneric: ["https://ontology.acme.example/fi/hasName"]
             """.trimIndent()
          )
          profile.enums shouldBe listOf(fi("Currency"))
          profile.collapse shouldBe listOf(fi("Identifier"))
-         profile.keepGeneric shouldBe listOf(fi("hasName"))
       }
    }
 })
