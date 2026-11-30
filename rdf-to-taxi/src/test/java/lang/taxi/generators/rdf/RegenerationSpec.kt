@@ -214,7 +214,10 @@ class RegenerationSpec : DescribeSpec({
             <https://ontology.acme.example/party/> a owl:Ontology .
             party:LegalEntity a owl:Class .
          """.trimIndent()
-         val packages = """packages { "acme/ontology-fi": ["https://ontology.acme.example/fi/"], "acme/ontology-party": ["https://ontology.acme.example/party/"] }"""
+         val packages = """
+            packages { "acme/ontology-fi": ["https://ontology.acme.example/fi/"], "acme/ontology-party": ["https://ontology.acme.example/party/"] }
+            namespaces { "https://ontology.acme.example/party/": "acme.party" }
+         """.trimIndent()
          val directory = project(twoModules, packages)
          run(directory).succeeded shouldBe true
          directory.resolve("out/acme-ontology-party/taxi.conf").exists() shouldBe true

@@ -67,6 +67,10 @@ internal class TermNames(
    private val text: TermText,
    private val report: ImportReportBuilder,
    /**
+    * The namespace each term is written into.
+    */
+   private val namespaces: TermNamespaces,
+   /**
     * The names given by the previous import.  A term keeps its locked name, unless the profile names it explicitly,
     * or it has become a different kind of declaration.
     */
@@ -84,6 +88,17 @@ internal class TermNames(
       private val leadingHas = Regex("^has(?=[A-Z0-9_])")
 
       fun qualify(namespace: String, name: String) = if (namespace.isEmpty()) name else "$namespace.$name"
+
+      /**
+       * The words in [text]: the runs of characters that can appear in a Taxi name.
+       */
+      fun words(text: String): List<String> = text.split(illegalCharacters).filter { it.isNotEmpty() }
+
+      /**
+       * The last part of an ontology namespace IRI, eg: `fi` for `https://ontology.acme.example/fi/`.
+       */
+      fun lastSegmentOf(namespaceIri: String): String =
+         namespaceIri.trimEnd('/', '#', ':').split('/', '#', ':').lastOrNull { it.isNotEmpty() } ?: ""
    }
 
    private val qualifiedNamesByKey = mutableMapOf<String, String>()
@@ -92,7 +107,7 @@ internal class TermNames(
    fun requestFor(iri: IRI, kind: TermKind, declarationKind: DeclarationKind): NameRequest = NameRequest(
       key = iri.stringValue(),
       iris = listOf(iri.stringValue()),
-      namespace = profile.namespaceFor(iri.stringValue()),
+      namespace = namespaces.namespaceFor(iri),
       name = deriveName(iri, kind),
       kind = kind,
       namespaceSuffix = namespaceSuffixFor(iri),
@@ -115,6 +130,8 @@ internal class TermNames(
    private fun lockedName(key: String, declarationKind: DeclarationKind): String? {
       if (key in profile.names) return null
       val locked = lock?.lookup(key) ?: return null
+      // A name in no namespace comes from an import made before every term was given a namespace, so isn't kept
+      if (QualifiedName.from(locked.name).namespace.isEmpty()) return null
       return locked.name.takeIf { locked.kind == declarationKind }
    }
 
@@ -177,46 +194,12 @@ internal class TermNames(
          qualifiedName in requestsByQualifiedName || isReservedForAnother(qualifiedName, listOf(exceptKey)) ||
             pending.any { it.key != exceptKey && qualifiedNameOf(it) == qualifiedName }
 
-      // A declaration in no namespace can't be referred to from inside a namespace that declares the same short name:
-      // there, the short name finds the namespace's own declaration.  So that's a clash too.
-      // Moves one side of each such clash, and says whether it moved anything.
-      fun resolveShadowing(): Boolean {
-         val pendingKeys = pending.map { it.key }.toSet()
-         fun nameOf(request: NameRequest) = qualifiedNamesByKey[request.key] ?: qualifiedNameOf(request)
-         fun shadowedBy(request: NameRequest): List<NameRequest> {
-            val shortName = current.getValue(request.key)
-            return (requestsByQualifiedName.values + pending).filter { other ->
-               other.key != request.key &&
-                  other.namespace.isEmpty() != request.namespace.isEmpty() &&
-                  QualifiedName.from(nameOf(other)).typeName == shortName
-            }
-         }
-         // The declaration in no namespace moves, unless it was named in an earlier batch
-         val moving = pending
-            .map { request -> request to shadowedBy(request) }
-            .filter { (request, others) -> others.isNotEmpty() && (request.namespace.isEmpty() || others.none { it.key in pendingKeys }) }
-         moving.forEach { (request, others) ->
-            val participants = others + request
-            clashes.putIfAbsent(participants.map { it.key }.toSet(), current.getValue(request.key) to participants)
-            val base = current.getValue(request.key)
-            current[request.key] = if (request.key !in namespaceSuffixed) {
-               namespaceSuffixed.add(request.key)
-               base + request.namespaceSuffix
-            } else {
-               base + generateSequence(2) { it + 1 }.first { !isTaken(qualify(request.namespace, "$base$it"), request.key) }
-            }
-         }
-         return moving.isNotEmpty()
-      }
-
       while (true) {
          val clashing = pending.groupBy { qualifiedNameOf(it) }
             .filter { (qualifiedName, requests) ->
                requests.size > 1 || qualifiedName in requestsByQualifiedName || isReservedForAnother(qualifiedName, requests.map { it.key })
             }
-         if (clashing.isEmpty()) {
-            if (resolveShadowing()) continue else break
-         }
+         if (clashing.isEmpty()) break
 
          clashing.forEach { (qualifiedName, requests) ->
             val holder = requestsByQualifiedName[qualifiedName]
@@ -319,8 +302,7 @@ internal class TermNames(
     */
    fun namespaceSuffixFor(iri: IRI): String {
       val namespaceIri = profile.namespaceIriFor(iri.stringValue()) ?: iri.namespace
-      val lastSegment = namespaceIri.trimEnd('/', '#', ':').split('/', '#', ':').lastOrNull { it.isNotEmpty() } ?: ""
-      return lastSegment.split(illegalCharacters).filter { it.isNotEmpty() }.joinToString("") { it.capitalised() }
+      return words(lastSegmentOf(namespaceIri)).joinToString("") { it.capitalised() }
    }
 
    private fun nameFromLocalName(localName: String, kind: TermKind): String = when (kind) {

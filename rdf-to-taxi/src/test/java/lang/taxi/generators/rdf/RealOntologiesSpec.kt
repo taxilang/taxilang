@@ -6,6 +6,7 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import lang.taxi.types.ArrayType
+import lang.taxi.types.QualifiedName
 import lang.taxi.types.Type
 import org.eclipse.rdf4j.rio.RDFFormat
 import org.eclipse.rdf4j.rio.Rio
@@ -31,7 +32,8 @@ class RealOntologiesSpec : DescribeSpec({
                namespaces = mapOf(
                   "https://spec.edmcouncil.org/fibo/ontology/" to "fibo",
                   "https://www.omg.org/spec/Commons/" to "omg.commons"
-               )
+               ),
+               defaultNamespace = "fibo"
             )
          ).generate(fiboSources)
       }
@@ -70,6 +72,11 @@ class RealOntologiesSpec : DescribeSpec({
          result.document.types.map { it.qualifiedName }.shouldContain("omg.commons.Identifier")
       }
 
+      it("writes terms from namespaces the profile doesn't map under defaultNamespace, named after their prefix") {
+         val typeNames = result.document.types.map { it.qualifiedName }
+         typeNames.shouldContainAll("fibo.mvf.VocabularyEntry", "fibo.wgs84_pos.Lat")
+         typeNames.filter { QualifiedName.from(it).namespace.isEmpty() }.shouldBeEmpty()
+      }
       it("produces the same report counts as last time") {
          result.report shouldMatchCountsIn "/ontologies/fibo.report-counts.txt"
       }
@@ -79,7 +86,8 @@ class RealOntologiesSpec : DescribeSpec({
       val qudtSources by lazy { listOf("SCHEMA_QUDT.ttl", "SCHEMA_QUDT-DATATYPE.ttl").map { resourceSource("/ontologies/qudt/$it") } }
       val result by lazy {
          RdfTaxiGenerator(
-            RdfImportProfile(namespaces = mapOf("http://qudt.org/schema/qudt/" to "qudt"))
+            RdfImportProfile(namespaces = mapOf("http://qudt.org/schema/qudt/" to "qudt")),
+            packageName = "taxonomies/qudt"
          ).generate(qudtSources)
       }
 
@@ -114,6 +122,12 @@ class RealOntologiesSpec : DescribeSpec({
          fidelity.unusedEnumLinks() shouldBe listOf("http://qudt.org/schema/qudt/alignment")
       }
 
+      it("writes terms from namespaces the profile doesn't map under the package's name, named after their prefix") {
+         val typeNames = result.document.types.map { it.qualifiedName }
+         typeNames.shouldContainAll("qudt.dcterms.Description", "qudt.skos.Concept", "qudt.dtype.EnumeratedValue")
+         typeNames.filter { QualifiedName.from(it).namespace.isEmpty() }.shouldBeEmpty()
+         result.document.relationship("qudt.skos.broader")
+      }
       it("produces the same report counts as last time") {
          result.report shouldMatchCountsIn "/ontologies/qudt.report-counts.txt"
       }

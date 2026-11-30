@@ -76,12 +76,6 @@ internal class Packaging(
    private val report: ImportReportBuilder
 ) {
    companion object {
-      /**
-       * The source file for declarations in no namespace.  A `-` can't appear in a namespace, so this can't clash
-       * with the file for a namespace.
-       */
-      const val NO_NAMESPACE_FILE = "no-namespace.taxi"
-
       private val versionPattern = Regex("^v?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?([-+][0-9A-Za-z.+-]+)?$")
 
       /**
@@ -110,6 +104,12 @@ internal class Packaging(
 
    private val plans: List<PackagePlan> = planPackages()
    private val defaultPackage: String = profile.defaultPackage ?: plans.first().name
+
+   /**
+    * The package terms no ontology defines are written into, when there's no doubt about it: the profile's
+    * `defaultPackage`, or the only package.  Null when the import writes several packages, and the profile doesn't say.
+    */
+   val onlyPackageName: String? = profile.defaultPackage ?: plans.singleOrNull()?.name
 
    private fun planPackages(): List<PackagePlan> {
       if (profile.packages.isNotEmpty()) {
@@ -248,7 +248,6 @@ internal class Packaging(
 
    /**
     * One source file per namespace, with the imports it needs written at the top.
-    * Declarations in no namespace go in [NO_NAMESPACE_FILE], a name no namespace's file can have.
     */
    private fun sourcesByNamespace(types: List<Type>, relationships: List<Relationship>, schemaWriter: SchemaWriter): Map<String, String> {
       val namespaces = (types.map { it.toQualifiedName().namespace } + relationships.map { it.toQualifiedName().namespace }).distinct().sorted()
@@ -260,7 +259,7 @@ internal class Packaging(
          )
          val source = schemaWriter.generateSchemas(listOf(document), SchemaWriter.ImportLocation.WriteImportsInline)
             .joinToString("\n\n") + "\n"
-         (if (namespace.isEmpty()) NO_NAMESPACE_FILE else "$namespace.taxi") to source
+         "$namespace.taxi" to source
       }
    }
 

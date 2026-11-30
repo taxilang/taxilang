@@ -85,7 +85,13 @@ class RdfTaxiGenerator(
    /**
     * The lock file written by the previous import, if there was one.  Terms keep the names it records.
     */
-   private val previousLock: NameLock? = null
+   private val previousLock: NameLock? = null,
+   /**
+    * The name of the package the import is written into (eg: `taxonomies/qudt`).  Terms whose IRI the profile's
+    * `namespaces` doesn't map are written under a namespace named after it (eg: `qudt.dcterms`), unless the profile
+    * sets `defaultNamespace`.  When not given, the profile's `defaultPackage` is used, or the import's only package.
+    */
+   private val packageName: String? = null
 ) {
    /**
     * Imports the files listed in the profile.
@@ -94,7 +100,7 @@ class RdfTaxiGenerator(
 
    fun generate(sources: List<RdfSource>): RdfImportResult {
       val graph = OntologyGraph.load(sources)
-      return OntologyImport(graph, profile, previousLock).run(sources.map { it.name }, schemaWriter)
+      return OntologyImport(graph, profile, previousLock, packageName).run(sources.map { it.name }, schemaWriter)
    }
 
    fun generate(turtle: String): RdfImportResult = generate(listOf(RdfSource("source.ttl", turtle)))
@@ -106,7 +112,8 @@ class RdfTaxiGenerator(
 private class OntologyImport(
    private val graph: OntologyGraph,
    private val profile: RdfImportProfile,
-   private val previousLock: NameLock?
+   private val previousLock: NameLock?,
+   private val packageName: String?
 ) {
    companion object {
       private val valueFactory = org.eclipse.rdf4j.model.impl.SimpleValueFactory.getInstance()
@@ -122,13 +129,14 @@ private class OntologyImport(
 
    private val report = ImportReportBuilder()
    private val text = TermText(graph, profile.source.language)
-   private val names = TermNames(profile, text, report, previousLock)
+   private val namespaces = TermNamespaces(profile, graph, report, previousLock)
+   private val names = TermNames(profile, text, report, namespaces, previousLock)
    private val unstated = profile.unstatedCardinality.cardinality
 
    fun run(sourceNames: List<String>, schemaWriter: SchemaWriter): RdfImportResult {
       val terms = OntologyReading(graph, profile, report, unstated).read()
       val packaging = Packaging(graph, text, profile, report)
-      val relationshipEnds = assignNames(terms)
+      val relationshipEnds = assignNames(terms, packageName ?: packaging.onlyPackageName)
 
       val conceptBodies = ConceptBodies(
          hierarchy = terms.conceptHierarchy,
@@ -166,6 +174,7 @@ private class OntologyImport(
    private fun buildLock(packages: List<GeneratedPackage>, packaging: Packaging): NameLock {
       return NameLock(
          packages = packages.associate { it.name to it.version }.toSortedMap(),
+         namespaces = namespaces.derivedNamespaces,
          names = names.assigned.map { (request, qualifiedName) ->
             val iri = request.iris.singleOrNull()?.let { valueFactory.createIRI(it) }
             LockedName(
@@ -224,8 +233,9 @@ private class OntologyImport(
     *
     * Returns the relationships to write: an object property that is also a class or a datatype property is
     * imported as that, and reported, as a relationship can't share its name.
+    * [packageName] is the package the import is written into, which terms the profile doesn't map are named after.
     */
-   private fun assignNames(terms: OntologyTerms): Map<IRI, RelationshipEnds> {
+   private fun assignNames(terms: OntologyTerms, packageName: String?): Map<IRI, RelationshipEnds> {
       val classes = (terms.conceptClasses + terms.enums.map { it.iri } + terms.collapsed.map { it.iri }).sortedBy { it.stringValue() }
       val enums = terms.enums.map { it.iri }.toSet()
       val collapsed = terms.collapsed.map { it.iri }.toSet()
@@ -234,6 +244,7 @@ private class OntologyImport(
          in collapsed -> DeclarationKind.SEMANTIC_TYPE
          else -> DeclarationKind.CONCEPT
       }
+      namespaces.choose(classes + terms.datatypeProperties + terms.relationshipEnds.keys, packageName)
       // Later batches go first here, so a key that is also named in an earlier batch is held for that one
       names.reserveLockedNames(
          terms.relationshipEnds.keys.associate { it.stringValue() to DeclarationKind.RELATIONSHIP } +

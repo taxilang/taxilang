@@ -265,6 +265,8 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `source.files` | The ontology files, relative to the profile. |
 | `source.language` | Labels and definitions in this language become docs. Text with no language counts too. Defaults to `en`. |
 | `namespaces` | Maps each ontology namespace to a Taxi namespace. |
+| `defaultNamespace` | The namespace that terms from ontology namespaces not listed in `namespaces` are written under. See [Terms from other vocabularies](#terms-from-other-vocabularies). |
+| `defaultPackage` | The package for terms that no loaded ontology defines. |
 | `packages` | Groups ontology modules into packages. Without it, there's one package per `owl:Ontology`. |
 | `version` | The package version when `owl:versionInfo` isn't a version number. |
 | `names` | Gives a term a name of your choice. This always wins. |
@@ -276,6 +278,34 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `allowBreakingChanges` | Allow breaking changes without the `--allow-breaking` option. |
 
 An `enums` or `collapse` entry that isn't in the ontology is an error, so stale entries get noticed.
+So is a namespace Taxi can't read, such as one with a Taxi keyword in it (`fibo.external`) or a `-`.
+
+### Terms from other vocabularies
+
+Ontologies often use terms from vocabularies the profile doesn't list in `namespaces`, such as Dublin Core or SKOS.
+The importer never writes these in Taxi's root namespace: a short name there becomes ambiguous as soon as
+another package in the same schema declares the same name.
+
+Instead, each such vocabulary gets a namespace of its own, `<base>.<vocabulary>`:
+
+- `base` is `defaultNamespace`, when it's set. Otherwise it's the name of the package the import is written into: `taxonomies/qudt` gives `qudt`.
+  In Orbital, that's the project's package. With `taxi import rdf`, it's `defaultPackage`, or the only package the import writes.
+  If there's nothing to build it from, the import fails and asks you to set `defaultNamespace`.
+- `vocabulary` is the prefix the ontology files declare for the vocabulary's namespace (`@prefix dcterms:` in Turtle, `xmlns:dcterms=` in RDF/XML).
+  When the files declare several prefixes for it, the most common wins. When they declare none, it's the last part of the namespace IRI.
+
+Names are made lower case, characters a name can't have are left out, and a Taxi keyword gets a `_` suffix (`external_`).
+If two vocabularies would get the same namespace, the second (in IRI order) is numbered, eg: `qudt.terms2`.
+
+For example, importing QUDT into the package `taxonomies/qudt`, with only `http://qudt.org/schema/qudt/` mapped:
+
+| Term | Taxi name |
+|---|---|
+| `dcterms:description` | `qudt.dcterms.Description` |
+| `skos:Concept` | `qudt.skos.Concept` |
+
+The report lists each of these namespaces as `NAMESPACE_DERIVED`, and the lock file records them, so later imports keep them.
+To choose a different namespace, map the vocabulary in `namespaces`.
 
 ## The import report
 
