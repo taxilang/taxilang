@@ -236,9 +236,7 @@ class ValuesSpec : DescribeSpec({
             fi:DebtInstrument rdfs:subClassOf
                 [ a owl:Restriction ; owl:onProperty fi:hasIsin ; owl:maxCardinality 1 ] .
             fi:Bond rdfs:subClassOf fi:DebtInstrument , fi:Security .
-            """,
-            // Security and DebtInstrument are unrelated, so without this each would get its own subtype (V-04)
-            acmeProfile.copy(keepGeneric = listOf(fi("hasIsin")))
+            """
          ) shouldGenerate """
             $types
             @Iri("https://ontology.acme.example/fi/Security")
@@ -250,7 +248,7 @@ class ValuesSpec : DescribeSpec({
          """
       }
 
-      it("V-02 a child that would widen an inherited member is left out and reported (C7)") {
+      it("V-02 a child that would widen an inherited member keeps it, with the restriction as an axiom, and is reported (C7)") {
          val result = importTurtle(
             """
             $properties
@@ -265,7 +263,10 @@ class ValuesSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/DebtInstrument")
             concept DebtInstrument { Isin }
             @Iri("https://ontology.acme.example/fi/Bond")
-            concept Bond inherits DebtInstrument {}
+            concept Bond inherits DebtInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/hasIsin> min 1")
+               Isin
+            }
          """
          result.reported(ReportCode.MEMBER_CARDINALITY_CONFLICT)
             .shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasIsin"), fi("DebtInstrument"))))
@@ -295,8 +296,7 @@ class ValuesSpec : DescribeSpec({
                 [ a owl:Restriction ; owl:onProperty fi:hasCallDate ; owl:cardinality 1 ] .
             fi:Bond a owl:Class ; rdfs:subClassOf
                 [ a owl:Restriction ; owl:onProperty fi:hasCallDate ; owl:allValuesFrom xsd:date ] .
-            """,
-            acmeProfile.copy(keepGeneric = listOf(fi("hasCallDate")))
+            """
          )
          result shouldGenerate """
             @Iri("https://ontology.acme.example/fi/hasCallDate")

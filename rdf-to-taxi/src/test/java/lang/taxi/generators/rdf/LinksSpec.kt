@@ -9,7 +9,8 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 
 /**
- * Object properties become relationships, and restrictions on them narrow the relationship inside a concept.
+ * Object properties become relationships.  Classes whose restrictions use one take part in it, and an
+ * `owl:allValuesFrom` narrows it inside the concept.  Anything else a restriction says is kept as an `@OwlStatement`.
  * Test names start with the spec ID from rdf-to-taxi-by-example.
  */
 class LinksSpec : DescribeSpec({
@@ -96,7 +97,7 @@ class LinksSpec : DescribeSpec({
    }
 
    describe("L-02 a property with no domain") {
-      it("L-02 a property with no domain is not emitted, and is reported as DOMAIN_MISSING") {
+      it("L-02 a property with no domain is written with no source, and reported as DOMAIN_MISSING when no class uses it") {
          val result = importTurtle(
             """
             $classes
@@ -105,13 +106,17 @@ class LinksSpec : DescribeSpec({
                 rdfs:range fi:LegalEntity .
             """
          )
-         result shouldGenerate concepts
-         result.document.relationships.shouldBeEmpty()
+         result shouldGenerate """
+            $concepts
+            [[ Relates an agreement or instrument to any entity that plays a role in it. ]]
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+         """
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasParty"))))
          result.report.entries(ReportCode.DOMAIN_MISSING).single().bucket shouldBe ReportBucket.NEEDS_DECISION
       }
 
-      it("L-02 owl:Thing as the domain or range counts as missing") {
+      it("L-02 owl:Thing as the domain or range counts as missing, so the relationship has no source or no target") {
          val result = importTurtle(
             """
             $classes
@@ -119,9 +124,41 @@ class LinksSpec : DescribeSpec({
             fi:relatesTo a owl:ObjectProperty ; rdfs:domain fi:FinancialInstrument ; rdfs:range owl:Thing .
             """
          )
-         result shouldGenerate concepts
+         result shouldGenerate """
+            $concepts
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+            @Iri("https://ontology.acme.example/fi/relatesTo")
+            relationship relatesTo: FinancialInstrument
+         """
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasParty"))))
-         result.reported(ReportCode.RANGE_MISSING).shouldContainExactly(listOf(listOf(fi("relatesTo"))))
+         result.reported(ReportCode.RANGE_MISSING).shouldBeEmpty()
+      }
+
+      it("L-02 a class whose restrictions use a property with no domain takes part in it") {
+         val result = importTurtle(
+            """
+            $classes
+            fi:hasParty a owl:ObjectProperty ; rdfs:range fi:LegalEntity .
+            fi:DebtInstrument rdfs:subClassOf
+                [ a owl:Restriction ; owl:onProperty fi:hasParty ; owl:someValuesFrom fi:LegalEntity ] .
+            """
+         )
+         result shouldGenerate """
+            @Iri("https://ontology.acme.example/fi/FinancialInstrument")
+            concept FinancialInstrument {}
+            @Iri("https://ontology.acme.example/fi/DebtInstrument")
+            concept DebtInstrument inherits FinancialInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/hasParty> some <https://ontology.acme.example/fi/LegalEntity>")
+               hasParty
+            }
+            @Iri("https://ontology.acme.example/fi/LegalEntity")
+            concept LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+         """
+         result.reported(ReportCode.DOMAIN_MISSING).shouldBeEmpty()
+         result.reported(ReportCode.RELATIONSHIP_PARTICIPATION).shouldContainExactly(listOf(listOf(fi("DebtInstrument"), fi("hasParty"))))
       }
 
       it("L-02 the profile can name a class to use when the domain or range is missing, and the report says it was used") {
@@ -146,6 +183,7 @@ class LinksSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/relatesTo")
             relationship relatesTo: FinancialInstrument -> Party[]
             @Iri("https://ontology.acme.example/fi/isHeldBy")
+            @OwlStatement("Range: <https://ontology.acme.example/fi/LegalEntity> or <https://ontology.acme.example/fi/DebtInstrument>")
             relationship isHeldBy: FinancialInstrument -> Party[]
          """
          result.report.entries(ReportCode.DOMAIN_MISSING).single().detail!!.shouldContain("missingDomain (Party) was used")
@@ -227,7 +265,7 @@ class LinksSpec : DescribeSpec({
          """
       }
 
-      it("L-03 a qualified cardinality narrows the target and the cardinality together") {
+      it("L-03 a qualified cardinality on a class other than the range only counts values of that class, so is kept as an axiom (P-02)") {
          importTurtle(
             """
             $issuer
@@ -241,12 +279,99 @@ class LinksSpec : DescribeSpec({
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Bond")
             concept Bond inherits DebtInstrument {
-               hasIssuer -> BondIssuer
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> exactly 1 <https://ontology.acme.example/fi/BondIssuer>")
+               hasIssuer
             }
          """
       }
 
-      it("L-03 a qualified maximum on a class other than the range is left out, and reported") {
+      it("L-03 an existential restriction doesn't narrow: the class takes part, and the axiom is kept (P-01)") {
+         val result = importTurtle(
+            """
+            $classes
+            fi:hasGuarantor a owl:ObjectProperty .
+            fi:Bond rdfs:subClassOf fi:DebtInstrument ,
+                [ a owl:Restriction ; owl:onProperty fi:hasGuarantor ; owl:someValuesFrom fi:LegalEntity ] .
+            """
+         )
+         result shouldGenerate """
+            $concepts
+            @Iri("https://ontology.acme.example/fi/hasGuarantor")
+            relationship hasGuarantor
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/hasGuarantor> some <https://ontology.acme.example/fi/LegalEntity>")
+               hasGuarantor
+            }
+         """
+         result.reported(ReportCode.OWL_STATEMENT_PRESERVED).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasGuarantor"))))
+      }
+
+      it("L-03 a value restriction and a nested restriction are kept as axioms (P-03, P-04)") {
+         importTurtle(
+            """
+            $classes
+            fi:Syndicate a owl:Class .
+            fi:hasIssuer a owl:ObjectProperty ; rdfs:range fi:LegalEntity .
+            fi:isMemberOf a owl:ObjectProperty .
+            fi:Acme a owl:NamedIndividual , fi:LegalEntity .
+            fi:AcmeBond rdfs:subClassOf fi:DebtInstrument ,
+                [ a owl:Restriction ; owl:onProperty fi:hasIssuer ; owl:hasValue fi:Acme ] ,
+                [ a owl:Restriction ; owl:onProperty fi:hasIssuer ;
+                  owl:someValuesFrom [ a owl:Restriction ; owl:onProperty fi:isMemberOf ; owl:allValuesFrom fi:Syndicate ] ] .
+            """
+         ).document.concept("acme.fi.AcmeBond").participations.single().annotations.map { it.parameters["value"] }.shouldContainExactly(
+            "<${fi("hasIssuer")}> value <${fi("Acme")}>",
+            "<${fi("hasIssuer")}> some (<${fi("isMemberOf")}> only <${fi("Syndicate")}>)"
+         )
+      }
+
+      it("L-03 a union in an owl:allValuesFrom can't be a narrowing, so is kept as an axiom (P-04)") {
+         importTurtle(
+            """
+            $classes
+            fi:Bank a owl:Class ; rdfs:subClassOf fi:LegalEntity .
+            fi:Fund a owl:Class ; rdfs:subClassOf fi:LegalEntity .
+            fi:isHeldBy a owl:ObjectProperty ; rdfs:range fi:LegalEntity .
+            fi:Bond rdfs:subClassOf fi:DebtInstrument ,
+                [ a owl:Restriction ; owl:onProperty fi:isHeldBy ; owl:allValuesFrom [ owl:unionOf ( fi:Bank fi:Fund ) ] ] .
+            """
+         ) shouldGenerate """
+            $concepts
+            @Iri("https://ontology.acme.example/fi/Bank")
+            concept Bank inherits LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/Fund")
+            concept Fund inherits LegalEntity {}
+            @Iri("https://ontology.acme.example/fi/isHeldBy")
+            relationship isHeldBy -> LegalEntity[]
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/isHeldBy> only (<https://ontology.acme.example/fi/Bank> or <https://ontology.acme.example/fi/Fund>)")
+               isHeldBy
+            }
+         """
+      }
+
+      it("L-03 an owl:allValuesFrom on a property with no range narrows it for the class") {
+         importTurtle(
+            """
+            $classes
+            fi:isIssuedBy a owl:ObjectProperty .
+            fi:Bond rdfs:subClassOf fi:DebtInstrument ,
+                [ a owl:Restriction ; owl:onProperty fi:isIssuedBy ; owl:allValuesFrom fi:LegalEntity ] .
+            """
+         ) shouldGenerate """
+            $concepts
+            @Iri("https://ontology.acme.example/fi/isIssuedBy")
+            relationship isIssuedBy
+            @Iri("https://ontology.acme.example/fi/Bond")
+            concept Bond inherits DebtInstrument {
+               isIssuedBy -> LegalEntity[]
+            }
+         """
+      }
+
+      it("L-03 a qualified maximum on a class other than the range is kept as an axiom") {
          val result = importTurtle(
             """
             $issuer
@@ -260,9 +385,12 @@ class LinksSpec : DescribeSpec({
          result shouldGenerate """
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Bond")
-            concept Bond inherits DebtInstrument {}
+            concept Bond inherits DebtInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> max 0 <https://ontology.acme.example/fi/BondIssuer>")
+               hasIssuer
+            }
          """
-         result.reported(ReportCode.UNSUPPORTED_RESTRICTION).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasIssuer"))))
+         result.reported(ReportCode.UNSUPPORTED_RESTRICTION).shouldBeEmpty()
          result.reported(ReportCode.CARDINALITY_ZERO).shouldBeEmpty()
       }
 
@@ -306,7 +434,7 @@ class LinksSpec : DescribeSpec({
          """
       }
 
-      it("L-03 a restriction that says nothing new is not written, and is counted") {
+      it("L-03 a restriction that says nothing new lists the relationship without narrowing it, and is counted") {
          val result = importTurtle(
             """
             $issuer
@@ -317,12 +445,14 @@ class LinksSpec : DescribeSpec({
          result shouldGenerate """
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Bond")
-            concept Bond inherits DebtInstrument {}
+            concept Bond inherits DebtInstrument {
+               hasIssuer
+            }
          """
          result.reported(ReportCode.RESTRICTION_REDUNDANT).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasIssuer"))))
       }
 
-      it("L-03 a narrowing on a class the relationship doesn't start from is skipped and reported (C12)") {
+      it("L-03 a class the relationship doesn't start from takes part in it by narrowing it (A-04)") {
          val result = importTurtle(
             """
             $issuer
@@ -333,12 +463,14 @@ class LinksSpec : DescribeSpec({
          result shouldGenerate """
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Loan")
-            concept Loan {}
+            concept Loan {
+               hasIssuer -> BondIssuer?
+            }
          """
-         result.reported(ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT).shouldContainExactly(listOf(listOf(fi("Loan"), fi("hasIssuer"))))
+         result.reported(ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT).shouldBeEmpty()
       }
 
-      it("L-03 a narrowing to a class that isn't the target or a sub-class of it is skipped and reported (C13)") {
+      it("L-03 a narrowing to a class that isn't the target or a sub-class of it is kept as an axiom, and reported (C13)") {
          val result = importTurtle(
             """
             $issuer
@@ -349,12 +481,15 @@ class LinksSpec : DescribeSpec({
          result shouldGenerate """
             $issuerTaxi
             @Iri("https://ontology.acme.example/fi/Bond")
-            concept Bond inherits DebtInstrument {}
+            concept Bond inherits DebtInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/DebtInstrument>")
+               hasIssuer
+            }
          """
          result.reported(ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasIssuer"))))
       }
 
-      it("L-03 a narrowing that would widen the cardinality is skipped and reported (C14)") {
+      it("L-03 a narrowing that would widen the cardinality is kept as an axiom, and reported (C14)") {
          val result = importTurtle(
             """
             $classes
@@ -379,7 +514,10 @@ class LinksSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/hasGuarantor")
             relationship hasGuarantor: FinancialInstrument -> LegalEntity[]
             @Iri("https://ontology.acme.example/fi/Bond")
-            concept Bond inherits DebtInstrument {}
+            concept Bond inherits DebtInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/hasGuarantor> min 2")
+               hasGuarantor
+            }
          """
          result.reported(ReportCode.RELATIONSHIP_REFINEMENT_CONFLICT).shouldContainExactly(listOf(listOf(fi("Bond"), fi("hasGuarantor"))))
       }
@@ -417,7 +555,7 @@ class LinksSpec : DescribeSpec({
          """
       }
 
-      it("L-03 when parents narrow a relationship to unrelated classes, their narrowings are left out and reported (C15)") {
+      it("L-03 when parents narrow a relationship to unrelated classes, their narrowings are kept as axioms and reported (C15)") {
          val result = importTurtle(
             """
             $issuer
@@ -434,9 +572,15 @@ class LinksSpec : DescribeSpec({
             @Iri("https://ontology.acme.example/fi/RegulatedIssuer")
             concept RegulatedIssuer inherits LegalEntity {}
             @Iri("https://ontology.acme.example/fi/Bond")
-            concept Bond inherits DebtInstrument {}
+            concept Bond inherits DebtInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/BondIssuer>")
+               hasIssuer
+            }
             @Iri("https://ontology.acme.example/fi/RegulatedInstrument")
-            concept RegulatedInstrument inherits FinancialInstrument {}
+            concept RegulatedInstrument inherits FinancialInstrument {
+               @OwlStatement("<https://ontology.acme.example/fi/hasIssuer> only <https://ontology.acme.example/fi/RegulatedIssuer>")
+               hasIssuer
+            }
             @Iri("https://ontology.acme.example/fi/RegulatedBond")
             concept RegulatedBond inherits Bond, RegulatedInstrument {}
          """
@@ -445,17 +589,20 @@ class LinksSpec : DescribeSpec({
          )
       }
 
-      it("L-03 a restriction on a relationship that wasn't imported is counted as NARROWING_DROPPED") {
+      it("L-03 a restriction on a property that isn't imported as a relationship is kept on the concept") {
          val result = importTurtle(
             """
             $classes
-            fi:hasParty a owl:ObjectProperty ; rdfs:range fi:LegalEntity .
+            fi:Issuer a owl:Class , owl:ObjectProperty ; rdfs:range fi:LegalEntity .
             fi:DebtInstrument rdfs:subClassOf
-                [ a owl:Restriction ; owl:onProperty fi:hasParty ; owl:someValuesFrom fi:LegalEntity ] .
+                [ a owl:Restriction ; owl:onProperty fi:Issuer ; owl:someValuesFrom fi:LegalEntity ] .
             """
          )
-         result shouldGenerate concepts
-         result.reported(ReportCode.NARROWING_DROPPED).shouldContainExactly(listOf(listOf(fi("DebtInstrument"), fi("hasParty"))))
+         result.shouldCompileWithoutErrors()
+         result.document.concept("acme.fi.DebtInstrument").annotations.map { it.parameters["value"] }.shouldContainExactly(
+            fi("DebtInstrument"),
+            "<${fi("Issuer")}> some <${fi("LegalEntity")}>"
+         )
       }
    }
 
@@ -478,6 +625,9 @@ class LinksSpec : DescribeSpec({
          )
          result shouldGenerate """
             $concepts
+            @Iri("https://ontology.acme.example/fi/hasParty")
+            relationship hasParty -> LegalEntity[]
+
             @Iri("https://ontology.acme.example/fi/hasIssuer")
             relationship hasIssuer: FinancialInstrument -> LegalEntity[]
 

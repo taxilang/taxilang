@@ -28,7 +28,6 @@ import java.nio.file.Path
  * unstatedCardinality: "many"
  * enums: ["https://ontology.acme.example/fi/Currency"]
  * collapse: ["https://ontology.acme.example/fi/Identifier"]
- * keepGeneric: ["https://ontology.acme.example/fi/hasName"]
  * packages {
  *    "acme/ontology-fi": ["https://ontology.acme.example/fi/"]
  *    "acme/ontology-party": ["https://ontology.acme.example/party/"]
@@ -38,7 +37,7 @@ import java.nio.file.Path
  * missingRange: "https://ontology.acme.example/fi/Party"
  * ```
  *
- * An entry in [enums], [collapse] or [keepGeneric] that names an IRI the ontology doesn't mention is an error,
+ * An entry in [enums] or [collapse] that names an IRI the ontology doesn't mention is an error,
  * so entries that have gone stale are noticed.
  */
 data class RdfImportProfile(
@@ -56,10 +55,6 @@ data class RdfImportProfile(
    /**
     * Explicit Taxi names for specific terms, keyed by the term's full IRI.
     * These always win over the names the importer derives.
-    *
-    * A synthesized subtype (made when a datatype property is used by unrelated classes) is keyed by
-    * the class IRI and the property IRI, separated by a space, eg:
-    * `"https://ontology.acme.example/fi/Person https://ontology.acme.example/fi/hasName": "PersonFullName"`
     */
    val names: Map<String, String> = emptyMap(),
    /**
@@ -83,13 +78,8 @@ data class RdfImportProfile(
     */
    val collapse: List<String> = emptyList(),
    /**
-    * Datatype properties to import as a single type, even though unrelated classes use them.
-    * Without an entry here, each class gets a synthesized subtype of its own.
-    */
-   val keepGeneric: List<String> = emptyList(),
-   /**
     * The class to use as a relationship's source when an object property has no usable domain.
-    * Without it, such a property isn't imported.
+    * Without it, such a property is written with no source, and the classes whose restrictions use it take part in it.
     */
    val missingDomain: String? = null,
    /**
@@ -126,7 +116,7 @@ data class RdfImportProfile(
    val allowBreakingChanges: Boolean = false,
    /**
     * The class to use as a relationship's target when an object property has no usable range, or its range is a union.
-    * Without it, such a property isn't imported.
+    * Without it, such a property is written with no target, and a union range is kept as an `@OwlStatement`.
     */
    val missingRange: String? = null,
    /**
@@ -201,7 +191,6 @@ data class RdfImportProfile(
                ?: defaults.unstatedCardinality,
             enums = config.stringListOrEmpty("enums"),
             collapse = config.stringListOrEmpty("collapse"),
-            keepGeneric = config.stringListOrEmpty("keepGeneric"),
             missingDomain = config.stringOrNull("missingDomain"),
             packages = config.stringListMap("packages"),
             packageOrganisation = config.stringOrNull("packageOrganisation") ?: defaults.packageOrganisation,
