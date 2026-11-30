@@ -111,11 +111,12 @@ Only two things say what *every* value of a property is, so only these narrow a 
 When a range and a universal restriction, or universal restrictions from two parents, name classes that
 aren't related, every value is in both. Taxi can't name that without a synthetic concept. The narrowings
 that conflict are preserved ([P-04](#p-04)), and the concept keeps the target it would have without them:
-the relationship's own, or a shared ancestor's. FIBO has 5 such cases.
+the relationship's own, or a shared ancestor's. The importer finds 3 in FIBO, each a class's own `allValuesFrom`
+against the target it already has.
 
 A range that's a union of named classes can't be a relationship's target: the compiler only accepts a
 concept there. The relationship is written with no target, and the range is preserved ([P-04](#p-04)).
-FIBO has 12; today they aren't imported at all.
+FIBO has 10; before this change they weren't imported at all.
 
 **Why:** the spike read `someValuesFrom`, qualified cardinalities and `min 0` restrictions as narrowings.
 That asserted things FIBO doesn't say, and caused 364 of the 369 refinement conflicts in FIBO (see
@@ -228,7 +229,7 @@ kept on that line:
 
 ```taxi
 concept Employee inherits OrganizationMember {
-   @lang.taxi.formats.rdf.Axiom("isPlayedBy some <https://spec.edmcouncil.org/fibo/ontology/FND/AgentsAndPeople/People/Person>")
+   @lang.taxi.formats.rdf.OwlStatement("isPlayedBy some <https://spec.edmcouncil.org/fibo/ontology/FND/AgentsAndPeople/People/Person>")
    isPlayedBy
 }
 ```
@@ -278,8 +279,9 @@ justify a language change on its own.
 
 :status[designed]
 
-A repeatable `@Axiom` annotation in the importer's `lang.taxi.formats.rdf` package, holding
-the axiom in OWL Manchester syntax with full IRIs.
+A repeatable `@OwlStatement` annotation in the importer's `lang.taxi.formats.rdf` package, holding
+the axiom in OWL Manchester syntax with full IRIs. Its documentation, shown on hover, says it's something the
+ontology says that Taxi doesn't enforce, kept for reference only.
 
 - On a relationship line in a concept body when the axiom is a restriction on that relationship, so it sits
   next to what it qualifies. Otherwise on the concept or relationship declaration.
@@ -287,6 +289,11 @@ the axiom in OWL Manchester syntax with full IRIs.
 - Orbital can still read it: show it in the schema browser, index it for search, and give it to a model as
   context when mapping.
 - Written back out as RDF unchanged.
+
+**Name:** `@OwlStatement`, not `@Axiom`. "Axiom" is OWL's own term: it means little to someone mapping their
+systems onto an ontology, and suggests a rule that's enforced. A longer name that says it isn't enforced
+(`@UnenforcedOwlStatement`) was turned down: FIBO gets about 2,500 of these, and the extra words would sit on every one,
+while what it means only has to be learned once, from the hover text.
 
 **Alternatives considered:**
 

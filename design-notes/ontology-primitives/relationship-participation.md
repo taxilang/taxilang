@@ -499,11 +499,11 @@ concept InsurancePolicy { isIssuedByOfInsurancePolicy -> Insurer[] }
 relationship isIssuedBy inherits isProvidedBy   // no range in FIBO, so no target
 
 concept FinancialInstrument {
-   @Axiom("isIssuedBy some <…/Issuer>")
+   @OwlStatement("isIssuedBy some <…/Issuer>")
    isIssuedBy
 }
 concept InsurancePolicy {
-   @Axiom("isIssuedBy some <…/Insurer>")
+   @OwlStatement("isIssuedBy some <…/Insurer>")
    isIssuedBy
 }
 // ... one relationship, every class that restricts it taking part
