@@ -9,6 +9,7 @@ import lang.taxi.compiler.*
 import lang.taxi.compiler.ontology.RelationshipTraversalCompiler
 import lang.taxi.compiler.ontology.SatisfiesCompiler
 import lang.taxi.expressions.Expression
+import lang.taxi.expressions.ProjectingExpression
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
 import lang.taxi.types.Collections
@@ -205,6 +206,10 @@ class FieldCompiler(
                }
             }
          }
+         // A relationship projected with `as`, eg: issuer : isIssuedBy as { name: LegalEntityName }
+         fieldTypeDeclaration != null && projectedRelationship(member, fieldTypeDeclaration) != null -> {
+            compileProjectedRelationship(member, fieldTypeDeclaration, namespace, typeDoc, fieldAnnotations)
+         }
          // It wasn't a path, so resolve as a function
          fieldTypeDeclaration != null -> {
             tokenProcessor.fieldTypeSpecOrError(fieldTypeDeclaration, this)
@@ -321,6 +326,53 @@ class FieldCompiler(
                   }
                }
             }
+         }
+      }
+   }
+
+   /**
+    * The relationship a field's type names, when it's projected with `as` - eg: `isIssuedBy` in
+    * `issuer : isIssuedBy as { name: LegalEntityName }`.  Null when the field's type is anything else, including
+    * a name that's also a type.
+    */
+   private fun projectedRelationship(
+      member: TaxiParser.TypeMemberDeclarationContext,
+      fieldTypeDeclaration: TaxiParser.FieldTypeDeclarationContext
+   ): TypeReferenceContext? {
+      if (member.fieldDeclaration().typeProjection() == null) return null
+      if (fieldTypeDeclaration.accessor() != null || fieldTypeDeclaration.memberBinding() != null || fieldTypeDeclaration.inlineInheritedType() != null) return null
+      val typeExpression = fieldTypeDeclaration.typeExpression() ?: return null
+      if (typeExpression.parameterConstraint() != null) return null
+      val typeReference = typeExpression.nullableTypeReference()?.typeReference() ?: return null
+      val traversalCompiler = RelationshipTraversalCompiler(tokenProcessor)
+      if (traversalCompiler.namesType(typeReference) || !traversalCompiler.namesRelationship(typeReference)) return null
+      return typeReference
+   }
+
+   /**
+    * Compiles a field whose type is a relationship projected with `as`, eg: `issuer : isIssuedBy as { name: LegalEntityName }`.
+    * The relationship is followed from the projection scope, and the projection is built from its target end.
+    * The field's value is the projection of the traversal, and its type is the projected type.
+    */
+   private fun compileProjectedRelationship(
+      member: TaxiParser.TypeMemberDeclarationContext,
+      fieldTypeDeclaration: TaxiParser.FieldTypeDeclarationContext,
+      namespace: Namespace,
+      typeDoc: String?,
+      fieldAnnotations: List<Annotation>
+   ): Either<List<CompilationError>, Field> {
+      val typeReference = projectedRelationship(member, fieldTypeDeclaration)!!
+      val typeProjection = member.fieldDeclaration().typeProjection()!!
+      val traversalCompiler = RelationshipTraversalCompiler(tokenProcessor)
+      val traversal = traversalCompiler.compileTraversal(typeReference, fieldTypeDeclaration, resolutionContext.argumentsInScope)
+         ?: error("${typeReference.text} was expected to be a relationship")
+      return traversal.flatMap { relationshipTraversal ->
+         parseFieldProjection(member, FieldTypeSpec.forExpression(relationshipTraversal)).flatMap { projectedTypeAndScope ->
+            val projection = FieldProjection.forNullable(relationshipTraversal.returnType, emptyList(), projectedTypeAndScope)!!
+            val projecting = ProjectingExpression(relationshipTraversal, projection)
+            traversalCompiler.checkProjection(projecting, fieldTypeDeclaration, typeProjection, member.fieldDeclaration())
+               ?.let { return@flatMap listOf(it).left() }
+            toField(member, namespace, FieldTypeSpec.forExpression(projecting), typeDoc, fieldAnnotations)
          }
       }
    }
