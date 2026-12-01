@@ -5,6 +5,7 @@ import io.github.config4k.ClassContainer
 import io.github.config4k.readers.SelectReader
 import lang.taxi.cli.utils.log
 import lang.taxi.plugins.Artifact
+import lang.taxi.plugins.ArtifactId
 import lang.taxi.plugins.ComponentProviderPlugin
 import lang.taxi.plugins.Plugin
 import lang.taxi.plugins.PluginWithConfig
@@ -13,6 +14,7 @@ import org.pf4j.PluginManager
 import org.springframework.core.NativeDetector
 import java.io.File
 import kotlin.reflect.KClass
+import kotlin.reflect.full.primaryConstructor
 
 /**
  * This is the Taxi registry of plugins.
@@ -87,9 +89,22 @@ class PluginRegistry(externalPluginProviders: List<ExternalPluginProvider> = emp
                     val pluginConfig = requiredPlugins.filterKeys { artifact -> artifact.artifactId == plugin.id }.values.first()
                     val pluginSupertype = plugin::class.supertypes.filter { it.classifier == PluginWithConfig::class }.first()
                     val configType = pluginSupertype.arguments[0].type!!.classifier as KClass<*>
+                    warnAboutUnknownSettings(plugin.id, pluginConfig, configType)
                     val typedPluginConfig = SelectReader.extractWithoutPath(ClassContainer(configType), pluginConfig)
                     plugin.setConfig(typedPluginConfig)
                 }
+    }
+
+    /**
+     * Settings a plugin doesn't have are ignored when its config is read, so a misspelt setting would
+     * otherwise go unnoticed.
+     */
+    private fun warnAboutUnknownSettings(pluginId: ArtifactId, pluginConfig: Config, configType: KClass<*>) {
+        val knownSettings = configType.primaryConstructor?.parameters?.mapNotNull { it.name }?.toSet() ?: return
+        val unknownSettings = pluginConfig.root().keys - knownSettings
+        unknownSettings.sorted().forEach { setting ->
+            log().warn("Plugin $pluginId has no setting called '$setting', so it's ignored. Its settings are: ${knownSettings.sorted().joinToString(", ")}")
+        }
     }
 
     private fun loadRemotePlugins(remotePlugins: Iterable<File>): List<Plugin> {

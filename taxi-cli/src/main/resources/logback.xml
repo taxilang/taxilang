@@ -1,14 +1,36 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
+    <!-- %highlight colours messages by level, but only when writing to a terminal (and NO_COLOR isn't set) -->
+    <conversionRule conversionWord="highlight" class="lang.taxi.cli.utils.TerminalHighlightingConverter"/>
+
+    <!-- Information goes to stdout, and warnings and errors to stderr.
+         The empty {} ends %highlight's options: without it, logback prints the %n after it literally -->
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>WARN</level>
+            <onMatch>DENY</onMatch>
+        </filter>
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>ERROR</level>
+            <onMatch>DENY</onMatch>
+        </filter>
         <encoder>
-            <pattern>%highlight(%msg) %n</pattern>
+            <pattern>%highlight(%msg){}%n</pattern>
+        </encoder>
+    </appender>
+    <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
+        <target>System.err</target>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>WARN</level>
+        </filter>
+        <encoder>
+            <pattern>%highlight(%msg){}%n</pattern>
         </encoder>
     </appender>
     <appender name="FILE" class="ch.qos.logback.core.FileAppender">
         <file>.taxi/debug.log</file>
         <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %highlight(%-5level) [%file:%line] %logger{36} - %msg%n</pattern>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%file:%line] %logger{36} - %msg%n</pattern>
         </encoder>
     </appender>
 
@@ -17,13 +39,22 @@
     </logger>
     <logger name="lang.taxi" level="INFO">
         <appender-ref ref="STDOUT"/>
+        <appender-ref ref="STDERR"/>
     </logger>
    <logger name="org.taxilang" level="INFO">
       <appender-ref ref="STDOUT"/>
+      <appender-ref ref="STDERR"/>
    </logger>
     <logger name="org.springframework" level="ERROR">
         <appender-ref ref="STDOUT"/>
+        <appender-ref ref="STDERR"/>
     </logger>
+    <!-- Stack traces of failures, which are only printed in debug mode (see CliErrorOutput) -->
+    <logger name="lang.taxi.cli.StackTraces" level="ERROR" additivity="false">
+        <appender-ref ref="FILE"/>
+    </logger>
+    <!-- Failures are reported by lang.taxi.cli.CliFailureReporter instead -->
+    <logger name="org.springframework.boot.diagnostics.LoggingFailureAnalysisReporter" level="OFF"/>
     <root level="info">
         <appender-ref ref="FILE"/>
     </root>
