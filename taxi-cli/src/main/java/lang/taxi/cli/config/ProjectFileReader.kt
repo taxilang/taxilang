@@ -14,9 +14,13 @@ import java.nio.file.Path
 object ProjectFileReader {
    private val missingSetting = Regex("""Parameter specified as non-null is null: method .*TaxiPackageProject\.<init>, parameter (\w+)""")
 
-   fun read(taxiConf: Path): TaxiPackageProject {
+   /**
+    * @param loader reads the file. By default it also reads the user's own settings (~/.taxi/taxi.conf),
+    * which fill in anything the project file leaves out
+    */
+   fun read(taxiConf: Path, loader: TaxiProjectLoader = TaxiProjectLoader(taxiConf)): TaxiPackageProject {
       return try {
-         TaxiProjectLoader(taxiConf).load()
+         loader.load()
       } catch (e: ConfigException) {
          throw invalidFile(e, taxiConf)
       } catch (e: Exception) {

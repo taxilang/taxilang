@@ -1884,7 +1884,16 @@
       "allDeclaredFields": true
     },
     {
-      "type": "lang.taxi.cli.utils.TerminalHighlightingConverter",
+      "type": "lang.taxi.cli.utils.StderrHighlightingConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "lang.taxi.cli.utils.StdoutHighlightingConverter",
       "methods": [
         {
           "name": "<init>",

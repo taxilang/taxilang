@@ -28,14 +28,34 @@ import kotlin.io.path.writeText
  */
 @OptIn(kotlin.io.path.ExperimentalPathApi::class)
 class TaxiCli(val distribution: Distribution, val directory: Path) {
-   val home: Path = directory.resolve("home")
+   val home: Path
    private val runs: Path = directory.resolve("runs")
    private var runCount = 0
 
    init {
       directory.deleteRecursively()
+      home = homeDirectory()
       home.createDirectories()
       runs.createDirectories()
+   }
+
+   /**
+    * `home` under [directory], unless the distribution can't be given a home directory whose path has
+    * whitespace in it (eg., when the checkout is in "My Projects"). Then it's a new temporary directory instead,
+    * which is kept after the test like the rest of the test's files.
+    */
+   private fun homeDirectory(): Path {
+      val home = directory.resolve("home")
+      if (distribution.homeMayContainWhitespace || !home.toString().any { it.isWhitespace() }) {
+         return home
+      }
+      val temporaryHome = Files.createTempDirectory("taxi-smoke-home")
+      require(!temporaryHome.toString().any { it.isWhitespace() }) {
+         "The ${distribution.displayName} smoke tests need a home directory without whitespace in its path, " +
+            "but both $home and the temporary directory $temporaryHome have some. " +
+            "Set java.io.tmpdir (or -D${TaxiCliExtension.WORK_DIRECTORY_PROPERTY}) to a directory without whitespace."
+      }
+      return temporaryHome
    }
 
    /**
@@ -75,6 +95,8 @@ class TaxiCli(val distribution: Distribution, val directory: Path) {
          .directory(dir.toFile())
          .redirectOutput(stdoutFile.toFile())
          .redirectError(stderrFile.toFile())
+      // Variables from the environment the tests run in, that would change what the CLI does or prints
+      INHERITED_VARIABLES_TO_REMOVE.forEach { processBuilder.environment().remove(it) }
       processBuilder.environment().putAll(homeOptions.environment)
       // Anything the CLI starts (eg., the Orbital start script, git) also gets the test's home
       processBuilder.environment()["HOME"] = home.toString()
@@ -109,6 +131,22 @@ class TaxiCli(val distribution: Distribution, val directory: Path) {
 
    companion object {
       val DEFAULT_TIMEOUT: Duration = Duration.ofMinutes(2)
+
+      /**
+       * Removed from the CLI's environment, so the tests run the same wherever they're run:
+       * - ORBITAL_VERSION is passed on to the Orbital start script, unless `taxi orbital` sets it
+       * - NO_COLOR turns colour off
+       * - the JVM options variables change how the Java version starts, and the JVM prints a
+       *   "Picked up ..." notice to stderr when one is set
+       */
+      private val INHERITED_VARIABLES_TO_REMOVE = listOf(
+         "ORBITAL_VERSION",
+         "NO_COLOR",
+         "JAVA_OPTS",
+         "JDK_JAVA_OPTIONS",
+         "JAVA_TOOL_OPTIONS",
+         "_JAVA_OPTIONS",
+      )
       private val ANSI_ESCAPE = Regex("\u001B\\[[0-9;]*[A-Za-z]")
    }
 }

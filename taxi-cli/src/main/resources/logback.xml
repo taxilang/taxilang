@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!-- %highlight colours messages by level, but only when writing to a terminal (and NO_COLOR isn't set) -->
-    <conversionRule conversionWord="highlight" class="lang.taxi.cli.utils.TerminalHighlightingConverter"/>
+    <!-- Colour messages by level, but only when the stream they're written to is a terminal (and NO_COLOR
+         isn't set). stdout and stderr are checked separately, as one can be redirected while the other isn't -->
+    <conversionRule conversionWord="highlightStdout" class="lang.taxi.cli.utils.StdoutHighlightingConverter"/>
+    <conversionRule conversionWord="highlightStderr" class="lang.taxi.cli.utils.StderrHighlightingConverter"/>
 
     <!-- Information goes to stdout, and warnings and errors to stderr.
-         The empty {} ends %highlight's options: without it, logback prints the %n after it literally -->
+         The empty {} ends the highlight's options: without it, logback prints the %n after it literally -->
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <filter class="ch.qos.logback.classic.filter.LevelFilter">
             <level>WARN</level>
@@ -15,7 +17,7 @@
             <onMatch>DENY</onMatch>
         </filter>
         <encoder>
-            <pattern>%highlight(%msg){}%n</pattern>
+            <pattern>%highlightStdout(%msg){}%n</pattern>
         </encoder>
     </appender>
     <appender name="STDERR" class="ch.qos.logback.core.ConsoleAppender">
@@ -24,7 +26,7 @@
             <level>WARN</level>
         </filter>
         <encoder>
-            <pattern>%highlight(%msg){}%n</pattern>
+            <pattern>%highlightStderr(%msg){}%n</pattern>
         </encoder>
     </appender>
     <appender name="FILE" class="ch.qos.logback.core.FileAppender">

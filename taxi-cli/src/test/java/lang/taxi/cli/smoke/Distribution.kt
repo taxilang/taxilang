@@ -53,6 +53,13 @@ enum class Distribution(val displayName: String) {
    }
 
    /**
+    * False for the Java version: its launcher script splits JAVA_OPTS on whitespace, so a home directory
+    * whose path has a space in it can't be passed. (JDK_JAVA_OPTIONS would allow quoting, but the JVM
+    * then prints a "Picked up JDK_JAVA_OPTIONS" notice to stderr on every run.)
+    */
+   val homeMayContainWhitespace: Boolean get() = this != JAVA
+
+   /**
     * How to point the CLI at a different home directory, so it doesn't read or write the real `~/.taxi`.
     * The Java launcher passes JVM options from JAVA_OPTS. The native binary reads `-D` options from its
     * own arguments, before the command.

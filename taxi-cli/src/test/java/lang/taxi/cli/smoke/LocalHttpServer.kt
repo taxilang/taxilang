@@ -21,7 +21,8 @@ class LocalHttpServer(private val respond: (Request) -> Response) : AutoCloseabl
 
    data class Response(val status: Int, val body: String = "", val contentType: String = "text/plain")
 
-   private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+   // Bound to 127.0.0.1 explicitly, to match [url]. The loopback address can be ::1 instead
+   private val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
    private val received = CopyOnWriteArrayList<Request>()
 
    /** Every request received so far, in order */

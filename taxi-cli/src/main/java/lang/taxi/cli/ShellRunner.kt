@@ -35,6 +35,13 @@ class ShellRunner(
          // cliOptions hasn't been read yet, so this uses what was read when taxi started
          if (TaxiCli.bootOptions.options.help) {
             commander.parseWithoutValidation(*args)
+            // Without validation, JCommander also skips over a command it doesn't know, rather than failing.
+            // When no command was recognised, anything left that isn't an option is that unknown command
+            if (commander.parsedCommand == null) {
+               TaxiCli.bootOptions.otherArgs.firstOrNull { !it.startsWith("-") }?.let { unknown ->
+                  throw UsageErrors.unknownCommand(unknown, commander)
+               }
+            }
          } else {
             commander.parse(*args)
          }

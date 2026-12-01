@@ -36,6 +36,21 @@ class InitSmokeIT {
    }
 
    @Test
+   fun `accepts a relative project directory with an absolute source directory`(cli: TaxiCli) {
+      val directory = cli.project()
+      val sources = cli.directory.resolve("elsewhere/sources")
+      val result = cli.taxi(
+         "init", "-p", "sub", "--group", "demo", "--name", "hello-world", "--includeOrbital", "false", "--src", sources.toString(),
+         dir = directory
+      ).shouldSucceed()
+
+      directory.resolve("sub/taxi.conf").text().shouldContain("name: demo/hello-world")
+      sources.shouldBeADirectory()
+      result.stdout.shouldContain("Created project demo/hello-world in ${directory.resolve("sub")}")
+      result.stdout.shouldContain("Next, put your .taxi files in $sources, and run 'taxi build'.")
+   }
+
+   @Test
    fun `reads answers to its prompts from stdin`(cli: TaxiCli) {
       val project = cli.project()
       // group, name, version, source directory (default), include Orbital

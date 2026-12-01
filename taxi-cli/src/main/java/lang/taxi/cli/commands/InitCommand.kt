@@ -175,9 +175,18 @@ class InitCommand(private val reader: LineReader, private val options: CliOption
          workspaceConfFile.writeText(updated)
       }
 
-      val sourceDirectory = projectPath.relativize(sourcePath).normalize().toString().ifEmpty { "." }
-      val projectDirectory = environment.outputPath.relativize(projectPath).normalize().toString()
-      resultLog.info("Created project ${project.identifier.name.id} in ${projectPath.normalize()}")
+      // Paths can only be made relative to each other when both are absolute or both are relative.
+      // -p and --src can be either, so both are made absolute first
+      val absoluteProjectPath = projectPath.toAbsolutePath().normalize()
+      val absoluteSourcePath = sourcePath.toAbsolutePath().normalize()
+      // A source directory outside the project (eg., --src /some/other/directory) is named in full
+      val sourceDirectory = if (absoluteSourcePath.startsWith(absoluteProjectPath)) {
+         absoluteProjectPath.relativize(absoluteSourcePath).toString().ifEmpty { "." }
+      } else {
+         absoluteSourcePath.toString()
+      }
+      val projectDirectory = environment.outputPath.toAbsolutePath().normalize().relativize(absoluteProjectPath).toString()
+      resultLog.info("Created project ${project.identifier.name.id} in $absoluteProjectPath")
       if (projectDirectory.isNotEmpty()) {
          log().info("Next, cd $projectDirectory, put your .taxi files in $sourceDirectory, and run 'taxi build'.")
       } else {

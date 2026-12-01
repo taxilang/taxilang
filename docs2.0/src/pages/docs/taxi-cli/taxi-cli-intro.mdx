@@ -106,7 +106,8 @@ These options work with every command, before or after it (`taxi -d build` and `
 | `-d`, `--debug`     | Print debug logging, and the full stack trace when something fails        |
 | `-q`, `--quiet`     | Don't prompt for input, and only print warnings, errors and the result    |
 
-In quiet mode, a command that would prompt for a value instead fails, naming the option to pass.
+In quiet mode, nothing is prompted for. A prompt that has a default uses it, and a prompt without one fails,
+naming the option to pass. A command that asks for confirmation (eg., `taxi orbital`) fails unless it's given `--yes`.
 
 ### Output and exit codes
 

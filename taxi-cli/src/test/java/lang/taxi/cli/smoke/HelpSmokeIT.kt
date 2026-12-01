@@ -84,4 +84,24 @@ class HelpSmokeIT {
          .shouldFail(2)
          .stderr.shouldContain("Unknown command 'buld'. Did you mean 'build'?")
    }
+
+   @Test
+   fun `--help with a command that doesn't exist is the same usage error as without it`(cli: TaxiCli) {
+      val withoutHelp = cli.taxi("buld").shouldFail(2)
+      withoutHelp.stderr.shouldContain("Unknown command 'buld'. Did you mean 'build'?")
+      listOf(listOf("buld", "--help"), listOf("--help", "buld"), listOf("-h", "buld"), listOf("-p", ".", "buld", "-h")).forEach { args ->
+         val result = cli.taxi(*args.toTypedArray()).shouldFail(2)
+         result.stderr.shouldBe(withoutHelp.stderr)
+         result.stdout.shouldBe("")
+      }
+   }
+
+   @Test
+   fun `help for a command with a required argument works`(cli: TaxiCli) {
+      listOf("set-version", "version-bump").forEach { command ->
+         cli.taxi(command, "--help").shouldSucceed().stdout.shouldContain("Usage: taxi $command")
+         cli.taxi("--help", command).shouldSucceed().stdout.shouldContain("Usage: taxi $command")
+         cli.taxi("help", command).shouldSucceed().stdout.shouldContain("Usage: taxi $command")
+      }
+   }
 }
