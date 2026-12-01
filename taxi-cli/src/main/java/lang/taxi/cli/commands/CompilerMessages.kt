@@ -47,6 +47,8 @@ object CompilerMessages {
          // Not a file (eg., source code compiled from a string)
          return sourceName
       }
+      // A relative name is already relative to a project (eg., taxihub names files within the package it compiled)
+      if (!path.isAbsolute) return sourceName
       val absolutePath = path.toAbsolutePath().normalize()
       val root = projectRoot.toAbsolutePath().normalize()
       return if (absolutePath.startsWith(root)) root.relativize(absolutePath).toString() else absolutePath.toString()

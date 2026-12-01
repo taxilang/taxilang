@@ -25,6 +25,7 @@ local checkout, send one request, and report what the hub did with it.
 ```bash
 $ git tag v1.2.0 && git push origin v1.2.0
 $ taxi publish
+Compilation succeeded
 Publishing acme/orders 1.2.0 to https://hub.taxilang.org
   repository  https://github.com/acme/orders
   tag         v1.2.0 (commit 9f3c1e2)
@@ -43,8 +44,8 @@ sequenceDiagram
   participant Git as local checkout
   participant Hub as taxihub
   participant Remote as git remote
-  CLI->>Git: read taxi.conf, tag, commit, tree hash
   CLI->>CLI: compile locally
+  CLI->>Git: read tag, commit, tree hash
   CLI->>Hub: POST /v1/packages/{org}/{name}/versions
   Hub-->>CLI: 202 job id
   Hub->>Remote: clone the tag
@@ -86,9 +87,10 @@ sequenceDiagram
 The CLI no longer reads from or publishes to Nexus. The upload code, its tests and its documentation
 are deleted, with no compatibility layer.
 
-A repository's `type` now defaults to `taxihub`. A `taxi.conf` that says `type: nexus`, in
-`repositories` or in `publishToRepository`, fails with a message saying Nexus repositories are no
-longer supported and that `taxihub` is the type to use.
+A repository's `type` now defaults to `taxihub`, and it is the only type packages can be read from.
+A `repositories` entry of any other type (`nexus` included) gets no special handling: a dependency
+looked for there is reported like any other dependency that can't be fetched, naming the
+repository and its type.
 
 `taxi package` still writes the project as a zip. Git dependencies are unchanged.
 
@@ -153,8 +155,8 @@ nothing else to configure.
 | `--dry-run` | Ask the hub to run every check and record nothing (`versions:validate`). |
 | `--tag <name>` | Publish this tag instead of the one found by [G-02](#g-02). |
 | `--repository <url>` | The clone URL to give the hub, instead of the `origin` remote. |
-| `--no-wait` | Print the job id and status URL and return once the hub has accepted the request. |
-| `--timeout <duration>` | How long to wait for the job. Default 5 minutes. |
+| `--no-wait` | Print the job id and the package's page, and return once the hub has accepted the request. |
+| `--timeout <duration>` | How long to wait for the job: a number followed by `s`, `m` or `h`. Default `5m`. |
 | `--skip-local-build` | Do not compile locally first ([G-03](#g-03)). |
 
 `--dry-run` and `--no-wait` cannot be combined.
@@ -170,14 +172,17 @@ The hub's request needs six values. The CLI works all of them out:
 | Field | Source |
 |---|---|
 | `version` | `version` in `taxi.conf` |
-| `repository` | The `origin` remote, rewritten to its https form (`git@github.com:acme/orders.git` becomes `https://github.com/acme/orders`). `--repository` overrides it. |
+| `repository` | The `origin` remote, rewritten to its https form without a username or token (`git@github.com:acme/orders.git` becomes `https://github.com/acme/orders`). `--repository` overrides it. |
 | `path` | The directory holding `taxi.conf`, relative to the repository root. `.` at the root. |
 | `tag` | See [G-02](#g-02). |
 | `commit` | The commit the tag points at (an annotated tag is followed to its commit). |
 | `treeHash` | The git tree of `path` at that commit: `git rev-parse <tag>^{tree}` at the root, `git rev-parse <tag>:<path>` otherwise. |
 
 These are read with JGit, which `package-manager` already uses, so the CLI does not need `git` on
-the path and makes no network call here.
+the path and makes no network call here. A JGit error (a bare repository, a file it can't read) is
+reported as an ordinary failure. JGit 6.8 can't open a linked worktree (one made with
+`git worktree add`), so publishing from one fails, saying to publish from the main checkout or a
+clone.
 
 The hub checks `commit` and `treeHash` against what it clones and refuses on a difference. That is
 what stops a tag that was moved after publishing started from being recorded.
@@ -205,27 +210,32 @@ Each of these fails fast with a message that says what to do. None of them repla
 checks.
 
 1. The project is inside a git repository and has an `origin` remote (or `--repository`).
-2. There are no uncommitted changes under `path`. Changes elsewhere in the repository are ignored.
+2. No tracked file under `path` has uncommitted changes. Untracked files, and changes elsewhere in
+   the repository, are ignored: they aren't in the commit the hub clones.
 3. The project compiles locally, with its dependencies. `--skip-local-build` turns this off.
-4. The tag exists on the remote at the same commit (`git ls-remote`). The check uses the https URL
-   the hub will clone, with no credentials, as the hub does. If the remote cannot be reached, this
-   is a warning, not a failure: the hub is the one that has to be able to clone it.
+
+The CLI doesn't check that the tag has been pushed. The hub clones the tag itself, and reports a
+missing tag (`TAG_NOT_FOUND`) or one that has moved (`TAG_SHA_MISMATCH`) as the job's error.
 
 ### G-04 · Catching what the hub will refuse
 
 :status[proposed]
 
-The hub refuses some projects outright. Each of these can be seen in `taxi.conf` or the checkout, so
-the CLI says so before sending anything, in the same words as the hub where it can:
+The hub publishes its API as a jar (`com.orbitalhq.taxihub:taxihub-api`): the request and response
+types, the error codes, the endpoint paths, and the rules it applies to a publish request. The CLI
+uses it, so nothing about the hub's API is declared twice.
 
-| Refused by the hub | Checked locally as |
-|---|---|
-| A name that is not `org/name` in lower-case letters, digits and `-` (the org may also contain `.`), up to 64 characters each | The `name` in `taxi.conf` |
-| A version that is not a semantic version | The `version` in `taxi.conf` |
-| Plugins | A non-empty `plugins` or a changed `pluginSettings` |
-| Dependencies given as git URLs or `github:` / `gitlab:` shorthands | The `dependencies` block. Hub dependencies are versions or ranges. |
-| Submodules | A `.gitmodules` entry under `path` |
-| A repository URL that is not https, or that contains a username or token | The URL from [G-01](#g-01), after rewriting. A username or token in the `origin` remote is dropped, because CI checkouts put one there. One passed with `--repository` is refused. |
+Before sending anything, the CLI checks the request with the jar's own rules
+(`PublishRequestRules`), which the hub's publish endpoint applies too:
+
+- the package name is `org/name`, in lower-case letters, digits and `-` (the org may also contain
+  `.`), up to 64 characters each
+- the version is a semantic version (checked first, as the tag is found from it)
+- the repository URL is https, with no username or token, and not a private address
+- the tag, commit, tree hash and path are well formed
+
+What the hub only finds out when it clones the tag (plugins, git dependencies, submodules) is
+reported as the job's error.
 
 `--dry-run` still asks the hub, which remains the authority.
 
@@ -243,8 +253,8 @@ person mints one in the hub's web UI. The CLI looks in this order and uses the f
 3. A `credentials` entry whose `repositoryName` matches `publishToRepository.name`. This normally
    lives in `~/.taxi/taxi.conf`, so it stays out of the repository.
 
-A `credentials` entry holds a `token`. With Nexus gone, `username` and `password` have no use and
-are removed:
+A `credentials` entry holds a `token`, which it must have. With Nexus gone, `username` and
+`password` have no use and are removed:
 
 ```hocon
 credentials: [
@@ -252,10 +262,8 @@ credentials: [
 ]
 ```
 
-An entry is only checked when a command needs it. An entry written for an older version, with a
-username and password, must not stop `taxi build` from working; it fails only when `taxi publish`
-looks for a token in it. For the same reason the entry should not be written as
-`token: ${?TAXIHUB_TOKEN}`: the environment variable is read directly, first.
+An entry without a `token` is an error in the `taxi.conf` that holds it. The entry should not be
+written as `token: ${?TAXIHUB_TOKEN}`: the environment variable is read directly, first.
 
 The token is never printed, including in debug logging. If none is found, the message names all
 three places and links to the hub's token page.
@@ -292,9 +300,11 @@ This replaces the roughly 80 lines of curl and jq in taxihub's `docs/examples/`.
 
 The default shallow checkout of a tag is enough: the CLI only needs the tagged commit and its tree.
 
-The swap happens just before the publish request, not when the token is looked up, because the
-token it returns lasts 15 minutes. If a CI identity token is found and the hub refuses it, the
-command fails; it does not go on to try a `credentials` entry.
+The swap happens just before the publish request, because the token it returns lasts 15 minutes.
+If a CI identity token is found and the hub refuses it, the command fails with the hub's own
+detail, and a hint for the status (401: the issuer or audience; 403: the package's trusted
+publishers; 429: try later). It does not go on to try a `credentials` entry; when there is one, the
+message says it wasn't used, and that `TAXIHUB_TOKEN` overrides both.
 
 In CI, `HEAD` is usually detached at the tag, which [G-02](#g-02) handles. When `CI_COMMIT_TAG` or
 `GITHUB_REF_NAME` names a tag, the CLI uses it as if `--tag` had been passed.
@@ -318,36 +328,32 @@ with the six fields from [G-01](#g-01). The hub answers one of:
 
 | Answer | What the CLI does |
 |---|---|
-| 202 with a job id | Poll `GET /v1/jobs/{id}` every two seconds. Print each step as it finishes. |
+| 202 with a job id | Poll `GET /v1/jobs/{id}` every two seconds. Print each step as it finishes. A server error or no answer while polling is retried until the timeout. |
 | 200, already published from this commit | Print "Already published" and succeed. Re-running a pipeline is not an error. |
-| 409 `JOB_IN_PROGRESS` | The response carries the running job's id. Wait on that job instead. If the hub will not let this caller read it (the job belongs to someone else), say that a publish of this version is already running and fail. |
+| 409 `JOB_IN_PROGRESS` | The response carries the running job's id. Wait on that job instead. If the hub will not let this caller read it (the job belongs to someone else), say that a publish of this version is already running and fail. If that job is a dry run and this isn't (or the other way round), fail rather than report its result. |
 | 409 `VERSION_EXISTS` | Fail: the version exists from a different commit. Versions cannot be replaced. |
 | Any other problem response | Fail, as in [R-02](#r-02). |
 
 On a terminal, steps are drawn in place. Otherwise each finished step is one plain line, so CI logs
-stay readable. On timeout the CLI prints the job's status URL and fails; the job itself carries on.
+stay readable. On timeout the CLI prints the job's id and the package's page on the hub, and fails;
+the job itself carries on. (The job's API URL isn't printed: it needs a token to open.)
 
-Request and response classes are written by hand in `package-manager`. There are three endpoints,
-and generating a client from the hub's OpenAPI file would add a build step for little gain.
+JSON is read and written straight into the hub API jar's types with Jackson. The jar has no type
+for the hub's error body (an RFC 9457 problem document), so the CLI reads its `code`, `detail` and
+`jobId` members, in one place.
 
 ### R-02 · Reporting failures
 
 :status[proposed]
 
-The hub returns a machine-readable code with every failure. The CLI prints the hub's title and
-detail, and adds advice for the codes a publisher can act on:
+A refusal of the request shows the hub's own detail, with one hint for each status a publisher
+can act on: 401 (where the token came from, without the token), 403 (the namespace's owner and the
+token's scope), 409 `VERSION_EXISTS` (publish a new version) and 429 (try later).
 
-| Code | Shown as |
-|---|---|
-| `COMPILE_FAILED` | Each diagnostic as `file:line:char message`, in the same format `taxi build` uses. |
-| `TAG_SHA_MISMATCH`, `TREE_HASH_MISMATCH` | Expected and actual values, and "the tag on the remote is not the one in this checkout". |
-| `DEPENDENCY_NOT_FOUND` | The package and range, and "publish it to this hub first". |
-| `CLONE_FAILED` | The repository URL the hub tried, and a pointer to `--repository`. |
-| 403 on the package | "You do not own the namespace `acme`, or your token is not scoped to this package", with the hub's namespace page. |
-| 401 | Where the token was read from ([A-01](#a-01)), without the token. |
-| `RATE_LIMITED` | When to retry, from the response. |
-
-Anything else prints the code, title and detail as the hub sent them.
+A failed job shows the error's code and title. For `COMPILE_FAILED` each diagnostic follows, as
+`file:line:char: error: message`, in the format `taxi build` uses. `COMPILE_FAILED`,
+`TAG_NOT_FOUND` and `TAG_SHA_MISMATCH` also get a hint. The jar has no constants for job error codes,
+so those three are written out where the hints are.
 
 ### R-03 · Exit codes
 

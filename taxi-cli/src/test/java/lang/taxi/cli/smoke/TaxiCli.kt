@@ -79,13 +79,19 @@ class TaxiCli(val distribution: Distribution, val directory: Path) {
    }
 
    /**
-    * Runs `taxi <args>` in [dir], and waits for it to finish.
+    * Runs `taxi <args>` in [dir], and waits for it to finish. [env] is added to its environment.
     *
     * stdin is closed straight away unless [stdin] is given, which is written to it and then closed,
     * so a command that prompts behaves as it would in a script. A run taking longer than [timeout] is
     * killed, and fails the test.
     */
-   fun taxi(vararg args: String, dir: Path = directory, stdin: String? = null, timeout: Duration = DEFAULT_TIMEOUT): CliResult {
+   fun taxi(
+      vararg args: String,
+      dir: Path = directory,
+      stdin: String? = null,
+      timeout: Duration = DEFAULT_TIMEOUT,
+      env: Map<String, String> = emptyMap(),
+   ): CliResult {
       runCount++
       val stdoutFile = runs.resolve("$runCount.stdout.txt")
       val stderrFile = runs.resolve("$runCount.stderr.txt")
@@ -100,6 +106,7 @@ class TaxiCli(val distribution: Distribution, val directory: Path) {
       processBuilder.environment().putAll(homeOptions.environment)
       // Anything the CLI starts (eg., the Orbital start script, git) also gets the test's home
       processBuilder.environment()["HOME"] = home.toString()
+      processBuilder.environment().putAll(env)
 
       val process = processBuilder.start()
       try {
@@ -138,6 +145,7 @@ class TaxiCli(val distribution: Distribution, val directory: Path) {
        * - NO_COLOR turns colour off
        * - the JVM options variables change how the Java version starts, and the JVM prints a
        *   "Picked up ..." notice to stderr when one is set
+       * - the rest change where `taxi publish` finds its token and tag, and are set in a CI job for a tag
        */
       private val INHERITED_VARIABLES_TO_REMOVE = listOf(
          "ORBITAL_VERSION",
@@ -146,6 +154,14 @@ class TaxiCli(val distribution: Distribution, val directory: Path) {
          "JDK_JAVA_OPTIONS",
          "JAVA_TOOL_OPTIONS",
          "_JAVA_OPTIONS",
+         "TAXIHUB_TOKEN",
+         "CI_COMMIT_TAG",
+         "GITHUB_REF_TYPE",
+         "GITHUB_REF_NAME",
+         "TAXIHUB_ID_TOKEN",
+         "ACTIONS_ID_TOKEN_REQUEST_URL",
+         "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+         "TAXIHUB_AUDIENCE",
       )
       private val ANSI_ESCAPE = Regex("\u001B\\[[0-9;]*[A-Za-z]")
    }

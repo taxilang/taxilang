@@ -20,6 +20,7 @@ import org.eclipse.jgit.lib.Repository
 import org.taxilang.packagemanager.TaxiPackageBundler
 import org.taxilang.packagemanager.layout.TaxiArtifactType
 import java.net.URI
+import java.net.URISyntaxException
 import java.nio.file.Path
 import kotlin.io.path.inputStream
 
@@ -117,6 +118,34 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
       fun resolveGitShorthandIfPresent(uri: URI): URI {
          val resolved = resolveGitShorthandIfPresent(uri.toASCIIString())
          return URI.create(resolved)
+      }
+
+      /** `[user@]host:path`, the short form of an ssh URL */
+      private val scpLikeUrl = Regex("""^(?:[^@/]+@)?([^:/\\]{2,}):(?!//)(.+)$""")
+
+      /**
+       * The https URL of a git remote, for cloning without credentials:
+       * - `git@github.com:acme/orders.git` and `ssh://git@github.com/acme/orders.git` become `https://github.com/acme/orders.git`
+       * - a username or token in the URL is dropped, eg: the `gitlab-ci-token:…@` of a GitLab CI checkout
+       * - shorthands such as `github:acme/orders` are resolved
+       *
+       * Any other URL is returned as it is.
+       */
+      fun httpsUrl(remote: String): String {
+         val url = resolveGitShorthandIfPresent(remote.trim())
+         if (!url.contains("://")) {
+            scpLikeUrl.matchEntire(url)?.let { match -> return "https://${match.groupValues[1]}/${match.groupValues[2].trimStart('/')}" }
+         }
+         val uri = try {
+            URI(url)
+         } catch (e: URISyntaxException) {
+            return url
+         }
+         return when (uri.scheme?.lowercase()) {
+            "ssh", "git", "git+ssh", "ssh+git" -> URI("https", uri.host, uri.path, null).toString()
+            "https" -> URI("https", null, uri.host, uri.port, uri.path, null, null).toString()
+            else -> url
+         }
       }
 
       /**

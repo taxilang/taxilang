@@ -32,8 +32,8 @@ import org.taxilang.packagemanager.layout.TaxiLocalPathComposer
 import org.taxilang.packagemanager.repository.git.GitProjectLayoutFactory
 import org.taxilang.packagemanager.repository.git.GitRepoTransportFactory
 import org.taxilang.packagemanager.repository.git.GitVersionResolver
-import org.taxilang.packagemanager.repository.nexus.NexusLayoutFactory
-import org.taxilang.packagemanager.repository.nexus.NexusTransportFactory
+import org.taxilang.packagemanager.repository.taxihub.TaxihubLayoutFactory
+import org.taxilang.packagemanager.repository.taxihub.TaxihubTransportFactory
 import java.io.File
 import java.nio.file.Path
 import kotlin.io.path.isDirectory
@@ -44,7 +44,7 @@ object RepositorySystemProvider {
       return build(
          mapOf(
             FileTransporterFactory.NAME to FileTransporterFactory(),
-            "NexusTransportFactory" to NexusTransportFactory(),
+            "TaxihubTransportFactory" to TaxihubTransportFactory(),
             "GItRepoTransportFactory" to GitRepoTransportFactory(),
          )
       )
@@ -139,7 +139,7 @@ class TaxiRepositorySystemSupplier(private val transportFactories: Map<String, T
       // and it complicates the process.
       val result = mapOf(
          "TaxiGitProjectLayoutFactory" to GitProjectLayoutFactory(),
-         "NexusLayoutFactory" to NexusLayoutFactory(),
+         "TaxihubLayoutFactory" to TaxihubLayoutFactory(),
       ) + super.createRepositoryLayoutFactories()
       return result.toMutableMap()
    }

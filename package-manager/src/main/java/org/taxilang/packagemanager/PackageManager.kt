@@ -28,7 +28,6 @@ import org.eclipse.aether.util.graph.visitor.PathRecordingDependencyVisitor
 import org.taxilang.packagemanager.layout.TaxiArtifactType
 import org.taxilang.packagemanager.repository.git.ArtifactExtensions
 import org.taxilang.packagemanager.repository.git.GitRepositorySupport
-import org.taxilang.packagemanager.repository.nexus.NexusTransportFactory
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -367,10 +366,12 @@ interface TaxiConfigurationException  {
 }
 
 /**
- * Builds the repository a taxi.conf `repositories` entry describes.
+ * Builds the repository a taxi.conf `repositories` entry describes. Packages can only be read from a
+ * repository whose type is `taxihub`. A dependency looked for in a repository of another type is
+ * reported as a [DependencyProblem], as any other repository that can't be read is.
  */
 internal fun Repository.asRemoteRepository(): RemoteRepository {
-   return RemoteRepository.Builder(name, NexusTransportFactory.REPO_TYPE, url).build()
+   return RemoteRepository.Builder(name, type, url).build()
 }
 
 internal fun DependencyNode.projectName(): ProjectName = ProjectName(artifact.groupId, artifact.artifactId)
