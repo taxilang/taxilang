@@ -432,6 +432,28 @@ enum Australian {
 }
 ```
 
+#### Declaring synonyms in an enum extension
+
+You can also declare synonyms in an `enum extension`, without changing the enum itself.
+This is useful when you want to map two taxonomies that you don't own, from a separate
+"bridge" package that imports both:
+
+```taxi
+import iso.instruments.SecurityType
+import fibo.instruments.AssetClass
+
+namespace bridge
+
+enum extension SecurityType {
+   EQUITY synonym of AssetClass.EQUITY,
+   BOND synonym of [AssetClass.FIXED_INCOME, AssetClass.DEBT]
+}
+```
+
+Synonyms declared in an extension work the same way as synonyms declared on the enum:
+they apply in both directions, and are followed through other synonyms.
+An extension can only refer to values the enum already has. It can't add new values.
+
 <Callout type="note" title="Synonym Characteristics">
   - Relationships are bidirectional
   - Synonyms are transitive across multiple enums
