@@ -70,6 +70,19 @@ After making code changes:
 
 2. Make sure all tests pass before committing changes
 
+## Taxi CLI smoke tests
+
+The `taxi` CLI ships as a Java version and as a GraalVM native binary. Smoke tests in
+`taxi-cli/src/test/java/lang/taxi/cli/smoke` run the built CLI as a process against both
+(see "Testing" in `taxi-cli/Readme.md`).
+
+- Every new CLI command or option gets a smoke test that runs on both versions. Mark a test
+  `@OnlyOn(Distribution.JAVA|NATIVE, reason = "...")` only when it can't apply to the other, and say why.
+- A new command needs a class annotated `@SmokeTest("<command>")`, or the build fails.
+- Run them with `./mvnw verify -pl taxi-cli` (Java), or `./mvnw verify -pl taxi-cli -Pnative` with a GraalVM
+  JDK (both). Code using reflection (config classes, Jackson types) can work on Java and fail only in the
+  native binary, so run the native tests when changing it.
+
 ## General Development Practices
 
 1. Maintain backward compatibility when possible
