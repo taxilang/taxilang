@@ -266,6 +266,36 @@
                </execution>
             </executions>
          </plugin>
+         <!-- The smoke tests (src/test/java/lang/taxi/cli/smoke, classes named *IT) run the built CLI as a
+              process, once per distribution. This execution tests the Java launcher built above; the native
+              profile adds one for the native binary. Each writes its reports to its own directory, and adds
+              the distribution to the test names in them. -DskipTests (or -DskipITs) skips them. -->
+         <plugin>
+            <artifactId>maven-failsafe-plugin</artifactId>
+            <executions>
+               <!-- Spring Boot's parent binds an execution called "default". Replaced by the one per distribution -->
+               <execution>
+                  <id>default</id>
+                  <phase>none</phase>
+               </execution>
+               <execution>
+                  <id>smoke-test-java</id>
+                  <goals>
+                     <goal>integration-test</goal>
+                     <goal>verify</goal>
+                  </goals>
+                  <configuration>
+                     <systemPropertyVariables>
+                        <taxi.cli.distribution>java</taxi.cli.distribution>
+                        <taxi.cli.executable>${project.build.directory}/appassembler/bin/taxi</taxi.cli.executable>
+                     </systemPropertyVariables>
+                     <reportsDirectory>${project.build.directory}/failsafe-reports/java</reportsDirectory>
+                     <summaryFile>${project.build.directory}/failsafe-reports/java/failsafe-summary.xml</summaryFile>
+                     <reportNameSuffix>java</reportNameSuffix>
+                  </configuration>
+               </execution>
+            </executions>
+         </plugin>
          <plugin>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-maven-plugin</artifactId>
@@ -343,6 +373,28 @@
                            <finalName>taxi-cli-${project.version}-${native.platform}</finalName>
                            <appendAssemblyId>false</appendAssemblyId>
                            <attach>false</attach>
+                        </configuration>
+                     </execution>
+                  </executions>
+               </plugin>
+               <!-- Runs the smoke tests again, against the native binary -->
+               <plugin>
+                  <artifactId>maven-failsafe-plugin</artifactId>
+                  <executions>
+                     <execution>
+                        <id>smoke-test-native</id>
+                        <goals>
+                           <goal>integration-test</goal>
+                           <goal>verify</goal>
+                        </goals>
+                        <configuration>
+                           <systemPropertyVariables>
+                              <taxi.cli.distribution>native</taxi.cli.distribution>
+                              <taxi.cli.executable>${project.build.directory}/taxi</taxi.cli.executable>
+                           </systemPropertyVariables>
+                           <reportsDirectory>${project.build.directory}/failsafe-reports/native</reportsDirectory>
+                           <summaryFile>${project.build.directory}/failsafe-reports/native/failsafe-summary.xml</summaryFile>
+                           <reportNameSuffix>native</reportNameSuffix>
                         </configuration>
                      </execution>
                   </executions>
