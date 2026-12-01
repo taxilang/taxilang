@@ -130,7 +130,8 @@ class PackageManager(
     * from resolving.
     */
    fun resolve(projects: List<TaxiPackageProject>): DependencyResolution {
-      log().info("Resolving dependencies for ${projects.joinToString { it.identifier.id }}")
+      // Downloads are logged as they happen, so this is only of interest when debugging
+      log().debug("Resolving dependencies for ${projects.joinToString { it.identifier.id }}")
       val projectsByName = projects.associateBy { it.identifier.name }
       val session = DefaultRepositorySystemSession(repositorySystemSession)
          .setWorkspaceReader(WorkspaceProjects(projects, workspaceReader))

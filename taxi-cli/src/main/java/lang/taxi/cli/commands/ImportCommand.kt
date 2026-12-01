@@ -1,9 +1,11 @@
 package lang.taxi.cli.commands
 
 import com.beust.jcommander.Parameter
-import com.beust.jcommander.ParameterException
 import com.beust.jcommander.Parameters
+import lang.taxi.cli.CommandFailedException
+import lang.taxi.cli.UsageException
 import lang.taxi.cli.utils.log
+import lang.taxi.cli.utils.resultLog
 import lang.taxi.generators.TaxiEnvironment
 import lang.taxi.generators.rdf.RdfImportException
 import lang.taxi.generators.rdf.RdfImportOptions
@@ -11,7 +13,6 @@ import lang.taxi.generators.rdf.RdfImportProfile
 import lang.taxi.generators.rdf.RdfImportRunner
 import org.springframework.stereotype.Component
 import java.nio.file.Path
-import kotlin.system.exitProcess
 
 /**
  * Imports a schema from another format as Taxi packages.  Only RDF / OWL ontologies are supported so far:
@@ -29,7 +30,7 @@ import kotlin.system.exitProcess
 class ImportCommand : ProjectlessShellCommand {
    override val name: String = "import"
 
-   @Parameter(description = "<format>. Supported formats: rdf")
+   @Parameter(description = "The format to import. Supported formats: rdf")
    var format: MutableList<String> = mutableListOf()
 
    @Parameter(names = ["--profile"], required = true, description = "The import profile (a HOCON file). Relative paths in it are read relative to the profile")
@@ -51,10 +52,12 @@ class ImportCommand : ProjectlessShellCommand {
    @Parameter(names = ["--allow-breaking"], required = false, description = "Write the packages even when the ontology has breaking changes since the last import")
    var allowBreakingChanges: Boolean = false
 
+   override val examples = listOf("taxi import rdf --profile ontology-import.conf --output generated/")
+
    override fun execute(environment: TaxiEnvironment) {
       val exitCode = run()
       if (exitCode != 0) {
-         exitProcess(exitCode)
+         throw CommandFailedException("The import failed.")
       }
    }
 
@@ -62,8 +65,10 @@ class ImportCommand : ProjectlessShellCommand {
     * Runs the import, and returns the process exit code: 0 when it succeeded.
     */
    fun run(): Int {
-      if (format.map { it.lowercase() } != listOf("rdf")) {
-         throw ParameterException("Specify the format to import. Supported formats: rdf. eg: taxi import rdf --profile ontology-import.conf --output generated/")
+      when {
+         format.isEmpty() -> throw UsageException("Missing argument for 'taxi import': the format to import. Supported formats: rdf.", name)
+         format.size > 1 -> throw UsageException("Unexpected argument '${format[1]}' for 'taxi import'. It takes one format.", name)
+         format.single().lowercase() != "rdf" -> throw UsageException("Unsupported format '${format.single()}' for 'taxi import'. Supported formats: rdf.", name)
       }
       val outcome = try {
          // Read inside the try, so a profile that is missing or can't be read is reported like any other import error
@@ -83,7 +88,7 @@ class ImportCommand : ProjectlessShellCommand {
 
       println(outcome.result.report.toText())
       outcome.problems.forEach { log().error(it) }
-      log().info("Wrote ${outcome.writtenFiles.size} files to $output")
+      resultLog.info("Wrote ${outcome.writtenFiles.size} files to $output")
       return if (outcome.succeeded) 0 else 1
    }
 }

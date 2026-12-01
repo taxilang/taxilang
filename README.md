@@ -14,7 +14,7 @@ discover and map data based on it's meaning, rather than the name of a field.
 ## Quick links
 
 * [Docs](https://taxilang.org)
-* [Installing the CLI](https://taxilang.org/taxi-cli/intro/#install)
+* [Installing the CLI](https://taxilang.org/docs/taxi-cli/taxi-cli-intro#install)
    * [Using a pre-release version of the cli](#trying-a-pre-release-version)
 * [Developer Notes](#developer-notes)
    * [Releasing](#releasing)
