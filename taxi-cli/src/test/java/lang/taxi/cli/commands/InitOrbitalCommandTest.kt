@@ -3,14 +3,20 @@ package lang.taxi.cli.commands
 import com.beust.jcommander.JCommander
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.maps.shouldContainExactly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import lang.taxi.cli.CliOptions
+import lang.taxi.cli.UsageException
 import org.jline.reader.EndOfFileException
 import org.jline.reader.LineReader
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 
 class InitOrbitalCommandTest {
 
@@ -29,17 +35,47 @@ class InitOrbitalCommandTest {
          .shouldContainExactly(mapOf("ORBITAL_VERSION" to "latest"))
    }
 
-   // ORB-1252: without a TTY the enter-to-continue prompt used to die with an EndOfFileException.
+   // The start script comes from the internet and starts Docker containers, so without a terminal to confirm
+   // on it isn't run unless --yes was given. (This used to carry on without confirmation, to avoid an
+   // EndOfFileException - ORB-1252.)
    @Test
-   fun `confirmation prompt is skipped when stdin is not interactive`() {
+   fun `without a terminal, refuses to run the start script, and says to pass --yes`() {
+      val reader: LineReader = mock { }
+      val command = InitOrbitalCommand(reader, CliOptions())
+
+      shouldThrow<UsageException> { command.confirm(inTerminal = false) }
+         .message!!.shouldContain("there's no terminal to confirm on")
+
+      verifyNoInteractions(reader)
+   }
+
+   @Test
+   fun `refuses to run the start script when stdin closes before it's confirmed`() {
       val reader: LineReader = mock {
          on { readLine(any<String>()) } doThrow EndOfFileException()
       }
-      val command = InitOrbitalCommand(reader)
+      val command = InitOrbitalCommand(reader, CliOptions())
 
-      command.confirm() // must not throw
-
+      shouldThrow<UsageException> { command.confirm(inTerminal = true) }
       verify(reader).readLine(any<String>())
+   }
+
+   @Test
+   fun `in quiet mode, doesn't prompt, and refuses to run the start script`() {
+      val reader: LineReader = mock { }
+      val command = InitOrbitalCommand(reader, CliOptions().apply { quietMode = true })
+
+      shouldThrow<UsageException> { command.confirm(inTerminal = true) }
+         .message!!.shouldContain("--quiet")
+      verifyNoInteractions(reader)
+   }
+
+   @Test
+   fun `runs once confirmed in a terminal`() {
+      val reader: LineReader = mock {
+         on { readLine(any<String>()) } doReturn ""
+      }
+      InitOrbitalCommand(reader, CliOptions()).confirm(inTerminal = true) // must not throw
    }
 
    @Test
@@ -49,7 +85,7 @@ class InitOrbitalCommandTest {
    }
 
    private fun parse(vararg args: String): InitOrbitalCommand {
-      val command = InitOrbitalCommand(mock { })
+      val command = InitOrbitalCommand(mock { }, CliOptions())
       JCommander.newBuilder()
          .addCommand("orbital", command)
          .build()

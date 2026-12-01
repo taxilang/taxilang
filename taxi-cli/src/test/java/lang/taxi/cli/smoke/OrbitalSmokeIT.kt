@@ -1,6 +1,8 @@
 package lang.taxi.cli.smoke
 
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.paths.shouldNotExist
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import lang.taxi.cli.smoke.LocalHttpServer.Response
@@ -29,14 +31,34 @@ class OrbitalSmokeIT {
    }
 
    @Test
-   fun `without a terminal to confirm on, carries on, and leaves the version to the start script`(cli: TaxiCli) {
+   fun `without a version, leaves the version to the start script`(cli: TaxiCli) {
       LocalHttpServer { startScript }.use { server ->
          val directory = cli.project()
-         cli.taxi("orbital", "--url", server.url, dir = directory)
-            .shouldSucceed()
-            .output.shouldContain("stdin is not an interactive terminal - continuing without confirmation")
+         cli.taxi("orbital", "--yes", "--url", server.url, dir = directory).shouldSucceed()
 
          directory.resolve("start-script-ran.txt").text().trim().shouldBe("ORBITAL_VERSION=unset")
+      }
+   }
+
+   @Test
+   fun `without a terminal to confirm on, doesn't run the start script unless --yes is given`(cli: TaxiCli) {
+      LocalHttpServer { startScript }.use { server ->
+         val directory = cli.project()
+         val result = cli.taxi("orbital", "--url", server.url, dir = directory).shouldFail(2)
+         result.stderr.shouldContain("Didn't run the Orbital start script: it needs confirming, and there's no terminal to confirm on.")
+         result.stderr.shouldContain("To run it without confirming, pass --yes: taxi orbital --yes")
+
+         server.requests.shouldBeEmpty()
+         directory.resolve("start-script-ran.txt").shouldNotExist()
+      }
+   }
+
+   @Test
+   fun `exits with the start script's exit code when it fails`(cli: TaxiCli) {
+      LocalHttpServer { Response(200, "exit 3") }.use { server ->
+         cli.taxi("orbital", "--yes", "--url", server.url, dir = cli.project())
+            .shouldFail(3)
+            .stderr.shouldContain("The Orbital start script failed, with exit code 3.")
       }
    }
 }
