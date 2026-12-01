@@ -38,13 +38,20 @@ Taxi is also distributed by [SDKMAN](https://sdkman.io/).  If you haven't instal
 
 Then simply run:
 
-```
-sdk i taxi
-taxi
+```bash
+sdk install taxi
+taxi --version
 ```
 
 On Linux (x86_64) and macOS (Apple Silicon), SDKMAN installs the native binary.
-On other platforms (including Windows), it installs the Java version of Taxi, which needs Java 21 or later.
+On other platforms (such as Linux on ARM, Intel Macs and Windows), it installs the Java version of Taxi, which needs Java 21 or later.
+If you don't have Java, install it with SDKMAN too:
+
+```bash
+sdk install java
+```
+
+If running `taxi` fails with `JAVA_HOME is not defined correctly`, Java isn't installed (or `JAVA_HOME` points somewhere else).
 
 ### Native binary or Java version?
 
@@ -69,24 +76,66 @@ project/
 
 A `taxi.conf` file describes a project's layout, and the plugins to be invoked after compilation.  It follows the [HOCON](https://github.com/lightbend/config/blob/master/HOCON.md#hocon-human-optimized-config-object-notation) format, which is like supercharged JSON.
 
-Read more details about the taxi.conf file [here](/language-reference/taxi-projects/#the-taxiconf-file)
+Read more details about the taxi.conf file [here](/docs/packages/taxi-projects#the-taxiconf-file)
 
 
 ## Plugins
 
 Taxi's compiler and language generators are extensible and pluggable.
 
-You can leverage our existing plugins to generate code, or author your own.  Read more about plugins [here](/taxi-cli/plugins-intro/).
+You can leverage our existing plugins to generate code, or author your own.  Read more about plugins [here](/docs/taxi-cli/plugins).
+
+## Using the CLI
+
+### Help and version
+
+```bash
+taxi --help            # the commands, and the options for taxi as a whole
+taxi build --help      # one command's options (also: taxi help build, taxi build -h)
+taxi --version         # the version of taxi (also: taxi version)
+```
+
+### Options for every command
+
+These options work with every command, before or after it (`taxi -d build` and `taxi build -d` are the same):
+
+| Option              | Usage                                                                     |
+|:--------------------|:--------------------------------------------------------------------------|
+| `-p`, `--project`   | The directory of the taxi project. Defaults to the current directory      |
+| `-f`, `--file`      | The project file, in the project directory. Defaults to `taxi.conf`       |
+| `-d`, `--debug`     | Print debug logging, and the full stack trace when something fails        |
+| `-q`, `--quiet`     | Don't prompt for input, and only print warnings, errors and the result    |
+
+In quiet mode, nothing is prompted for. A prompt that has a default uses it, and a prompt without one fails,
+naming the option to pass. A command that asks for confirmation (eg., `taxi orbital`) fails unless it's given `--yes`.
+
+### Output and exit codes
+
+Results go to stdout, and warnings and errors go to stderr. Output is only coloured when it's going to a terminal,
+and never when the `NO_COLOR` environment variable is set.
+
+Compiler errors and warnings are printed as `path:line:column: severity: message`, with the path relative to the
+project, followed by a summary:
+
+```text
+src/people.taxi:3:10: error: Nme is not a defined type. Was expecting to see a recognized type name here
+Build failed: 1 error
+```
+
+When something fails, taxi prints what went wrong (and usually what to do about it), without a stack trace.
+Run the command again with `--debug` to see the stack trace. It's also written to `.taxi/debug.log`.
+
+| Exit code | Meaning                                                                                  |
+|:----------|:-----------------------------------------------------------------------------------------|
+| `0`       | Success                                                                                  |
+| `1`       | The command failed (including a build with compilation errors)                           |
+| `2`       | The command line was wrong: an unknown command or option, or a missing or invalid value  |
 
 ## Command reference
 
 ### init
 
 Creates a new taxi project, with a `taxi.conf` file, and the recommended layout.
-
-```bash
-$  taxi init
-```
 
 ```bash
 mkdir hello-world
@@ -109,16 +158,38 @@ taxi init --group demo --name hello-world --includeOrbital false
 ```
 
 Note that `--includeOrbital` takes an explicit `true` or `false` (`--includeOrbital=false` also works).
-When stdin is not an interactive terminal, prompts that have a default use it, and prompts that
+When stdin is not an interactive terminal, or with `--quiet`, prompts that have a default use it, and prompts that
 don't (`--group`, `--name`) fail with a message naming the option to pass.
 
-A new `taxi.conf` has now been created, as follows:
+The last prompt decides how the project is laid out.
+
+Answering `N` (or passing `--includeOrbital false`) creates a plain taxi project in the current directory, with a `src/` directory and this `taxi.conf`:
 
 ```text
 name: demo/hello-world
 version: 0.1.0
 sourceRoot: src/
 ```
+
+Answering `Y` (the default) creates a workspace for [Orbital](https://orbitalhq.com), with the project inside it at `workspace/projects/hello-world`:
+
+```text
+hello-world/
+└── workspace/
+    ├── workspace.conf                  The projects in this workspace
+    └── projects/
+        └── hello-world/
+            ├── taxi.conf
+            ├── src/
+            └── orbital/
+                ├── config/             Connections, auth, services and environment config
+                └── nebula/             A stubbed test environment, run by Nebula
+```
+
+The project's `taxi.conf` also depends on Orbital's core taxi types, and lists the `orbital/` directories as additional sources.
+Run other commands (such as `taxi build`) from the project's directory, `workspace/projects/hello-world`.
+
+Both layouts also get a `.gitignore`, and a `.vscode/extensions.json` that recommends the Taxi extension.
 
 ### build
 
@@ -128,7 +199,7 @@ Compile the taxi project, and invoke any language generators
 taxi build
 ```
 
-This command invokes the taxi compiler to validate your taxi code, and invokes any language generators configured.  (See [Plugins](/taxi-cli/plugins-intro).
+This command invokes the taxi compiler to validate your taxi code, and invokes any language generators configured.  (See [Plugins](/docs/taxi-cli/plugins).)
 If no plugins are configured, no code will be emitted, but the project is still compiled, ensuring no syntactic errors exist.
 
 ### version-bump
@@ -159,8 +230,7 @@ This command updates the version defined in the `taxi.conf` with to `$newVersion
 eg:
 
 ```bash
-$  taxi-hello-world taxi set-version 0.2.3
-Taxi version 0.10.4
+$ taxi set-version 0.2.3
 Version updated from 0.1.0 to 0.2.3
 ```
 
@@ -190,11 +260,12 @@ When a project is published, only the following artifacts are added:
 
 No other content is added.
 
+If the upload fails, or `taxi.conf` has no `publishToRepository`, the command fails (exit code `1`).
+
 eg:
 
 ```bash
 $ taxi publish
-Taxi Dev version @680c65b
 Adding file /sample-project/taxi.conf
 Adding file /sample-project/src/Test-enum.taxi
 Publishing package taxi/sample/0.3.0 from /tmp/sample-0.3.0.zip to http://localhost:8081/
@@ -208,17 +279,73 @@ Artifact uploaded successfully
 taxi orbital
 ```
 
-This command launches a local version of Orbital - a TaxiQL query engine - configured to read the taxi project with live updates.
+This command launches a local developer instance of [Orbital](https://orbitalhq.com) - a TaxiQL query engine - using Docker.
 
-A `docker-compose.yml` file is downloadded from [start.orbitalhq.com](https://start.orbitalhq.com), then runs `docker compose up`.
-Orbital is automatically configured as described in [Building a standalone taxonomy](https://docs.vyne.co/developers-guide/setting-up-vyne-locally#building-a-standalone-taxonomy), with the following components:
+It downloads the start script from [start.orbitalhq.com](https://start.orbitalhq.com) and runs it in the current directory, which is the same as running
+`curl -fsSL https://start.orbitalhq.com | bash` yourself. The script downloads a `docker-compose.yml` file (replacing one that's already there),
+runs `docker compose up`, and opens Orbital at `http://localhost:9022` once it's ready.
+The top of the script describes everything it does.
 
-A `docker-compose.yml` file is created locally, configured to use `latest`.  You can override the version by passing
-`--version` or `-v`. eg:
+| Option            | Usage                                                                                  |
+|:------------------|:---------------------------------------------------------------------------------------|
+| `-v`, `--version` | The version of Orbital to launch. Defaults to the start script's own default            |
+| `-u`, `--url`     | Where to download the start script from. Defaults to `https://start.orbitalhq.com`      |
+| `-y`, `--yes`     | Run the start script without asking to confirm                                          |
+
+For example, to launch a specific version of Orbital:
 
 ```bash
-taxi orbital -v 0.14.0
+taxi orbital -v 0.36.0
 ```
 
-Note that if a `docker-compose.yml` already exists, then it is not overridden.  You can change this by passing `-f` or `--force`.
+The start script is downloaded from the internet, so `taxi orbital` asks you to confirm before running it.
+When there's no terminal to confirm on (for example, in a script), it doesn't run the script unless you pass `--yes` (or `-y`):
 
+```bash
+taxi orbital --yes
+```
+
+If the start script fails, `taxi orbital` exits with the script's exit code.
+
+### install
+
+```bash
+taxi install
+```
+
+Installs the current project, along with its dependencies, into the local repository on this machine,
+so that other projects on the machine can depend on it.
+
+### package
+
+```bash
+taxi package
+```
+
+Creates a zip of the project in the project's directory, without publishing it. It contains the same files that `taxi publish` uploads.
+
+### import
+
+```bash
+taxi import rdf --profile ontology-import.conf --output generated/
+```
+
+Imports an ontology written in another format as Taxi packages. RDF / OWL is the format that's supported.
+See [Importing an RDF / OWL ontology](/docs/other-api-specs/rdf-owl#running-the-import).
+
+### version
+
+```bash
+taxi version
+```
+
+Prints the version of taxi. `taxi --version` does the same.
+
+### help
+
+```bash
+taxi help
+taxi help build
+```
+
+Shows the commands, or one command's options. `taxi --help` and `taxi build --help` do the same.

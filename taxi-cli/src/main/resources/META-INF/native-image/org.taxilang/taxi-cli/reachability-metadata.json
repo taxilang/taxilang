@@ -7,6 +7,26 @@
       "type": "boolean[]"
     },
     {
+      "type": "ch.qos.logback.classic.filter.LevelFilter",
+      "allPublicMethods": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.filter.ThresholdFilter",
+      "allPublicMethods": true,
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "ch.qos.logback.classic.joran.SerializedModelConfigurator",
       "methods": [
         {
@@ -1172,6 +1192,15 @@
       "type": "jakarta.xml.bind.Binder"
     },
     {
+      "type": "java.io.Console",
+      "methods": [
+        {
+          "name": "isTerminal",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "java.io.Flushable"
     },
     {
@@ -1729,7 +1758,25 @@
       "allDeclaredFields": true
     },
     {
+      "type": "lang.taxi.cli.HelpCommand",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "lang.taxi.cli.TaxiCli$Companion",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.TopLevelOptions",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.VersionCommand",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
       "allDeclaredFields": true
@@ -1835,6 +1882,24 @@
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
       "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.utils.StderrHighlightingConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "lang.taxi.cli.utils.StdoutHighlightingConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
     },
     {
       "type": "lang.taxi.generators.TaxiProjectEnvironment",

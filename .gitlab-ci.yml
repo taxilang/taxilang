@@ -95,6 +95,8 @@ validate:
             # Note:This won't actually work, b/c of https://gitlab.com/gitlab-org/gitlab-runner/issues/2620
             # However, leaving this here to pick up later
             - "*/target/surefire-reports/TEST-*.xml"
+            # The taxi CLI smoke tests, against the Java version
+            - "taxi-cli/target/failsafe-reports/*/TEST-*.xml"
 
 
 build-ts-codegen-tools-linux:
@@ -186,8 +188,12 @@ build-ts-codegen-tools-macos:
          - 'taxiql-codegen/taxiql-codegen-cli/target/macos/taxiql-codegen-cli'
 
 # Native builds of the taxi CLI, so it can be installed and run without Java.
-# Each job builds the binary for the platform it runs on, checks that it runs, and keeps
-# taxi-cli/target/taxi-cli-<version>-<platform>.zip. On tags, publish-taxi-cli-native uploads the zips.
+# Each job builds the binary for the platform it runs on, runs the CLI smoke tests against it (and against
+# the Java version), and keeps two copies of the zip as job artifacts:
+#   taxi-cli/target/taxi-cli-<version>-<platform>.zip   Uploaded by publish-taxi-cli-native on tags
+#   taxi-cli/target/taxi-<platform>.zip                 The same zip, under a name that doesn't change, so
+#                                                       the latest build of a branch has a fixed download url:
+#   https://gitlab.com/taxi-lang/taxi-lang/-/jobs/artifacts/develop/raw/taxi-cli/target/taxi-<platform>.zip?job=<job name>
 .taxi-cli-native:
    stage: build
    only:
@@ -197,27 +203,34 @@ build-ts-codegen-tools-macos:
    variables:
       # Two steps, as -Pnative must only apply to taxi-cli, not to the modules it depends on
       NATIVE_DEPS_OPTS: "-s .mvn/ci-settings.xml --batch-mode install -pl taxi-cli -am -DskipTests"
-      NATIVE_BUILD_OPTS: "-s .mvn/ci-settings.xml --batch-mode package -pl taxi-cli -Pnative -DskipTests"
+      # verify runs the unit tests, then the smoke tests against both distributions (see taxi-cli/Readme.md)
+      NATIVE_BUILD_OPTS: "-s .mvn/ci-settings.xml --batch-mode verify -pl taxi-cli -Pnative"
+      # Both jobs build with the Maven wrapper, so they use the version of Maven the project pins, not
+      # whichever one the image ships. It's downloaded from Google's Maven Central mirror (see .mvn/ci-settings.xml)
+      MVNW_REPOURL: "https://maven-central.storage-download.googleapis.com/maven2"
 
 build-taxi-cli-native-linux:
    extends: .taxi-cli-native
    image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/vegardit/graalvm-maven:latest-java25
    script:
-      - mvn $NATIVE_DEPS_OPTS
-      - mvn $NATIVE_BUILD_OPTS
-      - taxi-cli/native-smoke-test.sh taxi-cli/target/taxi
+      - ./mvnw $NATIVE_DEPS_OPTS
+      - ./mvnw $NATIVE_BUILD_OPTS
+      - cp taxi-cli/target/taxi-cli-*-linux-x86_64.zip taxi-cli/target/taxi-linux-x86_64.zip
    artifacts:
+      when: always
       paths:
          - 'taxi-cli/target/taxi-cli-*-linux-x86_64.zip'
+         - 'taxi-cli/target/taxi-linux-x86_64.zip'
+      reports:
+         junit:
+            - 'taxi-cli/target/surefire-reports/TEST-*.xml'
+            - 'taxi-cli/target/failsafe-reports/*/TEST-*.xml'
 
 build-taxi-cli-native-macos:
    extends: .taxi-cli-native
    tags:
       - saas-macos-medium-m1
    image: macos-26-xcode-26
-   variables:
-      # Download the Maven wrapper and distribution from Google's Maven Central mirror (see .mvn/ci-settings.xml)
-      MVNW_REPOURL: "https://maven-central.storage-download.googleapis.com/maven2"
    script:
       # Install GraalVM directly. (SDKMAN needs Bash 4+, but macOS ships Bash 3.2)
       - curl -sSfL -o graalvm.tar.gz https://download.oracle.com/graalvm/25/latest/graalvm-jdk-25_macos-aarch64_bin.tar.gz
@@ -229,10 +242,16 @@ build-taxi-cli-native-macos:
       - java -version
       - ./mvnw $NATIVE_DEPS_OPTS
       - ./mvnw $NATIVE_BUILD_OPTS
-      - taxi-cli/native-smoke-test.sh taxi-cli/target/taxi
+      - cp taxi-cli/target/taxi-cli-*-osx-aarch_64.zip taxi-cli/target/taxi-osx-aarch_64.zip
    artifacts:
+      when: always
       paths:
          - 'taxi-cli/target/taxi-cli-*-osx-aarch_64.zip'
+         - 'taxi-cli/target/taxi-osx-aarch_64.zip'
+      reports:
+         junit:
+            - 'taxi-cli/target/surefire-reports/TEST-*.xml'
+            - 'taxi-cli/target/failsafe-reports/*/TEST-*.xml'
 
 # Uploads the native taxi CLI zips to repo.orbitalhq.com, next to the Java zip of the same release:
 #   release/org/taxilang/taxi-cli/<version>/taxi-cli-<version>-<platform>.zip

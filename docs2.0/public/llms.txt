@@ -89,7 +89,7 @@ If you are an AI agent writing Taxi or TaxiQL, read these before you start. They
 
 - Source: https://github.com/taxilang/taxilang (Apache License 2.0)
 - File extension: `.taxi`. A project is a folder with a `taxi.conf` file.
-- CLI install: `curl -fsSL https://taxilang.org/install.sh | sh` (native binary, no Java needed; Linux x86_64 and macOS Apple Silicon), or via SDKMAN: `sdk i taxi`. Commands include `taxi init`, `taxi build`, `taxi publish`, `taxi version-bump`, `taxi set-version`, `taxi orbital`.
+- CLI install: `curl -fsSL https://taxilang.org/install.sh | sh` (native binary, no Java needed; Linux x86_64 and macOS Apple Silicon), or via SDKMAN: `sdk install taxi` (on other platforms this installs the Java version, which needs Java 21+). Commands include `taxi init`, `taxi build`, `taxi install`, `taxi package`, `taxi publish`, `taxi import`, `taxi version-bump`, `taxi set-version`, `taxi orbital`. `taxi --help` lists them, and `taxi <command> --help` shows a command's options.
 - JVM libraries are on Maven Central under the `org.taxilang` group (e.g. `org.taxilang:taxiql-jvm-core`, `org.taxilang:taxiql-transport-ktor`). Snapshots are at https://repo.orbitalhq.com/snapshot.
 - In OpenAPI, semantic types are added with the `x-taxi-type` extension (and `x-taxi-operation-kind` to override read/write detection).
 - Playground: https://playground.taxilang.org - write Taxi and TaxiQL in the browser, see diagrams, run queries against stubbed services.
