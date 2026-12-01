@@ -48,8 +48,10 @@ data class RdfImportProfile(
     */
    val namespaces: Map<String, String> = emptyMap(),
    /**
-    * The Taxi namespace for terms whose IRI doesn't match any entry in [namespaces].
-    * Empty means no namespace.
+    * The namespace that terms whose IRI doesn't match any entry in [namespaces] are written under.
+    * Each such ontology namespace gets its own namespace inside it, named after the prefix the source files declare
+    * for it: with `fibo`, `dct:description` is written as `fibo.dct.Description`.
+    * Empty means each term's base is the last part of the name of the package it's written into (eg: `qudt` for `taxonomies/qudt`).
     */
    val defaultNamespace: String = "",
    /**
@@ -93,7 +95,7 @@ data class RdfImportProfile(
     */
    val packageOrganisation: String = "imported",
    /**
-    * The package for terms that no ontology in the loaded files defines.  When not set, the first package by name is used.
+    * The package for terms that no ontology in the loaded files defines.  When not set, `<packageOrganisation>/shared` is used.
     */
    val defaultPackage: String? = null,
    /**
@@ -126,6 +128,16 @@ data class RdfImportProfile(
    val baseDirectory: Path? = null
 ) {
    init {
+      // Checked here, as a namespace Taxi can't read would only show up when the generated Taxi fails to compile
+      val unreadable = namespaces.filterValues { !TermNames.isReadableNamespace(it) }.map { (iri, namespace) -> "namespaces \"$iri\": \"$namespace\"" } +
+         listOfNotNull("defaultNamespace: \"$defaultNamespace\"".takeIf { defaultNamespace.isNotEmpty() && !TermNames.isReadableNamespace(defaultNamespace) })
+      if (unreadable.isNotEmpty()) {
+         throw RdfImportException(
+            "The import profile has namespaces Taxi can't read. Each part between the dots must start with a letter or _, " +
+               "contain only letters, digits and _, and not be a Taxi keyword (eg: external):\n" +
+               unreadable.joinToString("\n") { " - $it" }
+         )
+      }
       // Declarations in Taxi's own namespaces are left out when schemas are written, so they'd silently disappear
       val reserved = (namespaces.values + defaultNamespace).filter { TypeFilters.isStdLibNamespace(it) }.distinct().sorted()
       if (reserved.isNotEmpty()) {
@@ -255,9 +267,10 @@ data class RdfImportProfile(
       }
 
    /**
-    * The Taxi namespace for a term, from the longest entry in [namespaces] that its IRI starts with.
+    * The Taxi namespace for a term, from the longest entry in [namespaces] that its IRI starts with,
+    * or null if none does.
     */
-   fun namespaceFor(iri: String): String = namespaceEntryFor(iri)?.value ?: defaultNamespace
+   fun namespaceFor(iri: String): String? = namespaceEntryFor(iri)?.value
 
    /**
     * The ontology namespace IRI a term belongs to: the longest entry in [namespaces] that its IRI starts with,

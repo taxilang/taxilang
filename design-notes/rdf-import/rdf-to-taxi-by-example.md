@@ -212,10 +212,17 @@ dependencies: {
 #### Rules
 
 1. One namespace IRI becomes one Taxi namespace. The profile holds the mapping, for example `https://ontology.acme.example/fi/` to `acme.fi`.
-2. The profile groups ontology modules into packages. The default is one package per `owl:Ontology`. Very modular ontologies should be grouped by domain, because one package per module can mean hundreds of packages.
-3. `owl:imports` that crosses a package boundary becomes a dependency. Inside a package it becomes an ordinary Taxi import.
-4. IRIs are unversioned. The package version changes with each ontology release and the term IRIs do not.
-5. :status[proposed] The package version comes from `owl:versionInfo` when it can be read as a version number, and from the profile otherwise.
+2. Nothing is written in Taxi's root namespace. A term whose namespace IRI the profile does not map goes in `<base>.<vocabulary>`:
+   - `base` is the last part of the name of the package the term is written into (`taxonomies/qudt` gives `qudt`). Setting the profile's `defaultNamespace` uses one base for every such term instead.
+   - `vocabulary` is the prefix the source files declare for the namespace IRI (`@prefix dcterms:`), the first one if they declare several. With no prefix, it is the last part of the namespace IRI.
+   - Each part is lower case, without characters a name cannot have, and with `_` added if it is a Taxi keyword (`external_`). When two namespace IRIs would get the same namespace, the second one named is numbered (`dcterms2`).
+   - The report lists each one as `NAMESPACE_DERIVED`, with where its base came from, so it can be mapped in the profile instead. The lock file records each term's full name, so terms keep their namespace on later imports.
+
+   So with `qudt` as the base, `dcterms:description` becomes `qudt.dcterms.Description`. A term in the root namespace would be referred to by its short name, which becomes ambiguous as soon as another package declares the same short name.
+3. The profile groups ontology modules into packages. The default is one package per `owl:Ontology`. Very modular ontologies should be grouped by domain, because one package per module can mean hundreds of packages.
+4. `owl:imports` that crosses a package boundary becomes a dependency. Inside a package it becomes an ordinary Taxi import.
+5. IRIs are unversioned. The package version changes with each ontology release and the term IRIs do not.
+6. :status[proposed] The package version comes from `owl:versionInfo` when it can be read as a version number, and from the profile otherwise.
 
 ## Part 2: Values become semantic types
 
