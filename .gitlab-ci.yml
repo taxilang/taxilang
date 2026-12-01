@@ -95,6 +95,8 @@ validate:
             # Note:This won't actually work, b/c of https://gitlab.com/gitlab-org/gitlab-runner/issues/2620
             # However, leaving this here to pick up later
             - "*/target/surefire-reports/TEST-*.xml"
+            # The taxi CLI smoke tests, against the Java version
+            - "taxi-cli/target/failsafe-reports/*/TEST-*.xml"
 
 
 build-ts-codegen-tools-linux:
@@ -186,8 +188,9 @@ build-ts-codegen-tools-macos:
          - 'taxiql-codegen/taxiql-codegen-cli/target/macos/taxiql-codegen-cli'
 
 # Native builds of the taxi CLI, so it can be installed and run without Java.
-# Each job builds the binary for the platform it runs on, checks that it runs, and keeps
-# taxi-cli/target/taxi-cli-<version>-<platform>.zip. On tags, publish-taxi-cli-native uploads the zips.
+# Each job builds the binary for the platform it runs on, runs the CLI smoke tests against it (and against
+# the Java version), and keeps taxi-cli/target/taxi-cli-<version>-<platform>.zip.
+# On tags, publish-taxi-cli-native uploads the zips.
 .taxi-cli-native:
    stage: build
    only:
@@ -197,7 +200,8 @@ build-ts-codegen-tools-macos:
    variables:
       # Two steps, as -Pnative must only apply to taxi-cli, not to the modules it depends on
       NATIVE_DEPS_OPTS: "-s .mvn/ci-settings.xml --batch-mode install -pl taxi-cli -am -DskipTests"
-      NATIVE_BUILD_OPTS: "-s .mvn/ci-settings.xml --batch-mode package -pl taxi-cli -Pnative -DskipTests"
+      # verify runs the unit tests, then the smoke tests against both distributions (see taxi-cli/Readme.md)
+      NATIVE_BUILD_OPTS: "-s .mvn/ci-settings.xml --batch-mode verify -pl taxi-cli -Pnative"
 
 build-taxi-cli-native-linux:
    extends: .taxi-cli-native
@@ -205,10 +209,14 @@ build-taxi-cli-native-linux:
    script:
       - mvn $NATIVE_DEPS_OPTS
       - mvn $NATIVE_BUILD_OPTS
-      - taxi-cli/native-smoke-test.sh taxi-cli/target/taxi
    artifacts:
+      when: always
       paths:
          - 'taxi-cli/target/taxi-cli-*-linux-x86_64.zip'
+      reports:
+         junit:
+            - 'taxi-cli/target/surefire-reports/TEST-*.xml'
+            - 'taxi-cli/target/failsafe-reports/*/TEST-*.xml'
 
 build-taxi-cli-native-macos:
    extends: .taxi-cli-native
@@ -229,10 +237,14 @@ build-taxi-cli-native-macos:
       - java -version
       - ./mvnw $NATIVE_DEPS_OPTS
       - ./mvnw $NATIVE_BUILD_OPTS
-      - taxi-cli/native-smoke-test.sh taxi-cli/target/taxi
    artifacts:
+      when: always
       paths:
          - 'taxi-cli/target/taxi-cli-*-osx-aarch_64.zip'
+      reports:
+         junit:
+            - 'taxi-cli/target/surefire-reports/TEST-*.xml'
+            - 'taxi-cli/target/failsafe-reports/*/TEST-*.xml'
 
 # Uploads the native taxi CLI zips to repo.orbitalhq.com, next to the Java zip of the same release:
 #   release/org/taxilang/taxi-cli/<version>/taxi-cli-<version>-<platform>.zip
