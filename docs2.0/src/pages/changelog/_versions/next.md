@@ -14,6 +14,7 @@ title: next release notes
 
 ### Features
 
+* **cli:** ship taxi as a native binary that runs without Java ([36253e1](https://gitlab.com/taxi-lang/taxi-lang/commit/36253e10872e25ee9958211060aa75cabda479b0))
 * **compiler:** project a relationship's target end with 'as' (ORBI-73) ([00a9ab1](https://gitlab.com/taxi-lang/taxi-lang/commit/00a9ab1f8c20e1c1ed11d8d5a445bb43ce2c3b05))
 * **compiler:** relationships without a fixed source or target (ORBI-73) ([508b2bc](https://gitlab.com/taxi-lang/taxi-lang/commit/508b2bcd8ecd9bcc7f7656dea45a89d490f54cee))
 * **language-server:** complete editor support for concepts, intents and relationships (ORB-1245) ([dbd0e2d](https://gitlab.com/taxi-lang/taxi-lang/commit/dbd0e2d18cd84015705b23b5c0c24dc517395941))
@@ -23,6 +24,7 @@ title: next release notes
 * **policies:** write rules, and policies against services and operations (ORBI-22) ([a77bd58](https://gitlab.com/taxi-lang/taxi-lang/commit/a77bd58135ce408564cd60b4d90878fb2858b44f))
 * **rdf-to-taxi:** import object properties as relationships concepts take part in (ORBI-73) ([bb64b9e](https://gitlab.com/taxi-lang/taxi-lang/commit/bb64b9e25a5169c3ddf6be27e98c55671097160a))
 * **rdf-to-taxi:** import OWL/RDF ontologies as Taxi packages (ORBI-73) ([e0ff7e6](https://gitlab.com/taxi-lang/taxi-lang/commit/e0ff7e62c45a123b1877de2166ad4c0e494e2df4))
+* **rdf-to-taxi:** write unmapped vocabularies in their own namespace (ORBI-73) ([91be57f](https://gitlab.com/taxi-lang/taxi-lang/commit/91be57fd647db64a09faa90c2194e7eb43d0f8a2))
 
 
 
