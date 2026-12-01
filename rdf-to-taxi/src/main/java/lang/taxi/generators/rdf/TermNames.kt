@@ -61,15 +61,24 @@ internal data class NameRequest(
  * - a datatype property that clashes with a class gets a `Value` suffix (eg: `IsinValue`)
  * - otherwise, every declaration that wants the name gets a suffix from its namespace (eg: `BondFi` and `BondParty`)
  * - if that still clashes, they're numbered
+ *
+ * Each term is written in the namespace the profile's `namespaces` maps it to.  Any other term goes in
+ * `<base>.<vocabulary>`, eg: `qudt.dcterms.Description`:
+ * - the base is the profile's `defaultNamespace`, or else the last part of the default package's name (eg: `qudt` for `taxonomies/qudt`)
+ * - the vocabulary is the prefix the source files declare for the term's namespace IRI (eg: `@prefix dcterms:`), or else
+ *   the last part of that IRI.  When two namespace IRIs would get the same one, the one named second is numbered (eg: `dcterms2`).
+ *   Terms are named in IRI order, classes first, so this doesn't depend on the order of the input.
+ * Each namespace chosen this way is reported, so it can be mapped in the profile instead.
  */
 internal class TermNames(
    private val profile: RdfImportProfile,
    private val text: TermText,
    private val report: ImportReportBuilder,
+   private val graph: OntologyGraph,
    /**
-    * The namespace each term is written into.
+    * The name of the package for terms no ontology defines.  Only asked for when a term needs a namespace the profile doesn't give.
     */
-   private val namespaces: TermNamespaces,
+   private val defaultPackage: () -> String,
    /**
     * The names given by the previous import.  A term keeps its locked name, unless the profile names it explicitly,
     * or it has become a different kind of declaration.
@@ -77,6 +86,7 @@ internal class TermNames(
    private val lock: NameLock? = null
 ) {
    companion object {
+      private val identifier = Regex("[A-Za-z_][A-Za-z0-9_]*")
       private val illegalCharacters = Regex("[^A-Za-z0-9_]+")
       private val reservedNames: Set<String> = ReservedWords.words +
          NamingUtils.reservedWordsFromLexer() +
@@ -99,6 +109,55 @@ internal class TermNames(
        */
       fun lastSegmentOf(namespaceIri: String): String =
          namespaceIri.trimEnd('/', '#', ':').split('/', '#', ':').lastOrNull { it.isNotEmpty() } ?: ""
+
+      /**
+       * True when Taxi can read [namespace]: each part between the dots is a name that isn't a Taxi keyword or built-in type.
+       * eg: `acme.fi`, but not `fibo.external`, `acme-fi` or an empty namespace.
+       */
+      fun isReadableNamespace(namespace: String): Boolean =
+         namespace.split('.').all { part -> identifier.matches(part) && part !in reservedNames }
+
+      /**
+       * One part of a namespace, made from [text]: its words joined in lower case, eg: `vocabterms` for `Vocab-Terms`.
+       * A `_` is added before a leading digit, and after a Taxi keyword (eg: `external_`).  Null when [text] has no words.
+       */
+      fun namespacePart(text: String): String? {
+         val joined = words(text).joinToString("").lowercase().ifEmpty { return null }
+         val part = if (joined.first().isDigit()) "_$joined" else joined
+         return if (part in reservedNames) "${part}_" else part
+      }
+   }
+
+   /**
+    * The base of the namespace for terms the profile doesn't map, and where it came from.
+    */
+   private val base: Pair<String, String> by lazy {
+      if (profile.defaultNamespace.isNotEmpty()) {
+         profile.defaultNamespace to "from defaultNamespace"
+      } else {
+         val packageName = defaultPackage()
+         val part = namespacePart(packageName.substringAfterLast('/')) ?: "ontology"
+         part to "from the default package $packageName (set defaultNamespace to choose another)"
+      }
+   }
+
+   /**
+    * The namespace given to each ontology namespace IRI the profile doesn't map.
+    */
+   private val derivedNamespaces = mutableMapOf<String, String>()
+
+   /**
+    * The Taxi namespace a term is written into.  A namespace chosen for a term the profile doesn't map is reported the
+    * first time.  If another ontology namespace already has it, it's numbered (eg: `dcterms2`).
+    */
+   fun namespaceFor(iri: IRI): String = profile.namespaceFor(iri.stringValue()) ?: derivedNamespaces.getOrPut(iri.namespace) {
+      val (basePart, baseSource) = base
+      val prefix = graph.prefixFor(iri.namespace)
+      val wanted = "$basePart.${namespacePart(prefix ?: lastSegmentOf(iri.namespace)) ?: "vocabulary"}"
+      val namespace = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted$it" }.first { it !in derivedNamespaces.values }
+      val vocabularySource = prefix?.let { "the prefix $it: the source files declare" } ?: "the last part of the namespace IRI"
+      report.add(ReportCode.NAMESPACE_DERIVED, iri.namespace, detail = "named after $vocabularySource, under $basePart $baseSource", taxiName = namespace)
+      namespace
    }
 
    private val qualifiedNamesByKey = mutableMapOf<String, String>()
@@ -107,7 +166,7 @@ internal class TermNames(
    fun requestFor(iri: IRI, kind: TermKind, declarationKind: DeclarationKind): NameRequest = NameRequest(
       key = iri.stringValue(),
       iris = listOf(iri.stringValue()),
-      namespace = namespaces.namespaceFor(iri),
+      namespace = namespaceFor(iri),
       name = deriveName(iri, kind),
       kind = kind,
       namespaceSuffix = namespaceSuffixFor(iri),

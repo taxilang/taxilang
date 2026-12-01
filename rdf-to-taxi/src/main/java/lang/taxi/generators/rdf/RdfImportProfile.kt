@@ -51,7 +51,7 @@ data class RdfImportProfile(
     * The namespace that terms whose IRI doesn't match any entry in [namespaces] are written under.
     * Each such ontology namespace gets its own namespace inside it, named after the prefix the source files declare
     * for it: with `fibo`, `dct:description` is written as `fibo.dct.Description`.
-    * Empty means the name of the package the import is written into is used instead (eg: `qudt` for `taxonomies/qudt`).
+    * Empty means the last part of the default package's name is used instead (eg: `qudt` for `taxonomies/qudt`).
     */
    val defaultNamespace: String = "",
    /**
@@ -129,12 +129,13 @@ data class RdfImportProfile(
 ) {
    init {
       // Checked here, as a namespace Taxi can't read would only show up when the generated Taxi fails to compile
-      val unreadable = (namespaces.entries.map { (iri, namespace) -> "namespaces \"$iri\"" to namespace } +
-         listOfNotNull(("defaultNamespace" to defaultNamespace).takeIf { defaultNamespace.isNotEmpty() }))
-         .mapNotNull { (setting, namespace) -> TaxiNamespaceNames.problemWith(namespace)?.let { " - $setting: \"$namespace\" ($it)" } }
+      val unreadable = namespaces.filterValues { !TermNames.isReadableNamespace(it) }.map { (iri, namespace) -> "namespaces \"$iri\": \"$namespace\"" } +
+         listOfNotNull("defaultNamespace: \"$defaultNamespace\"".takeIf { defaultNamespace.isNotEmpty() && !TermNames.isReadableNamespace(defaultNamespace) })
       if (unreadable.isNotEmpty()) {
          throw RdfImportException(
-            "The import profile has namespaces Taxi can't read. Choose other names:\n" + unreadable.joinToString("\n")
+            "The import profile has namespaces Taxi can't read. Each part between the dots must start with a letter or _, " +
+               "contain only letters, digits and _, and not be a Taxi keyword (eg: external):\n" +
+               unreadable.joinToString("\n") { " - $it" }
          )
       }
       // Declarations in Taxi's own namespaces are left out when schemas are written, so they'd silently disappear

@@ -103,13 +103,10 @@ internal class Packaging(
    }
 
    private val plans: List<PackagePlan> = planPackages()
-   private val defaultPackage: String = profile.defaultPackage ?: plans.first().name
-
    /**
-    * The package terms no ontology defines are written into, when there's no doubt about it: the profile's
-    * `defaultPackage`, or the only package.  Null when the import writes several packages, and the profile doesn't say.
+    * The package for terms no ontology defines: the profile's `defaultPackage`, or else the first package.
     */
-   val onlyPackageName: String? = profile.defaultPackage ?: plans.singleOrNull()?.name
+   val defaultPackage: String = profile.defaultPackage ?: plans.first().name
 
    private fun planPackages(): List<PackagePlan> {
       if (profile.packages.isNotEmpty()) {

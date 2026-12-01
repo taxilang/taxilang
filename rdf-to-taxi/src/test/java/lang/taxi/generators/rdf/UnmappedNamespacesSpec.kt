@@ -2,7 +2,6 @@ package lang.taxi.generators.rdf
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
-import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 
@@ -22,14 +21,8 @@ class UnmappedNamespacesSpec : DescribeSpec({
       dcterms:description a owl:DatatypeProperty ; rdfs:range xsd:string .
    """
 
-   fun import(
-      turtle: String,
-      profile: RdfImportProfile = acmeProfile,
-      packageName: String? = "taxonomies/qudt",
-      lock: NameLock? = null
-   ): RdfImportResult = RdfTaxiGenerator(profile, previousLock = lock, packageName = packageName).generate(PREFIXES + turtle.trimIndent())
-
-   fun turtleSource(name: String, turtle: String) = RdfSource(name, PREFIXES + turtle.trimIndent())
+   fun import(turtle: String, profile: RdfImportProfile = acmeProfile.copy(defaultNamespace = "qudt"), lock: NameLock? = null) =
+      RdfTaxiGenerator(profile, previousLock = lock).generate(PREFIXES + turtle.trimIndent())
 
    describe("the namespace's vocabulary part") {
       it("is the prefix the source files declare for the namespace IRI") {
@@ -46,16 +39,7 @@ class UnmappedNamespacesSpec : DescribeSpec({
          val result = import("<https://other.example/Vocab-Terms/Thing> a owl:Class .")
          result.shouldCompileWithoutErrors()
          result.document.concept("qudt.vocabterms.Thing")
-         result.report.entries(ReportCode.NAMESPACE_DERIVED).single().detail!! shouldContain "no prefix"
-      }
-
-      it("is the prefix most source files declare, or the first alphabetically when they're tied") {
-         val thing = "<https://other.example/terms/Thing> a owl:Class ."
-         fun importFiles(vararg prefixes: String) = RdfTaxiGenerator(acmeProfile, packageName = "acme/vocab").generate(
-            prefixes.mapIndexed { index, prefix -> turtleSource("file$index.ttl", "@prefix $prefix: <https://other.example/terms/> .\n$thing") }
-         )
-         importFiles("dc", "dct", "dct").document.concept("vocab.dct.Thing")
-         importFiles("zz", "aa").document.concept("vocab.aa.Thing")
+         result.report.entries(ReportCode.NAMESPACE_DERIVED).single().detail!! shouldContain "last part of the namespace IRI"
       }
 
       it("gets a _ suffix when it's a Taxi keyword") {
@@ -69,7 +53,7 @@ class UnmappedNamespacesSpec : DescribeSpec({
          result.document.concept("qudt.external_.Thing")
       }
 
-      it("is numbered when two namespace IRIs would get the same namespace, the first in IRI order keeping it") {
+      it("is numbered when two namespace IRIs would get the same one, the first in IRI order keeping it") {
          val result = import(
             """
             <https://b.example/terms/Second> a owl:Class .
@@ -80,11 +64,6 @@ class UnmappedNamespacesSpec : DescribeSpec({
          result.document.concept("qudt.terms.First")
          result.document.concept("qudt.terms2.Second")
       }
-
-      it("is numbered when the profile maps another ontology to the namespace it would get") {
-         val result = import(bondWithDescription, acmeProfile.copy(namespaces = acmeProfile.namespaces + ("https://other.example/" to "qudt.dcterms")))
-         result.report.entries(ReportCode.NAMESPACE_DERIVED).single().taxiName shouldBe "qudt.dcterms2"
-      }
    }
 
    describe("the namespace's base") {
@@ -94,69 +73,38 @@ class UnmappedNamespacesSpec : DescribeSpec({
          result.document.concept("acme.fi.Bond").members.single().type.qualifiedName shouldBe "acme.vocab.dcterms.Description"
       }
 
-      it("is the name of the package the import is written into, eg: qudt for taxonomies/qudt") {
-         import(bondWithDescription, packageName = "taxonomies/qudt").report.entries(ReportCode.NAMESPACE_DERIVED).single().taxiName shouldBe "qudt.dcterms"
+      it("is otherwise the last part of the default package's name, and the report says so") {
+         val result = import(bondWithDescription, acmeProfile.copy(defaultPackage = "acme/shared-vocab"))
+         val reported = result.report.entries(ReportCode.NAMESPACE_DERIVED).single()
+         reported.taxiName shouldBe "sharedvocab.dcterms"
+         reported.detail!! shouldContain "acme/shared-vocab"
       }
 
-      it("is the profile's defaultPackage when the caller doesn't give a package") {
-         val result = import(bondWithDescription, acmeProfile.copy(defaultPackage = "acme/shared-vocab"), packageName = null)
-         result.report.entries(ReportCode.NAMESPACE_DERIVED).single().taxiName shouldBe "sharedvocab.dcterms"
-      }
-
-      it("is an error when there's nothing to build it from") {
-         val error = shouldThrow<RdfImportException> {
-            import(
-               """
-               <https://ontology.acme.example/fi/> a owl:Ontology .
-               <https://ontology.acme.example/party/> a owl:Ontology .
-               $bondWithDescription
-               """,
-               packageName = null
-            )
-         }
-         error.message!! shouldContain dcterms
-         error.message!! shouldContain "defaultNamespace"
-      }
-
-      it("isn't needed when the profile maps every term") {
-         import("fi:Bond a owl:Class .", packageName = null).document.concept("acme.fi.Bond")
+      it("comes from the first package when the import writes several, and the profile doesn't say") {
+         val result = import(
+            """
+            <https://ontology.acme.example/fi/> a owl:Ontology .
+            <https://ontology.acme.example/party/> a owl:Ontology .
+            $bondWithDescription
+            """,
+            acmeProfile
+         )
+         result.shouldCompileWithoutErrors()
+         result.document.type("fi.dcterms.Description")
       }
    }
 
-   describe("the lock file") {
-      it("records each namespace chosen, and a later import keeps it, even if the prefix changes") {
-         val first = import(bondWithDescription)
-         first.lock.namespaces shouldBe mapOf(dcterms to "qudt.dcterms")
-
-         val second = import(
-            """
-            @prefix dc: <http://purl.org/dc/terms/> .
-            fi:Bond a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty dc:description ; owl:maxCardinality 1 ] .
-            dc:description a owl:DatatypeProperty ; rdfs:range xsd:string .
-            dc:title a owl:DatatypeProperty ; rdfs:range xsd:string .
-            """,
-            lock = first.lock
-         )
-         second.document.type("qudt.dcterms.Title")
-         second.report.entries(ReportCode.NAMESPACE_DERIVED).single().detail shouldBe "kept from the lock file"
-         second.changes!!.breaking shouldBe false
-      }
-
-      it("doesn't keep a name in no namespace from an earlier import") {
-         val oldLock = NameLock(names = listOf(LockedName(dcterms + "description", DeclarationKind.SEMANTIC_TYPE, "Description")))
-         val result = import(bondWithDescription, lock = oldLock)
-         result.document.type("qudt.dcterms.Description")
-         result.changes!!.changes.map { it.change to it.name }.shouldContainExactly(
-            ChangeKind.ADDED to "acme.fi.Bond",
-            ChangeKind.RENAMED to "qudt.dcterms.Description"
-         )
-      }
+   it("doesn't keep a name in no namespace from an earlier import's lock file") {
+      val oldLock = NameLock(names = listOf(LockedName(dcterms + "description", DeclarationKind.SEMANTIC_TYPE, "Description")))
+      val result = import(bondWithDescription, lock = oldLock)
+      result.document.type("qudt.dcterms.Description")
+      result.changes!!.changes.single { it.name == "qudt.dcterms.Description" }.change shouldBe ChangeKind.RENAMED
    }
 
    describe("the profile") {
       it("can't use a Taxi keyword in a namespace") {
          shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \"fibo.external\"") }
-            .message!! shouldContain "\"external\""
+            .message!! shouldContain "fibo.external"
          shouldThrow<RdfImportException> { RdfImportProfile.parse("namespaces { \"https://ontology.acme.example/fi/\": \"acme.enum\" }") }
             .message!! shouldContain "https://ontology.acme.example/fi/"
       }

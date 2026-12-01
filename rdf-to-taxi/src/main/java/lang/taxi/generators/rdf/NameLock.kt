@@ -34,13 +34,10 @@ data class LockedName(
  * Records the name given to every term, so later imports keep them.  On a later run, a term's name is taken
  * from the lock before any naming rule (other than an explicit name in the profile), so a reworded label
  * never renames anything.  [packages] records each package's version.
- * [namespaces] records the namespace chosen for each ontology namespace the profile doesn't map, keyed by its IRI,
- * so later imports keep it too.
  */
 data class NameLock(
    val packages: Map<String, String> = emptyMap(),
-   val names: List<LockedName> = emptyList(),
-   val namespaces: Map<String, String> = emptyMap()
+   val names: List<LockedName> = emptyList()
 ) {
    companion object {
       const val DEFAULT_FILE_NAME = "ontology-import.lock.json"

@@ -111,33 +111,23 @@ internal sealed class ClassExpression {
 internal class OntologyGraph(
    val model: Model,
    /**
-    * The prefixes the source files declare (eg: `@prefix dcterms: <http://purl.org/dc/terms/>` in Turtle, or
-    * `xmlns:dct="http://purl.org/dc/terms/"` in RDF/XML), keyed by namespace IRI, with the number of files declaring each.
+    * The namespace IRI each prefix the source files declare stands for (eg: `dcterms` for `http://purl.org/dc/terms/`),
+    * in the order they were declared.
     */
-   private val declaredPrefixes: Map<String, Map<String, Int>> = emptyMap()
+   prefixes: Map<String, String> = emptyMap()
 ) {
    companion object {
       fun load(sources: List<RdfSource>): OntologyGraph {
          val model = LinkedHashModel()
-         val prefixes = mutableMapOf<String, MutableMap<String, Int>>()
+         val prefixes = LinkedHashMap<String, String>()
          sources.forEach { source ->
-            val prefixesInSource = mutableSetOf<Pair<String, String>>()
-            val collector = object : StatementCollector(model) {
-               override fun handleNamespace(prefix: String, uri: String) {
-                  prefixesInSource.add(prefix to uri)
-               }
-            }
             val parser = Rio.createParser(source.format)
                .setParserConfig(parserConfig(source))
-               .setRDFHandler(collector)
+               .setRDFHandler(StatementCollector(model, prefixes))
             try {
                source.parseWith(parser)
             } catch (e: RDFParseException) {
                throw RdfImportException("Can't read ${source.name}: ${e.message}")
-            }
-            // A default namespace (`@prefix : <...>`, or `xmlns="..."`) has no name to use
-            prefixesInSource.filter { (prefix, _) -> prefix.isNotEmpty() }.forEach { (prefix, uri) ->
-               prefixes.getOrPut(uri) { mutableMapOf() }.merge(prefix, 1, Int::plus)
             }
          }
          return OntologyGraph(model, prefixes)
@@ -207,13 +197,18 @@ internal class OntologyGraph(
    private val used = mutableSetOf<Statement>()
 
    /**
-    * The prefix the source files declare for a namespace IRI.  When they declare several, the one most files use,
-    * and of those, the first alphabetically.  Null when none declares one.
+    * The first prefix the source files declare for each namespace IRI.  A default namespace (`@prefix : <...>`,
+    * or `xmlns="..."`) has no name to use, so is left out.
     */
-   fun prefixFor(namespaceIri: String): String? =
-      declaredPrefixes[namespaceIri].orEmpty().entries
-         .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-         .firstOrNull()?.key
+   private val prefixesByIri: Map<String, String> = prefixes.entries
+      .filter { (prefix, _) -> prefix.isNotEmpty() }
+      .distinctBy { it.value }
+      .associate { (prefix, iri) -> iri to prefix }
+
+   /**
+    * The prefix the source files declare for a namespace IRI, or null when none does.
+    */
+   fun prefixFor(namespaceIri: String): String? = prefixesByIri[namespaceIri]
 
    private fun <T : Iterable<Statement>> T.markUsed(): T = also { statements -> used.addAll(statements) }
 

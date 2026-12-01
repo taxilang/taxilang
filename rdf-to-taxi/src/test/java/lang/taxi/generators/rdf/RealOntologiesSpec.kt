@@ -32,8 +32,7 @@ class RealOntologiesSpec : DescribeSpec({
                namespaces = mapOf(
                   "https://spec.edmcouncil.org/fibo/ontology/" to "fibo",
                   "https://www.omg.org/spec/Commons/" to "omg.commons"
-               ),
-               defaultNamespace = "fibo"
+               )
             )
          ).generate(fiboSources)
       }
@@ -72,9 +71,9 @@ class RealOntologiesSpec : DescribeSpec({
          result.document.types.map { it.qualifiedName }.shouldContain("omg.commons.Identifier")
       }
 
-      it("writes terms from namespaces the profile doesn't map under defaultNamespace, named after their prefix") {
+      it("writes terms from namespaces the profile doesn't map under the default package's name, named after their prefix") {
          val typeNames = result.document.types.map { it.qualifiedName }
-         typeNames.shouldContainAll("fibo.mvf.VocabularyEntry", "fibo.wgs84_pos.Lat")
+         typeNames.shouldContainAll("actuscontracttermmapping.mvf.VocabularyEntry", "actuscontracttermmapping.wgs84_pos.Lat")
          typeNames.filter { QualifiedName.from(it).namespace.isEmpty() }.shouldBeEmpty()
       }
       it("produces the same report counts as last time") {
@@ -86,8 +85,7 @@ class RealOntologiesSpec : DescribeSpec({
       val qudtSources by lazy { listOf("SCHEMA_QUDT.ttl", "SCHEMA_QUDT-DATATYPE.ttl").map { resourceSource("/ontologies/qudt/$it") } }
       val result by lazy {
          RdfTaxiGenerator(
-            RdfImportProfile(namespaces = mapOf("http://qudt.org/schema/qudt/" to "qudt")),
-            packageName = "taxonomies/qudt"
+            RdfImportProfile(namespaces = mapOf("http://qudt.org/schema/qudt/" to "qudt"), defaultNamespace = "qudt")
          ).generate(qudtSources)
       }
 
@@ -122,7 +120,7 @@ class RealOntologiesSpec : DescribeSpec({
          fidelity.unusedEnumLinks() shouldBe listOf("http://qudt.org/schema/qudt/alignment")
       }
 
-      it("writes terms from namespaces the profile doesn't map under the package's name, named after their prefix") {
+      it("writes terms from namespaces the profile doesn't map under defaultNamespace, named after their prefix") {
          val typeNames = result.document.types.map { it.qualifiedName }
          typeNames.shouldContainAll("qudt.dcterms.Description", "qudt.skos.Concept", "qudt.dtype.EnumeratedValue")
          typeNames.filter { QualifiedName.from(it).namespace.isEmpty() }.shouldBeEmpty()

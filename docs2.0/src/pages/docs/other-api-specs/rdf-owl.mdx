@@ -288,23 +288,22 @@ another package in the same schema declares the same name.
 
 Instead, each such vocabulary gets a namespace of its own, `<base>.<vocabulary>`:
 
-- `base` is `defaultNamespace`, when it's set. Otherwise it's the name of the package the import is written into: `taxonomies/qudt` gives `qudt`.
-  In Orbital, that's the project's package. With `taxi import rdf`, it's `defaultPackage`, or the only package the import writes.
-  If there's nothing to build it from, the import fails and asks you to set `defaultNamespace`.
+- `base` is `defaultNamespace`, when it's set. Otherwise it's the last part of the default package's name: `taxonomies/qudt` gives `qudt`.
+  The default package is `defaultPackage`, or the first package the import writes, by ontology IRI. The report says which base was used, so you can set `defaultNamespace` if you'd prefer another.
 - `vocabulary` is the prefix the ontology files declare for the vocabulary's namespace (`@prefix dcterms:` in Turtle, `xmlns:dcterms=` in RDF/XML).
-  When the files declare several prefixes for it, the most common wins. When they declare none, it's the last part of the namespace IRI.
+  When the files declare several prefixes for it, the first one wins. When they declare none, it's the last part of the namespace IRI.
 
 Names are made lower case, characters a name can't have are left out, and a Taxi keyword gets a `_` suffix (`external_`).
-If two vocabularies would get the same namespace, the second (in IRI order) is numbered, eg: `qudt.terms2`.
+If two vocabularies would get the same namespace, the second one named is numbered, eg: `qudt.terms2`.
 
-For example, importing QUDT into the package `taxonomies/qudt`, with only `http://qudt.org/schema/qudt/` mapped:
+For example, importing QUDT with `defaultNamespace: "qudt"`, and only `http://qudt.org/schema/qudt/` mapped:
 
 | Term | Taxi name |
 |---|---|
 | `dcterms:description` | `qudt.dcterms.Description` |
 | `skos:Concept` | `qudt.skos.Concept` |
 
-The report lists each of these namespaces as `NAMESPACE_DERIVED`, and the lock file records them, so later imports keep them.
+The report lists each of these namespaces as `NAMESPACE_DERIVED`. The lock file records each term's full name, so later imports keep it.
 To choose a different namespace, map the vocabulary in `namespaces`.
 
 ## The import report
