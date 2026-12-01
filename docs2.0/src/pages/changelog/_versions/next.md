@@ -9,6 +9,7 @@ title: next release notes
 
 ### Bug Fixes
 
+* **cli:** land the smoke tests and plain-language errors on develop, and update the CLI docs (ORBI-36) ([65f0769](https://gitlab.com/taxi-lang/taxi-lang/commit/65f0769a6480a1b933364faa2c8eb59af6bc566a))
 * **compiler:** apply @Format declared in a type extension (ORBI-109) ([7be5286](https://gitlab.com/taxi-lang/taxi-lang/commit/7be528603eb56aedb7340632774fc42505e5554c))
 * **compiler:** apply synonyms declared in enum extensions (ORBI-54) ([00fbaf3](https://gitlab.com/taxi-lang/taxi-lang/commit/00fbaf30890256cd0b5af6ce114867366f182afd))
 
