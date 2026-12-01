@@ -2,6 +2,48 @@
 
 This file contains instructions and conventions for the Taxi-Lang project when working with Claude.
 
+## Keep it small, and reuse what exists
+
+These apply to whoever writes the code, including subagents, and to whoever writes a subagent's brief.
+
+### Before adding a type, helper, parser or rule
+- Search for the concept, not just the name: in this repo, in the sister projects (Orbital `~/dev/vyne`,
+  taxihub `~/dev/taxihub`, copilot `~/dev/copilot`), and in the libraries already on the classpath.
+  In your report, list what you searched for and what you found.
+- The same goes for libraries. Before writing protocol, parsing, serialisation or infrastructure
+  code, check what the libraries this project already depends on provide, and use that. Do not
+  rebuild what a library gives you: for example, language-server features come from the LSP library
+  already in use (LSP4J, `org.eclipse.lsp4j`, in the `language-server` module), not from hand-written
+  message types or handlers.
+- If it exists somewhere this module cannot depend on, stop and say so. Propose moving or exposing
+  it in the project that owns it. Never copy it. A project owns its own API: its clients depend on
+  its types, they do not re-declare them.
+- Existing code is not automatically the pattern to follow. If the nearest example looks over-built,
+  say so before copying its shape.
+
+### Do not build
+- An interface, wrapper or constructor parameter that exists only so a test can replace it. Test with
+  the real thing: a temp directory, a real git repository, a local HTTP server, a `Map`. An interface
+  needs two real implementations.
+- A class whose only job is to select a message. Use a sealed hierarchy only for cases the caller
+  handles differently.
+- Anything nobody asked for: options, configuration, fallbacks, edge-case handling, compatibility
+  shims, new commands or annotations. If you think one is needed, ask first.
+- Custom code where the framework or an existing library already does it.
+- General-purpose helpers inside a feature's package. Put code where its subject lives.
+
+### Briefs to subagents
+- Say what result is needed and point at this file. Do not prescribe seams, type hierarchies,
+  edge cases or compatibility the owner did not ask for.
+
+### Before raising an MR
+- Read the whole diff yourself. A subagent's report and passing tests are not the review.
+- List every new class, interface and public function. For each, name the existing thing you
+  checked and why it did not fit. Delete any that only forward to something else.
+- Have a reviewer that has not seen the plan read the diff for over-engineering, duplication and
+  misplaced code. Fix what it finds before the MR goes up.
+- Do not add complexity to satisfy an automated reviewer. Reject the comment and say why.
+
 ## Documentation
 
 Documentation for the project is located in the `docs2.0` directory. This is a Next.js-based website with the following key locations:
@@ -85,7 +127,10 @@ The `taxi` CLI ships as a Java version and as a GraalVM native binary. Smoke tes
 
 ## General Development Practices
 
-1. Maintain backward compatibility when possible
-2. Look at existing code patterns and follow the established style
+1. Maintain backward compatibility when possible. This does not apply to package repositories,
+   credentials or publishing (`repositories`, `credentials`, `publishToRepository`, `taxi publish`),
+   which have almost no users, so no compatibility code is written for them
+2. Look at existing code patterns and follow the established style, for formatting and naming, not as
+   a reason to repeat a design
 3. Add appropriate tests for new functionality
 4. Update documentation to reflect code changes
