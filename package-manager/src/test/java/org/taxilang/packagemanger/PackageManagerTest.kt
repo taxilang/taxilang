@@ -17,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.taxilang.packagemanager.PackageManager
 import org.taxilang.packagemanager.RepositorySystemProvider
 import org.taxilang.packagemanager.TaxiPackageBundler
+import org.taxilang.packagemanager.TaxiWorkspaceReader
 import org.taxilang.packagemanager.transports.TaxiFileSystemTransportFactory
 import org.taxilang.packagemanager.transports.TaxiFileSystemUtils
 import java.io.File
@@ -232,7 +233,8 @@ fun loadProject(path: Path) = TaxiProjectLoader(path).load()
 fun buildPackageManager(
    remoteRepoDir: File,
    cacheDir: File,
-   registerRemoteRepository: Boolean = true
+   registerRemoteRepository: Boolean = true,
+   workspaceReader: TaxiWorkspaceReader? = null
 ): PackageManager {
    val (repoSystem, session) = RepositorySystemProvider.build(
       mapOf("Transport" to TaxiFileSystemTransportFactory())
@@ -255,7 +257,8 @@ fun buildPackageManager(
       ImporterConfig(cacheDir.toPath()),
       repoSystem,
       session,
-      remoteRepositories
+      remoteRepositories,
+      workspaceReader
    )
    return packageManager
 }
