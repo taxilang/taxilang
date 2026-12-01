@@ -1,11 +1,21 @@
+# Publishes the taxi CLI to package managers (SDKMAN and Homebrew).
+#
+# JReleaser doesn't build or upload anything here. The archives are built by Maven, and uploaded to
+# repo.orbitalhq.com by the release pipeline (see .gitlab-ci.yml). This file only tells the package
+# managers where to download them from, so the archives must already be uploaded when it runs.
+#
+# The archives it expects in target/ are:
+#   taxi.zip                                   The Java version. Needs a JVM, runs everywhere.
+#   taxi-cli-<version>-osx-aarch_64.zip        Native binary for macOS on Apple Silicon
+#   taxi-cli-<version>-linux-x86_64.zip        Native binary for Linux on x86_64
 project:
    copyright: 2023
    links:
       homepage: https://taxilang.org
-      license:  https://gitlab.com/taxi-lang/taxi-lang/-/raw/master/LICENSE
+      documentation: https://taxilang.org/docs/taxi-cli/taxi-cli-intro
+      license: https://gitlab.com/taxi-lang/taxi-lang/-/raw/master/LICENSE
    description: Taxi Cli
    longDescription: Taxi is a language for data.  Build enterprise taxonomies, tag data & services, or enrich existing schemas.
-   website:
    authors:
       - Marty Pitt
       - Serhat Tuncay
@@ -19,50 +29,60 @@ release:
       username: martypitt
       branch: master
       identifier: 3493030
-      overwrite: true
-      # Uploading files to gitlab is failing.
-      # Grab them from the s3 repo instead
-      files: false
-      artifacts: false
-#      uploadLinks:
-#         s3: taxi
+      # Release tags are the bare version, eg. 1.75.0
+      tagName: '{{projectVersion}}'
+      # The tag and release are created by the release pipeline, not by JReleaser.
+      skipTag: true
+      skipRelease: true
 
 distributions:
+   # What SDKMAN serves. It gives the native binary to the platforms that have one,
+   # and the Java version (the artifact with no platform) to everyone else.
    taxi:
+      type: JAVA_BINARY
       java:
          mainClass: lang.taxi.cli.TaxiCli
       executable:
          name: taxi
-#      artifacts:
-#         - path: target/taxi.zip
+      artifacts:
+         -  path: target/taxi.zip
+            extraProperties:
+               # Maven uploads this archive under a different name to the one it's built with
+               downloadUrl: https://repo.orbitalhq.com/release/org/taxilang/taxi-cli/{{projectVersion}}/taxi-cli-{{projectVersion}}.zip
+         -  path: target/taxi-cli-{{projectVersion}}-osx-aarch_64.zip
+            platform: osx-aarch_64
+            extraProperties:
+               downloadUrl: https://repo.orbitalhq.com/release/org/taxilang/taxi-cli/{{projectVersion}}/{{artifactFile}}
+         -  path: target/taxi-cli-{{projectVersion}}-linux-x86_64.zip
+            platform: linux-x86_64
+            extraProperties:
+               downloadUrl: https://repo.orbitalhq.com/release/org/taxilang/taxi-cli/{{projectVersion}}/{{artifactFile}}
+      sdkman:
+         active: ALWAYS
+         continueOnError: false
+         candidate: taxi
+         # Use MAJOR so that SDKMan bumps to this version as the default.
+         # Does not have to be a major release.
+         # https://github.com/jreleaser/jreleaser/discussions/875#discussioncomment-3267934
+         command: MAJOR
 
-# Disabling uploading of assets via jreleaser
-# JReleaser auth is failing (can't work out why)
-# but artefacts are being uploaded via maven package.
-# The key point is that taxi.zip must be present
-#upload:
-#   s3:
-#      taxi:
-#         active: ALWAYS
-#         region: eu-west-2
-#         bucket: repo.orbitalhq.com
-#         path: release/org/taxilang/taxi-cli/{{projectVersion}}/{{artifactFile}}
-#         downloadUrl: https://repo.orbitalhq.com/release/org/taxilang/taxi-cli/{{projectVersion}}/{{artifactFile}}
-
-packagers:
-   #
-   sdkman:
-      # Enables or disables Sdkman.
-      # Valid values are [`NEVER`, `ALWAYS`, `RELEASE`, `SNAPSHOT`].
-      # Defaults to `NEVER`.
-      #
-      active: ALWAYS
-      continueOnError: false
-      candidate: taxi
-      # Use MAJOR so that SDKMan bumps to this version as the default.
-      # Does not have to be a major release.
-      # https://github.com/jreleaser/jreleaser/discussions/875#discussioncomment-3267934
-      command: MAJOR
-
-      downloadUrl: https://repo.orbitalhq.com/release/org/taxilang/taxi-cli/{{projectVersion}}/taxi.zip
-
+   # What Homebrew serves: only the native binaries, so the formula doesn't depend on Java.
+   taxi-native:
+      type: BINARY
+      executable:
+         name: taxi
+      artifacts:
+         -  path: target/taxi-cli-{{projectVersion}}-osx-aarch_64.zip
+            platform: osx-aarch_64
+         -  path: target/taxi-cli-{{projectVersion}}-linux-x86_64.zip
+            platform: linux-x86_64
+      brew:
+         # Only for releases, as Homebrew doesn't accept snapshots.
+         active: RELEASE
+         formulaName: Taxi
+         multiPlatform: true
+         downloadUrl: https://repo.orbitalhq.com/release/org/taxilang/taxi-cli/{{projectVersion}}/{{artifactFile}}
+         # The formula is pushed to https://gitlab.com/taxi-lang/homebrew-tap
+         repository:
+            owner: taxi-lang
+            name: homebrew-tap
