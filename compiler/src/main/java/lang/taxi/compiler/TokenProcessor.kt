@@ -2525,15 +2525,26 @@ class TokenProcessor(
       }
    }
 
-   private fun compileEnumValueExtensions(enumConstants: EnumConstantExtensionsContext?): List<EnumValueExtension> {
+   /**
+    * Compiles the values listed in an enum extension.
+    * Synonyms that can't be resolved are added to the compilation errors and left off the value.
+    * Each value is returned with the parser context it was declared in, so its synonyms
+    * can be registered once the extension has been accepted.
+    */
+   private fun compileEnumValueExtensions(enumConstants: EnumConstantExtensionsContext?): List<Pair<EnumValueExtension, EnumConstantExtensionContext>> {
       return enumConstants?.enumConstantExtension()?.map { constantExtension ->
+         val synonyms = parseSynonyms(constantExtension.enumSynonymDeclaration())
+            .getOrElse { synonymErrors ->
+               errors.addAll(synonymErrors)
+               emptyList()
+            }
          EnumValueExtension(
             constantExtension.identifier().text,
             collateAnnotations(constantExtension.annotation()),
-            emptyList(), // Currently, we grab all the synonyms later on
+            synonyms,
             parseTypeDoc(constantExtension.typeDoc()),
             constantExtension.toCompilationUnit()
-         )
+         ) to constantExtension
       } ?: emptyList()
    }
 
@@ -2601,7 +2612,7 @@ class TokenProcessor(
                }
             }.flatMap { value ->
                val isDefault = enumConstant.defaultKeyword() != null
-               parseSynonyms(enumConstant).map { synonyms ->
+               parseSynonyms(enumConstant.enumSynonymDeclaration()).map { synonyms ->
                   synonymRegistry.registerSynonyms(qualifiedName, synonyms, enumConstant)
                   EnumValue(
                      name,
@@ -2643,10 +2654,10 @@ class TokenProcessor(
     * enum exists, but NOT that the value on the enum exists.
     * That's handled later when synonyms are resolved.
     */
-   private fun parseSynonyms(enumConstant: EnumConstantContext): Either<List<CompilationError>, List<EnumValueQualifiedName>> {
+   private fun parseSynonyms(synonymDeclaration: EnumSynonymDeclarationContext?): Either<List<CompilationError>, List<EnumValueQualifiedName>> {
       val declaredSynonyms =
-         enumConstant.enumSynonymDeclaration()?.enumSynonymSingleDeclaration()?.let { listOf(it.qualifiedName()) }
-            ?: enumConstant.enumSynonymDeclaration()?.enumSynonymDeclarationList()?.qualifiedName()
+         synonymDeclaration?.enumSynonymSingleDeclaration()?.let { listOf(it.qualifiedName()) }
+            ?: synonymDeclaration?.enumSynonymDeclarationList()?.qualifiedName()
             ?: emptyList()
       return declaredSynonyms.map { synonym ->
          resolveEnumValueName(synonym)
@@ -2757,8 +2768,21 @@ class TokenProcessor(
       return attemptToLookupSymbolByName(namespace, typeRule.identifier().text, typeRule)
          .flatMap { typeName ->
             val enum = typeSystem.getType(typeName) as EnumType
-            enum.addExtension(EnumExtension(enumValues, annotations, typeRule.toCompilationUnit(), typeDoc = typeDoc))
+            enum.addExtension(EnumExtension(enumValues.map { it.first }, annotations, typeRule.toCompilationUnit(), typeDoc = typeDoc))
                .toCompilationError(typeRule.start)
+               .map { extension ->
+                  // Register synonyms the same way as synonyms declared on the enum itself,
+                  // so they're also added to the other enum, and followed through chains
+                  // (see applySynonymsToEnums()).
+                  enumValues.forEach { (valueExtension, context) ->
+                     synonymRegistry.registerSynonyms(
+                        EnumValue.enumValueQualifiedName(enum, valueExtension.name),
+                        valueExtension.synonyms,
+                        context
+                     )
+                  }
+                  extension
+               }
          }.errorOrNull()
    }
 
