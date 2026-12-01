@@ -2,6 +2,7 @@ package org.taxilang.packagemanager
 
 import lang.taxi.packages.PackageIdentifier
 import lang.taxi.packages.ProjectName
+import lang.taxi.packages.TaxiPackageProject
 import org.eclipse.aether.DefaultRepositorySystemSession
 import org.eclipse.aether.RepositorySystem
 import org.eclipse.aether.RepositorySystemSession
@@ -18,8 +19,14 @@ import org.eclipse.aether.spi.connector.layout.RepositoryLayoutFactory
 import org.eclipse.aether.spi.connector.transport.TransporterFactory
 import org.eclipse.aether.supplier.RepositorySystemSupplier
 import org.eclipse.aether.transport.file.FileTransporterFactory
+import org.eclipse.aether.util.graph.transformer.ConfigurableVersionSelector
+import org.eclipse.aether.util.graph.transformer.ConflictResolver
+import org.eclipse.aether.util.graph.transformer.JavaScopeDeriver
+import org.eclipse.aether.util.graph.transformer.JavaScopeSelector
+import org.eclipse.aether.util.graph.transformer.SimpleOptionalitySelector
 import org.eclipse.aether.util.repository.SimpleArtifactDescriptorPolicy
 import org.eclipse.aether.util.version.GenericVersionScheme
+import org.taxilang.packagemanager.layout.TaxiArtifactType
 import org.taxilang.packagemanager.layout.TaxiDescriptorReader
 import org.taxilang.packagemanager.layout.TaxiLocalPathComposer
 import org.taxilang.packagemanager.repository.git.GitProjectLayoutFactory
@@ -28,41 +35,46 @@ import org.taxilang.packagemanager.repository.git.GitVersionResolver
 import org.taxilang.packagemanager.repository.nexus.NexusLayoutFactory
 import org.taxilang.packagemanager.repository.nexus.NexusTransportFactory
 import java.io.File
+import java.nio.file.Path
+import kotlin.io.path.isDirectory
+import kotlin.io.path.isRegularFile
 
 object RepositorySystemProvider {
-   fun build(workspaceReader: TaxiWorkspaceReader? = null): Pair<RepositorySystem, RepositorySystemSession> {
+   fun build(): Pair<RepositorySystem, RepositorySystemSession> {
       return build(
          mapOf(
             FileTransporterFactory.NAME to FileTransporterFactory(),
             "NexusTransportFactory" to NexusTransportFactory(),
             "GItRepoTransportFactory" to GitRepoTransportFactory(),
-         ),
-         workspaceReader
+         )
       )
    }
 
    fun build(
-      transports: Map<String, TransporterFactory>,
-      workspaceReader: TaxiWorkspaceReader? = null
+      transports: Map<String, TransporterFactory>
    ): Pair<RepositorySystem, RepositorySystemSession> {
-      val aetherWorkspaceReader = workspaceReader?.let { TaxiWorkspaceReaderAdapter(it) }
-//      val session = MavenRepositorySystemUtils.newSession().let {
-//         if (aetherWorkspaceReader != null) {
-//            it.setWorkspaceReader(aetherWorkspaceReader)
-//         } else it
-//      }
       // Use DefaultRepositorySystemSession directly instead of MavenRepositorySystemUtils.newSession()
       // MavenRepositorySystemUtils is a Maven internal that bridges Maven↔Aether — using it here
       // causes classloader conflicts when running inside a Maven plugin, because Maven's copy of
       // the class returns org.eclipse.aether types while our shaded copy expects org.taxilang.shaded.aether types.
       val session = DefaultRepositorySystemSession().apply {
-         if (workspaceReader != null) {
-            setWorkspaceReader(aetherWorkspaceReader)
-         }
          // Without this, missing artifact descriptors throw rather than being ignored.
          // Taxi packages don't have Maven-style POM descriptors, so we need to allow
          // missing descriptors gracefully.
          artifactDescriptorPolicy = SimpleArtifactDescriptorPolicy(true, true)
+
+         // Mediates version conflicts as Maven does: the version nearest the root wins.
+         // MavenRepositorySystemUtils.newSession() sets this up, so it has to be done here.
+         // These classes are all from maven-resolver-util, so are safe to shade.
+         dependencyGraphTransformer = ConflictResolver(
+            ConfigurableVersionSelector(ConfigurableVersionSelector.Nearest()),
+            JavaScopeSelector(),
+            SimpleOptionalitySelector(),
+            JavaScopeDeriver()
+         )
+         // Keep the nodes that lose a conflict in the graph. PackageManager reads them to report
+         // conflicts, and filters them out before downloading anything.
+         setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, ConflictResolver.Verbosity.STANDARD)
 
          // MavenRepositorySystemUtils.newSession() sets these — replicate what's needed
          setChecksumPolicy(null)          // uses default
@@ -133,32 +145,45 @@ class TaxiRepositorySystemSupplier(private val transportFactories: Map<String, T
    }
 }
 
-private class TaxiWorkspaceReaderAdapter(
-   private val reader: TaxiWorkspaceReader
+/**
+ * Answers Aether's requests for a package with a project that is open in the workspace, in place of a download.
+ *
+ * A project that is being resolved is matched by organisation and name alone: a workspace holds one
+ * version of a package, so it satisfies a dependency on any version. Other projects are looked up
+ * through the [TaxiWorkspaceReader], if there is one.
+ */
+internal class WorkspaceProjects(
+   projects: List<TaxiPackageProject>,
+   private val reader: TaxiWorkspaceReader?
 ) : WorkspaceReader {
-
    private val repository = WorkspaceRepository("taxi-workspace")
+   private val taxiConfByName: Map<ProjectName, Path> = projects.associate { project ->
+      project.identifier.name to requireNotNull(project.taxiConfFile) {
+         "${project.identifier.id} has no taxi.conf file, so its dependencies can't be resolved"
+      }
+   }
 
    override fun getRepository(): WorkspaceRepository = repository
 
    override fun findArtifact(artifact: Artifact): File? {
-      val identifier = artifact.toPackageIdentifier() ?: return null
-      return reader.findPackage(identifier)?.toFile()
+      val taxiConf = findTaxiConf(artifact) ?: return null
+      return when (artifact.extension) {
+         TaxiArtifactType.TAXI_CONF_FILE.extension -> taxiConf.toFile()
+         // The project's directory stands in for its bundle
+         TaxiArtifactType.TAXI_PROJECT_BUNDLE.extension -> taxiConf.parent.toFile()
+         else -> null
+      }
    }
 
    override fun findVersions(artifact: Artifact): List<String> {
-      val identifier = artifact.toPackageIdentifier() ?: return emptyList()
-      return if (reader.findPackage(identifier) != null) listOf(artifact.version) else emptyList()
+      return if (findTaxiConf(artifact) != null) listOf(artifact.version) else emptyList()
    }
 
-   private fun Artifact.toPackageIdentifier(): PackageIdentifier? {
-      return try {
-         PackageIdentifier(
-            name = ProjectName(organisation = groupId, name = artifactId),
-            version = version
-         )
-      } catch (e: Exception) {
-         null // Not all Maven artifacts map to Taxi packages
-      }
+   private fun findTaxiConf(artifact: Artifact): Path? {
+      val name = ProjectName(artifact.groupId, artifact.artifactId)
+      return taxiConfByName[name]
+         ?: reader?.findPackage(PackageIdentifier(name, artifact.version))
+            ?.let { path -> if (path.isDirectory()) path.resolve("taxi.conf") else path }
+            ?.takeIf { it.isRegularFile() }
    }
 }

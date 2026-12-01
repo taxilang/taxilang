@@ -2,6 +2,7 @@ package lang.taxi.lsp.sourceService
 
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.sources.SourceCode
+import org.taxilang.packagemanager.DependencyProblem
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.services.LanguageClient
 
@@ -31,6 +32,12 @@ interface WorkspaceSourceService {
      * are included in the source.
      */
     fun loadProjects(): List<TaxiPackageProject>
+
+   /**
+    * The problems found with the projects' dependencies when [loadSources] last ran.
+    * Empty for a source service that doesn't resolve dependencies.
+    */
+   fun dependencyProblems(): List<DependencyProblem> = emptyList()
 }
 
 interface WorkspaceSourceServiceFactory {
