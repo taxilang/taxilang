@@ -61,11 +61,26 @@ internal data class NameRequest(
  * - a datatype property that clashes with a class gets a `Value` suffix (eg: `IsinValue`)
  * - otherwise, every declaration that wants the name gets a suffix from its namespace (eg: `BondFi` and `BondParty`)
  * - if that still clashes, they're numbered
+ *
+ * Each term is written in the namespace the profile's `namespaces` maps it to.  Any other term goes in
+ * `<base>.<vocabulary>`, eg: `qudt.dcterms.Description`:
+ * - the base is the last part of the name of the package the term is written into (eg: `qudt` for `taxonomies/qudt`),
+ *   or the profile's `defaultNamespace` when it's set
+ * - the vocabulary is the prefix the source files declare for the term's namespace IRI (eg: `@prefix dcterms:`), or else
+ *   the last part of that IRI.  When two namespace IRIs would get the same one, the one named second is numbered (eg: `dcterms2`).
+ *   Terms are named in IRI order, classes first, so this doesn't depend on the order of the input.
+ * Each namespace chosen this way is reported, so it can be mapped in the profile instead.
  */
 internal class TermNames(
    private val profile: RdfImportProfile,
    private val text: TermText,
    private val report: ImportReportBuilder,
+   private val graph: OntologyGraph,
+   /**
+    * Which package each term is written into.  Unless the profile sets `defaultNamespace`, a term it doesn't map is
+    * written under a namespace named after its package.
+    */
+   private val packaging: Packaging,
    /**
     * The names given by the previous import.  A term keeps its locked name, unless the profile names it explicitly,
     * or it has become a different kind of declaration.
@@ -73,6 +88,7 @@ internal class TermNames(
    private val lock: NameLock? = null
 ) {
    companion object {
+      private val identifier = Regex("[A-Za-z_][A-Za-z0-9_]*")
       private val illegalCharacters = Regex("[^A-Za-z0-9_]+")
       private val reservedNames: Set<String> = ReservedWords.words +
          NamingUtils.reservedWordsFromLexer() +
@@ -84,6 +100,61 @@ internal class TermNames(
       private val leadingHas = Regex("^has(?=[A-Z0-9_])")
 
       fun qualify(namespace: String, name: String) = if (namespace.isEmpty()) name else "$namespace.$name"
+
+      /**
+       * The words in [text]: the runs of characters that can appear in a Taxi name.
+       */
+      fun words(text: String): List<String> = text.split(illegalCharacters).filter { it.isNotEmpty() }
+
+      /**
+       * The last part of an ontology namespace IRI, eg: `fi` for `https://ontology.acme.example/fi/`.
+       */
+      fun lastSegmentOf(namespaceIri: String): String =
+         namespaceIri.trimEnd('/', '#', ':').split('/', '#', ':').lastOrNull { it.isNotEmpty() } ?: ""
+
+      /**
+       * True when Taxi can read [namespace]: each part between the dots is a name that isn't a Taxi keyword or built-in type.
+       * eg: `acme.fi`, but not `fibo.external`, `acme-fi` or an empty namespace.
+       */
+      fun isReadableNamespace(namespace: String): Boolean =
+         namespace.split('.').all { part -> identifier.matches(part) && part !in reservedNames }
+
+      /**
+       * One part of a namespace, made from [text]: its words joined in lower case, eg: `vocabterms` for `Vocab-Terms`.
+       * A `_` is added before a leading digit, and after a Taxi keyword (eg: `external_`).  Null when [text] has no words.
+       */
+      fun namespacePart(text: String): String? {
+         val joined = words(text).joinToString("").lowercase().ifEmpty { return null }
+         val part = if (joined.first().isDigit()) "_$joined" else joined
+         return if (part in reservedNames) "${part}_" else part
+      }
+   }
+
+   /**
+    * The namespace given to each ontology namespace IRI the profile doesn't map, keyed by the base it's under and the IRI.
+    */
+   private val derivedNamespaces = mutableMapOf<Pair<String, String>, String>()
+
+   /**
+    * The Taxi namespace a term is written into.  A namespace chosen for a term the profile doesn't map is reported the
+    * first time.  If another ontology namespace already has it, it's numbered (eg: `dcterms2`).
+    */
+   fun namespaceFor(iri: IRI): String {
+      profile.namespaceFor(iri.stringValue())?.let { return it }
+      val (base, baseSource) = if (profile.defaultNamespace.isNotEmpty()) {
+         profile.defaultNamespace to "defaultNamespace"
+      } else {
+         val packageName = packaging.packageOfTerm(iri)
+         (namespacePart(packageName.substringAfterLast('/')) ?: "ontology") to "the name of its package, $packageName"
+      }
+      return derivedNamespaces.getOrPut(base to iri.namespace) {
+         val prefix = graph.prefixFor(iri.namespace)
+         val wanted = "$base.${namespacePart(prefix ?: lastSegmentOf(iri.namespace)) ?: "vocabulary"}"
+         val namespace = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted$it" }.first { it !in derivedNamespaces.values && it !in profile.namespaces.values }
+         val vocabularySource = prefix?.let { "the prefix $it: the source files declare" } ?: "the last part of the namespace IRI"
+         report.add(ReportCode.NAMESPACE_DERIVED, iri.namespace, detail = "named after $vocabularySource, under $base (from $baseSource)", taxiName = namespace)
+         namespace
+      }
    }
 
    private val qualifiedNamesByKey = mutableMapOf<String, String>()
@@ -92,7 +163,7 @@ internal class TermNames(
    fun requestFor(iri: IRI, kind: TermKind, declarationKind: DeclarationKind): NameRequest = NameRequest(
       key = iri.stringValue(),
       iris = listOf(iri.stringValue()),
-      namespace = profile.namespaceFor(iri.stringValue()),
+      namespace = namespaceFor(iri),
       name = deriveName(iri, kind),
       kind = kind,
       namespaceSuffix = namespaceSuffixFor(iri),
@@ -115,6 +186,11 @@ internal class TermNames(
    private fun lockedName(key: String, declarationKind: DeclarationKind): String? {
       if (key in profile.names) return null
       val locked = lock?.lookup(key) ?: return null
+      val lockedNamespace = QualifiedName.from(locked.name).namespace
+      // A name in no namespace comes from an import made before every term was given a namespace, so isn't kept
+      if (lockedNamespace.isEmpty()) return null
+      // A namespace the profile now maps the term to wins over the lock, as an explicit name does
+      profile.namespaceFor(key)?.let { mapped -> if (mapped != lockedNamespace) return null }
       return locked.name.takeIf { locked.kind == declarationKind }
    }
 
@@ -177,46 +253,12 @@ internal class TermNames(
          qualifiedName in requestsByQualifiedName || isReservedForAnother(qualifiedName, listOf(exceptKey)) ||
             pending.any { it.key != exceptKey && qualifiedNameOf(it) == qualifiedName }
 
-      // A declaration in no namespace can't be referred to from inside a namespace that declares the same short name:
-      // there, the short name finds the namespace's own declaration.  So that's a clash too.
-      // Moves one side of each such clash, and says whether it moved anything.
-      fun resolveShadowing(): Boolean {
-         val pendingKeys = pending.map { it.key }.toSet()
-         fun nameOf(request: NameRequest) = qualifiedNamesByKey[request.key] ?: qualifiedNameOf(request)
-         fun shadowedBy(request: NameRequest): List<NameRequest> {
-            val shortName = current.getValue(request.key)
-            return (requestsByQualifiedName.values + pending).filter { other ->
-               other.key != request.key &&
-                  other.namespace.isEmpty() != request.namespace.isEmpty() &&
-                  QualifiedName.from(nameOf(other)).typeName == shortName
-            }
-         }
-         // The declaration in no namespace moves, unless it was named in an earlier batch
-         val moving = pending
-            .map { request -> request to shadowedBy(request) }
-            .filter { (request, others) -> others.isNotEmpty() && (request.namespace.isEmpty() || others.none { it.key in pendingKeys }) }
-         moving.forEach { (request, others) ->
-            val participants = others + request
-            clashes.putIfAbsent(participants.map { it.key }.toSet(), current.getValue(request.key) to participants)
-            val base = current.getValue(request.key)
-            current[request.key] = if (request.key !in namespaceSuffixed) {
-               namespaceSuffixed.add(request.key)
-               base + request.namespaceSuffix
-            } else {
-               base + generateSequence(2) { it + 1 }.first { !isTaken(qualify(request.namespace, "$base$it"), request.key) }
-            }
-         }
-         return moving.isNotEmpty()
-      }
-
       while (true) {
          val clashing = pending.groupBy { qualifiedNameOf(it) }
             .filter { (qualifiedName, requests) ->
                requests.size > 1 || qualifiedName in requestsByQualifiedName || isReservedForAnother(qualifiedName, requests.map { it.key })
             }
-         if (clashing.isEmpty()) {
-            if (resolveShadowing()) continue else break
-         }
+         if (clashing.isEmpty()) break
 
          clashing.forEach { (qualifiedName, requests) ->
             val holder = requestsByQualifiedName[qualifiedName]
@@ -319,8 +361,7 @@ internal class TermNames(
     */
    fun namespaceSuffixFor(iri: IRI): String {
       val namespaceIri = profile.namespaceIriFor(iri.stringValue()) ?: iri.namespace
-      val lastSegment = namespaceIri.trimEnd('/', '#', ':').split('/', '#', ':').lastOrNull { it.isNotEmpty() } ?: ""
-      return lastSegment.split(illegalCharacters).filter { it.isNotEmpty() }.joinToString("") { it.capitalised() }
+      return words(lastSegmentOf(namespaceIri)).joinToString("") { it.capitalised() }
    }
 
    private fun nameFromLocalName(localName: String, kind: TermKind): String = when (kind) {

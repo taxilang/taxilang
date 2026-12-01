@@ -108,21 +108,29 @@ internal sealed class ClassExpression {
  * The graph keeps track of the statements the importer has used.  [unusedStatements] lists the rest,
  * so the import report can count them, and nothing is lost without a trace.
  */
-internal class OntologyGraph(val model: Model) {
+internal class OntologyGraph(
+   val model: Model,
+   /**
+    * The namespace IRI each prefix the source files declare stands for (eg: `dcterms` for `http://purl.org/dc/terms/`),
+    * in the order they were declared.
+    */
+   prefixes: Map<String, String> = emptyMap()
+) {
    companion object {
       fun load(sources: List<RdfSource>): OntologyGraph {
          val model = LinkedHashModel()
+         val prefixes = LinkedHashMap<String, String>()
          sources.forEach { source ->
             val parser = Rio.createParser(source.format)
                .setParserConfig(parserConfig(source))
-               .setRDFHandler(StatementCollector(model))
+               .setRDFHandler(StatementCollector(model, prefixes))
             try {
                source.parseWith(parser)
             } catch (e: RDFParseException) {
                throw RdfImportException("Can't read ${source.name}: ${e.message}")
             }
          }
-         return OntologyGraph(model)
+         return OntologyGraph(model, prefixes)
       }
 
       /**
@@ -187,6 +195,20 @@ internal class OntologyGraph(val model: Model) {
    }
 
    private val used = mutableSetOf<Statement>()
+
+   /**
+    * The first prefix the source files declare for each namespace IRI.  A default namespace (`@prefix : <...>`,
+    * or `xmlns="..."`) has no name to use, so is left out.
+    */
+   private val prefixesByIri: Map<String, String> = prefixes.entries
+      .filter { (prefix, _) -> prefix.isNotEmpty() }
+      .distinctBy { it.value }
+      .associate { (prefix, iri) -> iri to prefix }
+
+   /**
+    * The prefix the source files declare for a namespace IRI, or null when none does.
+    */
+   fun prefixFor(namespaceIri: String): String? = prefixesByIri[namespaceIri]
 
    private fun <T : Iterable<Statement>> T.markUsed(): T = also { statements -> used.addAll(statements) }
 

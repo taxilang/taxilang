@@ -2,6 +2,7 @@ package lang.taxi.generators.rdf
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -186,7 +187,7 @@ class NamingProfileAndReportSpec : DescribeSpec({
       }
 
       // Found importing QUDT, whose qudt:EnumeratedValue inherits dtype:EnumeratedValue
-      it("N-02 a term in no namespace that shares a name with a namespaced term gets a suffix, as the namespace would hide it") {
+      it("N-02 a term the profile doesn't map can share a name with a mapped term, as it's written in a namespace of its own") {
          val result = importTurtle(
             """
             fi:Instrument a owl:Class ; rdfs:subClassOf <https://other.example/dtype#Instrument> .
@@ -194,8 +195,9 @@ class NamingProfileAndReportSpec : DescribeSpec({
             """
          )
          result.shouldCompileWithoutErrors()
-         result.document.concept("acme.fi.Instrument").inheritsFrom.map { it.qualifiedName } shouldBe listOf("InstrumentDtype")
-         result.report.entries(ReportCode.NAME_COLLISION).single().taxiNames shouldBe listOf("Instrument", "InstrumentDtype")
+         // With no owl:Ontology, the import is written into one package, imported/ontology
+         result.document.concept("acme.fi.Instrument").inheritsFrom.map { it.qualifiedName } shouldBe listOf("ontology.dtype.Instrument")
+         result.report.entries(ReportCode.NAME_COLLISION).shouldBeEmpty()
       }
    }
 
@@ -269,7 +271,7 @@ class NamingProfileAndReportSpec : DescribeSpec({
          )
          profile.namespaceFor(fi("Bond")) shouldBe "acme.fi"
          profile.namespaceFor("https://ontology.acme.example/party/LegalEntity") shouldBe "acme"
-         profile.namespaceFor("https://example.com/Thing") shouldBe "imported"
+         profile.namespaceFor("https://example.com/Thing") shouldBe null
       }
 
       it("N-03 the files listed in a profile file are read relative to it") {

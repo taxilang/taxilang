@@ -46,6 +46,7 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    DEPRECATED(ReportBucket.EMITTED, "deprecated terms, still written with @Deprecated"),
    ENUM_CONSTANT(ReportBucket.EMITTED, "enum constants"),
    LINK_AS_MEMBER(ReportBucket.EMITTED, "object properties pointing at an enum, written as concept members"),
+   NAMESPACE_DERIVED(ReportBucket.EMITTED, "ontology namespaces the profile doesn't map, and the Taxi namespace their terms were written into. Map them in the profile's namespaces to choose another"),
 
    OWL_STATEMENT_PRESERVED(ReportBucket.PRESERVED, "Something the ontology says that Taxi doesn't enforce, kept as an @OwlStatement on the declaration it belongs to"),
 
