@@ -55,11 +55,6 @@
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
-         <artifactId>compiler</artifactId>
-         <version>${project.version}</version>
-      </dependency>
-      <dependency>
-         <groupId>org.taxilang</groupId>
          <artifactId>taxi-generator-api</artifactId>
          <version>${project.version}</version>
       </dependency>

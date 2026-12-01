@@ -33,6 +33,15 @@ in `sdk list java`.
 This creates `taxi-cli/target/taxi` (the binary), and `taxi-cli/target/taxi-cli-<version>-<platform>.zip`,
 which is what gets published. Check the binary works by running the smoke tests against it (see Testing, below).
 
+### Downloading the latest build of develop
+
+CI builds the native binary on every commit to `develop`. The latest build can be downloaded from the job artifacts:
+
+* Linux (x86_64): https://gitlab.com/taxi-lang/taxi-lang/-/jobs/artifacts/develop/raw/taxi-cli/target/taxi-linux-x86_64.zip?job=build-taxi-cli-native-linux
+* macOS (Apple Silicon): https://gitlab.com/taxi-lang/taxi-lang/-/jobs/artifacts/develop/raw/taxi-cli/target/taxi-osx-aarch_64.zip?job=build-taxi-cli-native-macos
+
+Unzip it, and run `taxi/bin/taxi`. These are unreleased builds, and GitLab deletes old ones after a while.
+
 A binary only runs on the platform it was built on, so the release pipeline builds one per platform
 (see `build-taxi-cli-native-*` in `.gitlab-ci.yml`), uploads them to repo.orbitalhq.com, and then
 uses [JReleaser](https://jreleaser.org) (`jreleaser.yml`) to release them on SDKMAN and Homebrew.
