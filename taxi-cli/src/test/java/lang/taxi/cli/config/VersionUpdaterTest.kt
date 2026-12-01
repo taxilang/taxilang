@@ -2,6 +2,7 @@ package lang.taxi.cli.config
 
 import com.google.common.io.Resources
 import com.winterbe.expekt.should
+import lang.taxi.cli.UsageException
 import lang.taxi.cli.commands.SetVersionCommand
 import lang.taxi.cli.commands.VersionBumpCommand
 import lang.taxi.cli.utils.VersionUpdater
@@ -81,7 +82,7 @@ class VersionUpdaterTest {
          increment = "undefined"
       }
 
-      assertThrows<IllegalArgumentException> {
+      assertThrows<UsageException> {
          versionBumpCommand.execute(taxiEnvironment)
       }
    }
@@ -102,7 +103,7 @@ class VersionUpdaterTest {
          increment = "undefined"
       }
 
-      assertThrows<IllegalArgumentException> {
+      assertThrows<UsageException> {
          versionBumpCommand.execute(taxiEnvironment)
       }
    }

@@ -74,6 +74,13 @@ class ImportSmokeIT {
    }
 
    @Test
+   fun `a format other than rdf is a usage error`(cli: TaxiCli) {
+      cli.taxi("import", "xml", "--profile", "ontology-import.conf", "--output", "out", dir = cli.project())
+         .shouldFail(2)
+         .stderr.shouldContain("Unsupported format 'xml' for 'taxi import'. Supported formats: rdf.")
+   }
+
+   @Test
    fun `fails with a clear message when the profile doesn't exist`(cli: TaxiCli) {
       cli.taxi("import", "rdf", "--profile", "missing.conf", "--output", "out", dir = cli.project())
          .shouldFail()

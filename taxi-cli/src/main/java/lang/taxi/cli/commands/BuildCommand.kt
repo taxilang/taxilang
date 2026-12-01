@@ -4,8 +4,10 @@ import com.beust.jcommander.Parameters
 import lang.taxi.CompilationError
 import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
+import lang.taxi.cli.CommandFailedException
 import lang.taxi.cli.plugins.PluginRegistry
 import lang.taxi.cli.utils.log
+import lang.taxi.cli.utils.resultLog
 import lang.taxi.generators.ModelGenerator
 import lang.taxi.generators.Processor
 import lang.taxi.generators.TaxiProjectEnvironment
@@ -15,9 +17,10 @@ import lang.taxi.packages.TaxiSourcesLoader
 import lang.taxi.plugins.Plugin
 import org.apache.commons.io.FileUtils
 import org.springframework.stereotype.Component
+import org.taxilang.packagemanager.TaxiConfigurationException
 import java.nio.charset.Charset
+import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.system.exitProcess
 
 
 @Component
@@ -26,17 +29,22 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
    override val name = "build"
 
    override fun execute(environment: TaxiProjectEnvironment) {
+      checkSourceRootExists(environment)
       val (messages, doc) = loadSources(environment)
       messages.forEach { message ->
+         val formatted = CompilerMessages.format(message, environment.projectRoot)
          when (message.severity) {
             Severity.DISABLED -> {} // do nothing
-            Severity.INFO -> log().info(message.toString())
-            Severity.WARNING -> log().warn(message.toString())
-            Severity.ERROR -> log().error(message.toString())
+            Severity.INFO -> log().info(formatted)
+            Severity.WARNING -> log().warn(formatted)
+            Severity.ERROR -> log().error(formatted)
          }
       }
-      val processorsFromPlugins = collectProcessorsFromPlugins()
+      if (messages.any { it.severity == Severity.ERROR }) {
+         throw CommandFailedException("Build failed: ${CompilerMessages.summary(messages)}")
+      }
 
+      val processorsFromPlugins = collectProcessorsFromPlugins()
       val sourcesToOutput = pluginManager.declaredPlugins
          .filterIsInstance<ModelGenerator>()
          .flatMap { modelGenerator ->
@@ -47,19 +55,32 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
             generated
          }
 
-      if (messages.any { it.severity == Severity.ERROR }) {
-         log().error("Failed to compile the taxi project")
-         exitProcess(1)
-      } else if (messages.any { it.severity == Severity.WARNING }) {
-         log().warn("Compilation succeeded with warnings")
+      if (messages.any { it.severity == Severity.WARNING }) {
+         resultLog.info("Compilation succeeded with ${CompilerMessages.summary(messages)}")
       } else {
-         log().info("Compilation succeeded")
+         resultLog.info("Compilation succeeded")
       }
       if (sourcesToOutput.isEmpty()) {
          log().info("No sources were generated. Consider adding a source generator in the taxi.conf ")
       } else {
          writeSources(sourcesToOutput, environment.outputPath)
-         log().info("Wrote ${sourcesToOutput.size} files to ${environment.outputPath}")
+         resultLog.info("Wrote ${sourcesToOutput.size} files to ${environment.outputPath}")
+      }
+   }
+
+   /**
+    * A sourceRoot that doesn't exist is almost always a mistake (a typo, or the wrong directory), so it fails
+    * the build rather than building nothing. An empty source directory is only warned about.
+    */
+   private fun checkSourceRootExists(environment: TaxiProjectEnvironment) {
+      val sourceRoot = environment.project.sourceRoot
+      val sourceDirectory = environment.projectRoot.resolve(sourceRoot).toAbsolutePath().normalize()
+      if (!Files.isDirectory(sourceDirectory)) {
+         val projectFile = environment.project.taxiConfFile?.fileName ?: "taxi.conf"
+         throw CommandFailedException(
+            "The source directory '$sourceRoot' doesn't exist (looked for $sourceDirectory). It's set by sourceRoot in $projectFile.",
+            "Create the directory, or change sourceRoot in $projectFile to the directory with your .taxi files."
+         )
       }
    }
 
@@ -77,10 +98,20 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
    }
 
    private fun loadSources(projectEnvironment: TaxiProjectEnvironment): Pair<List<CompilationError>, TaxiDocument> {
-      val taxiProject = TaxiSourcesLoader.loadPackageAndDependencies(
-         projectEnvironment.projectRoot,
-         projectEnvironment.project,
-      )
+      val taxiProject = try {
+         TaxiSourcesLoader.loadPackageAndDependencies(
+            projectEnvironment.projectRoot,
+            projectEnvironment.project,
+         )
+      } catch (e: Exception) {
+         if (e !is TaxiConfigurationException) throw e
+         // The package manager has already logged what couldn't be fetched
+         throw CommandFailedException(
+            "Build failed: couldn't fetch the dependencies of ${projectEnvironment.project.identifier.id}.",
+            "Check the dependencies (and repositories) in taxi.conf.",
+            e
+         )
+      }
       return Compiler(taxiProject).compileWithMessages()
    }
 

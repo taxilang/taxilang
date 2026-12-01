@@ -1,10 +1,12 @@
 package lang.taxi.cli.commands
 
 import com.beust.jcommander.Parameter
-import com.beust.jcommander.ParameterException
 import com.beust.jcommander.Parameters
 import com.google.common.io.Resources
+import lang.taxi.cli.CliOptions
+import lang.taxi.cli.UsageException
 import lang.taxi.cli.utils.log
+import lang.taxi.cli.utils.resultLog
 import lang.taxi.cli.utils.readLineOrNull
 import lang.taxi.generators.TaxiEnvironment
 import lang.taxi.packages.ProjectName
@@ -13,14 +15,17 @@ import lang.taxi.writers.ConfigWriter
 import org.apache.commons.io.FileUtils
 import org.apache.commons.io.IOUtils
 import org.jline.reader.LineReader
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import java.nio.file.Files
 
 @Component
 // separators = "=" lets callers write --includeOrbital=false as well as --includeOrbital false
 @Parameters(commandDescription = "Creates a new taxi project in the current directory", separators = "=")
-class InitCommand(private val reader: LineReader) : ProjectlessShellCommand {
+class InitCommand(private val reader: LineReader, private val options: CliOptions) : ProjectlessShellCommand {
    override val name: String = "init"
+
+   override val examples = listOf("taxi init --group com.acme --name customers --includeOrbital false")
 
    @Parameter(
       names = ["--group"],
@@ -65,21 +70,23 @@ class InitCommand(private val reader: LineReader) : ProjectlessShellCommand {
    var addOptionalConfig: Boolean? = null
 
    override fun execute(environment: TaxiEnvironment) {
+      // In quiet mode nothing is prompted for: defaults are used, and options without one must be given
+      val prompter = if (options.quietMode) null else reader
 
       if (!this::projectGroup.isInitialized) {
-         projectGroup = reader.readWithDefault("Project group (eg., com.acme)", option = "--group")
+         projectGroup = prompter.readWithDefault("Project group (eg., com.acme)", option = "--group")
       }
       if (!this::projectName.isInitialized) {
-         projectName = reader.readWithDefault("Project name", option = "--name")
+         projectName = prompter.readWithDefault("Project name", option = "--name")
       }
       if (!this::projectVersion.isInitialized) {
-         projectVersion = reader.readWithDefault("Project version", option = "--version", default = "0.1.0")
+         projectVersion = prompter.readWithDefault("Project version", option = "--version", default = "0.1.0")
       }
       if (!this::sourceDir.isInitialized) {
-         sourceDir = reader.readWithDefault("Source directory", option = "--src", default = "src/")
+         sourceDir = prompter.readWithDefault("Source directory", option = "--src", default = "src/")
       }
       if (addOptionalConfig == null) {
-         val response = reader.readWithDefault(
+         val response = prompter.readWithDefault(
             "Include optional Orbital config?",
             option = "--includeOrbital",
             default = "Y",
@@ -168,18 +175,25 @@ class InitCommand(private val reader: LineReader) : ProjectlessShellCommand {
          workspaceConfFile.writeText(updated)
       }
 
-      log().info("Finished")
+      val sourceDirectory = projectPath.relativize(sourcePath).normalize().toString().ifEmpty { "." }
+      val projectDirectory = environment.outputPath.relativize(projectPath).normalize().toString()
+      resultLog.info("Created project ${project.identifier.name.id} in ${projectPath.normalize()}")
+      if (projectDirectory.isNotEmpty()) {
+         log().info("Next, cd $projectDirectory, put your .taxi files in $sourceDirectory, and run 'taxi build'.")
+      } else {
+         log().info("Next, put your .taxi files in $sourceDirectory, and run 'taxi build'.")
+      }
    }
 }
 
 /**
  * Prompts for a value, re-prompting until a valid answer is given.
  *
- * When stdin is exhausted (not a TTY, or a script has stopped piping answers) the [default]
- * is used. A prompt with no default cannot be answered non-interactively, so it fails with a
- * message naming the command line [option] to pass instead.
+ * When stdin is exhausted (not a TTY, or a script has stopped piping answers), or there's no reader
+ * because prompting is turned off (--quiet), the [default] is used. A prompt with no default can't be
+ * answered then, so it fails with a message naming the command line [option] to pass instead.
  */
-private fun LineReader.readWithDefault(
+private fun LineReader?.readWithDefault(
    prompt: String,
    option: String,
    default: String? = null,
@@ -195,12 +209,12 @@ private fun LineReader.readWithDefault(
    val promptWithDefault = "$prompt $optionsAndDefault: "
 
    fun promptUser(): String {
-      val input = this.readLineOrNull(promptWithDefault)
+      val input = this?.readLineOrNull(promptWithDefault)
       if (input == null) {
-         // stdin is exhausted (not a TTY), so there is nobody to ask. Use the default, or explain
-         // which option to pass instead of dying with an EndOfFileException.
-         return default ?: throw ParameterException(
-            "No value provided for '$prompt' and stdin is not an interactive terminal. Pass it with $option"
+         // There is nobody to ask. Use the default, or explain which option to pass instead
+         val reason = if (this == null) "prompting is turned off (--quiet)" else "stdin is not an interactive terminal"
+         return default ?: throw UsageException(
+            "No value provided for '$prompt' and $reason. Pass it with $option", "init"
          )
       }
       val readValue = input.ifEmpty { default }
@@ -209,7 +223,7 @@ private fun LineReader.readWithDefault(
       return when {
          readValue == null -> promptUser()
          options.isNotEmpty() && !options.map { it.uppercase() }.contains(readValue.uppercase()) -> {
-            log().warn("Must be one of ${options.joinToString(",")}")
+            LoggerFactory.getLogger(InitCommand::class.java).warn("Must be one of ${options.joinToString(",")}")
             promptUser()
          }
 

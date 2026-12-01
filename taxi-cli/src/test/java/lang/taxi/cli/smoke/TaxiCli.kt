@@ -89,12 +89,15 @@ class TaxiCli(val distribution: Distribution, val directory: Path) {
       if (!finished) {
          process.destroyForcibly().waitFor()
       }
+      val rawStdout = stdoutFile.readText()
+      val rawStderr = stderrFile.readText()
       val result = CliResult(
          distribution = distribution,
          args = args.toList(),
          exitCode = if (finished) process.exitValue() else null,
-         stdout = withoutColours(stdoutFile.readText()),
-         stderr = withoutColours(stderrFile.readText()),
+         stdout = withoutColours(rawStdout),
+         stderr = withoutColours(rawStderr),
+         wroteColourCodes = ANSI_ESCAPE.containsMatchIn(rawStdout + rawStderr),
       )
       if (!finished) {
          fail<Unit>("Timed out after $timeout.\n$result")
@@ -142,6 +145,8 @@ data class CliResult(
    val exitCode: Int?,
    val stdout: String,
    val stderr: String,
+   /** True if the output had terminal colour codes in it (which [stdout] and [stderr] have had taken out) */
+   val wroteColourCodes: Boolean = false,
 ) {
    /** stdout followed by stderr, without colours */
    val output: String get() = stdout + stderr

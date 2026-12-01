@@ -1,7 +1,7 @@
 package lang.taxi.cli.commands
 
 import com.beust.jcommander.JCommander
-import com.beust.jcommander.ParameterException
+import lang.taxi.cli.UsageException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -105,7 +105,7 @@ class ImportCommandTest {
    @Test
    fun `rejects formats other than rdf`() {
       writeProject("fi:Bond a owl:Class .")
-      shouldThrow<ParameterException> {
+      shouldThrow<UsageException> {
          parse("avro", "--profile", "x.conf", "--output", "out").run()
       }.message!! shouldContain "Supported formats: rdf"
    }

@@ -1,1 +1,5 @@
-org.springframework.boot.diagnostics.FailureAnalyzer=lang.taxi.cli.plugins.ExternalPluginsNotSupportedFailureAnalyzer
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+lang.taxi.cli.CliFailureAnalyzer,\
+lang.taxi.cli.plugins.ExternalPluginsNotSupportedFailureAnalyzer,\
+lang.taxi.cli.UnexpectedFailureAnalyzer
+org.springframework.boot.diagnostics.FailureAnalysisReporter=lang.taxi.cli.CliFailureReporter

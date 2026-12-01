@@ -2,6 +2,7 @@ package lang.taxi.cli.smoke
 
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import lang.taxi.cli.smoke.LocalHttpServer.Response
 import org.junit.jupiter.api.Test
 
@@ -39,11 +40,32 @@ class PublishSmokeIT {
    }
 
    @Test
-   fun `publish reports a repository that can't be reached`(cli: TaxiCli) {
-      // Nothing listens on port 1. Current behaviour: the error is logged, but the exit code is 0
-      cli.taxi("publish", dir = cli.projectPublishingTo("http://127.0.0.1:1/"))
-         .shouldSucceed()
-         .output.shouldContain("Failed to upload artifact")
+   fun `publish fails when the repository can't be reached`(cli: TaxiCli) {
+      // Nothing listens on port 1
+      val result = cli.taxi("publish", dir = cli.projectPublishingTo("http://127.0.0.1:1/")).shouldFail(1)
+      result.stderr.shouldContain("Failed to upload artifact")
+      result.stderr.shouldContain("Publishing demo/pub/0.1.0 failed.")
+      result.output.shouldNotContain("\tat ")
+   }
+
+   @Test
+   fun `publish fails when the repository rejects the upload`(cli: TaxiCli) {
+      LocalHttpServer { Response(403, "Not allowed") }.use { repository ->
+         cli.taxi("publish", dir = cli.projectPublishingTo(repository.url))
+            .shouldFail(1)
+            .stderr.shouldContain("Failed to upload artifact")
+      }
+   }
+
+   @Test
+   fun `publish without a repository to publish to says how to add one`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(name = "demo/pub")
+         file("src/a.taxi", "type Foo inherits String")
+      }
+      val result = cli.taxi("publish", dir = project).shouldFail(1)
+      result.stderr.shouldContain("There's nowhere to publish to: taxi.conf has no publishToRepository setting.")
+      result.stderr.shouldContain("Add one, eg: publishToRepository: {")
    }
 
    @Test

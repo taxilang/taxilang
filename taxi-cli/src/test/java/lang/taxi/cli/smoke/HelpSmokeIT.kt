@@ -1,40 +1,87 @@
 package lang.taxi.cli.smoke
 
+import io.kotest.matchers.collections.shouldBeSorted
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
 
-@SmokeTest
+@SmokeTest("help")
 class HelpSmokeIT {
 
    @Test
-   fun `--help prints the options and commands`(cli: TaxiCli) {
-      val result = cli.taxi("--help").shouldSucceed()
-      result.output.shouldContain("Usage: taxi [options] [command] [command options]")
-      result.output.shouldContain("--debug, -d")
-      result.output.shouldContain("Commands:")
-      // The order of the commands differs between distributions, so don't depend on it
-      result.output.shouldContain("build      Builds the current taxi project")
+   fun `--help prints the usage, the options for taxi, and one line per command in alphabetical order`(cli: TaxiCli) {
+      val directory = cli.project()
+      val result = cli.taxi("--help", dir = directory).shouldSucceed()
+      result.stdout.shouldContain("Usage: taxi [options] <command> [command options]")
+      result.stdout.shouldContain("-d, --debug")
+      result.stdout.shouldContain(Regex("-p, --project <value> +The directory of the taxi project \\(default: the current directory\\)"))
+      result.stdout.shouldContain("Commands:")
+      result.stdout.shouldContain(Regex("\n  build +Builds the current taxi project\n"))
+      result.stdout.shouldContain("Run 'taxi <command> --help' to see a command's options.")
+      // Not every command's options, and not the directory it was run in
+      result.stdout.shouldNotContain("--includeOrbital")
+      result.stdout.shouldNotContain("Main options")
+      result.stdout.shouldNotContain(directory.toString())
+
+      val commands = result.stdout.lineSequence()
+         .dropWhile { it != "Commands:" }.drop(1)
+         .takeWhile { it.isNotBlank() }
+         .filter { it.startsWith("  ") && !it.startsWith("   ") }
+         .map { it.trim().substringBefore(" ") }
+         .toList()
+      commands.shouldContain("build")
+      commands.shouldBeSorted()
    }
 
    @Test
-   fun `with no arguments, prints the same usage`(cli: TaxiCli) {
-      val result = cli.taxi().shouldSucceed()
-      result.output.shouldContain("Usage: taxi [options] [command] [command options]")
-      result.output.shouldContain("Commands:")
+   fun `with no arguments, -h, or help, prints the same help`(cli: TaxiCli) {
+      val help = cli.taxi("--help").shouldSucceed().stdout
+      cli.taxi().shouldSucceed().stdout.shouldBe(help)
+      cli.taxi("-h").shouldSucceed().stdout.shouldBe(help)
+      cli.taxi("help").shouldSucceed().stdout.shouldBe(help)
    }
 
    @Test
-   fun `--help after a command is rejected, as it's taken as an argument to the command`(cli: TaxiCli) {
-      // Current behaviour: help for one command isn't supported. `taxi --help` lists every command's options.
-      val result = cli.taxi("build", "--help").shouldFail()
-      result.output.shouldContain("Was passed main parameter '--help' but no main parameter was defined")
+   fun `help for a command, before or after the command, shows its options and an example`(cli: TaxiCli) {
+      val help = cli.taxi("init", "--help").shouldSucceed().stdout
+      help.shouldContain("Usage: taxi init [options]")
+      help.shouldContain("Creates a new taxi project in the current directory")
+      help.shouldContain("--group <value>")
+      help.shouldContain("--includeOrbital <true|false>")
+      help.shouldContain("Example:\n  taxi init --group com.acme")
+
+      cli.taxi("init", "-h").shouldSucceed().stdout.shouldBe(help)
+      cli.taxi("help", "init").shouldSucceed().stdout.shouldBe(help)
+      cli.taxi("--help", "init").shouldSucceed().stdout.shouldBe(help)
    }
 
    @Test
-   fun `a command that needs a project says how to create one`(cli: TaxiCli) {
-      val emptyDirectory = cli.project()
-      // Current behaviour: logged as an error, but the exit code is 0
-      val result = cli.taxi("build", dir = emptyDirectory).shouldSucceed()
-      result.output.shouldContain("The build command requires a project to run against.  Try running 'taxi init' to get started")
+   fun `help for a command that needs a project works outside one`(cli: TaxiCli) {
+      cli.taxi("build", "--help", dir = cli.project())
+         .shouldSucceed()
+         .stdout.shouldContain("Usage: taxi build")
+   }
+
+   @Test
+   fun `help for a command doesn't need its required options`(cli: TaxiCli) {
+      val help = cli.taxi("import", "--help").shouldSucceed().stdout
+      help.shouldContain("Usage: taxi import [options] <format>")
+      help.shouldContain(Regex("--profile <value> +Required. The import profile"))
+   }
+
+   @Test
+   fun `help works in a directory with a broken taxi conf`(cli: TaxiCli) {
+      val project = cli.project { file("taxi.conf", "name: demo/broken\nplugins: {") }
+      cli.taxi("--help", dir = project).shouldSucceed().stdout.shouldContain("Commands:")
+      cli.taxi("--version", dir = project).shouldSucceed()
+   }
+
+   @Test
+   fun `help for a command that doesn't exist is a usage error`(cli: TaxiCli) {
+      cli.taxi("help", "buld")
+         .shouldFail(2)
+         .stderr.shouldContain("Unknown command 'buld'. Did you mean 'build'?")
    }
 }
