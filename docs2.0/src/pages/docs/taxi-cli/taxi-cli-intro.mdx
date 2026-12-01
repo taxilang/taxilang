@@ -9,7 +9,32 @@ The `taxi` command line tool provides access to the compiler - which validates t
 
 ## Install
 
-Taxi is distributed by [SDKMAN](https://sdkman.io/).  If you haven't installed this yet, follow the instructions at [SDKMAN's installation page](https://sdkman.io/install).
+### Install script
+
+On Linux (x86_64) and macOS (Apple Silicon), the quickest way to install Taxi is the install script.
+It downloads a native binary, so you don't need Java installed, and `taxi` starts quickly.
+
+```bash
+curl -fsSL https://taxilang.org/install.sh | sh
+```
+
+The script puts `taxi` in `~/.taxi/bin`, and tells you how to add that to your `PATH` if it isn't there already.
+Run it again to upgrade.
+
+| Setting            | Usage                                                   | Default            |
+|:-------------------|:--------------------------------------------------------|:-------------------|
+| `TAXI_VERSION`     | The version to install                                  | The latest release |
+| `TAXI_INSTALL_DIR` | The directory to put the `taxi` binary in               | `~/.taxi/bin`      |
+
+For example, to install a specific version:
+
+```bash
+curl -fsSL https://taxilang.org/install.sh | TAXI_VERSION=1.75.0 sh
+```
+
+### SDKMAN
+
+Taxi is also distributed by [SDKMAN](https://sdkman.io/).  If you haven't installed this yet, follow the instructions at [SDKMAN's installation page](https://sdkman.io/install).
 
 Then simply run:
 
@@ -17,6 +42,16 @@ Then simply run:
 sdk i taxi
 taxi
 ```
+
+On Linux (x86_64) and macOS (Apple Silicon), SDKMAN installs the native binary.
+On other platforms (including Windows), it installs the Java version of Taxi, which needs Java 21 or later.
+
+### Native binary or Java version?
+
+Both versions have the same commands, and build projects the same way. There's one difference:
+the native binary can't load plugins that you've written yourself or downloaded from a plugin repository,
+only the plugins that ship with Taxi (such as the [Kotlin plugin](/docs/taxi-cli/kotlin-plugin)).
+If your `taxi.conf` declares another plugin, use the Java version.
 
 ## Project overview
 

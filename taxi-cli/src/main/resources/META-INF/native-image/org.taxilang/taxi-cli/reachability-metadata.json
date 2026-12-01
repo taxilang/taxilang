@@ -1,0 +1,5741 @@
+{
+  "reflection": [
+    {
+      "type": "boolean"
+    },
+    {
+      "type": "boolean[]"
+    },
+    {
+      "type": "ch.qos.logback.classic.joran.SerializedModelConfigurator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.model.ConfigurationModel",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.classic.model.LoggerModel",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.classic.model.RootLoggerModel",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.DateConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.FileOfCallerConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.LevelConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.LineOfCallerConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.LineSeparatorConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.LoggerConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.MessageConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.ThreadConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.pattern.color.HighlightingCompositeConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.classic.spi.LogbackServiceProvider"
+    },
+    {
+      "type": "ch.qos.logback.classic.util.DefaultJoranConfigurator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.core.OutputStreamAppender",
+      "methods": [
+        {
+          "name": "setEncoder",
+          "parameterTypes": [
+            "ch.qos.logback.core.encoder.Encoder"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.core.encoder.LayoutWrappingEncoder",
+      "methods": [
+        {
+          "name": "setParent",
+          "parameterTypes": [
+            "ch.qos.logback.core.spi.ContextAware"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "ch.qos.logback.core.model.AppenderModel",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.core.model.AppenderRefModel",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.core.model.ComponentModel",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.core.model.ImplicitModel",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.core.model.Model",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.core.model.NamedComponentModel",
+      "serializable": true
+    },
+    {
+      "type": "ch.qos.logback.core.pattern.PatternLayoutEncoderBase",
+      "methods": [
+        {
+          "name": "setPattern",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.beust.jcommander.Parameters"
+    },
+    {
+      "type": "com.beust.jcommander.converters.BooleanConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.beust.jcommander.converters.StringConverter",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.beust.jcommander.validators.NoValidator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.beust.jcommander.validators.NoValueValidator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.fasterxml.jackson.core.JsonGenerator"
+    },
+    {
+      "type": "com.fasterxml.jackson.core.ObjectCodec"
+    },
+    {
+      "type": "com.fasterxml.jackson.core.TreeCodec"
+    },
+    {
+      "type": "com.fasterxml.jackson.databind.deser.BeanDeserializerModifier[]"
+    },
+    {
+      "type": "com.fasterxml.jackson.databind.deser.Deserializers[]"
+    },
+    {
+      "type": "com.fasterxml.jackson.databind.deser.KeyDeserializers[]"
+    },
+    {
+      "type": "com.fasterxml.jackson.databind.deser.ValueInstantiators[]"
+    },
+    {
+      "type": "com.fasterxml.jackson.databind.ext.Java7SupportImpl",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.fasterxml.jackson.databind.ser.BeanSerializerModifier[]"
+    },
+    {
+      "type": "com.fasterxml.jackson.databind.ser.Serializers[]"
+    },
+    {
+      "type": "com.fasterxml.jackson.dataformat.cbor.CBORFactory"
+    },
+    {
+      "type": "com.fasterxml.jackson.dataformat.smile.SmileFactory"
+    },
+    {
+      "type": "com.fasterxml.jackson.dataformat.xml.XmlMapper"
+    },
+    {
+      "type": "com.fasterxml.jackson.datatype.jdk8.Jdk8Module"
+    },
+    {
+      "type": "com.fasterxml.jackson.module.kotlin.KotlinModule$Builder"
+    },
+    {
+      "type": "com.fasterxml.jackson.module.kotlin.SingletonSupport"
+    },
+    {
+      "type": "com.fasterxml.jackson.module.paramnames.ParameterNamesModule"
+    },
+    {
+      "type": "com.google.common.util.concurrent.AbstractFuture",
+      "fields": [
+        {
+          "name": "listeners"
+        },
+        {
+          "name": "value"
+        },
+        {
+          "name": "waiters"
+        }
+      ]
+    },
+    {
+      "type": "com.google.common.util.concurrent.AbstractFuture$Waiter",
+      "fields": [
+        {
+          "name": "next"
+        },
+        {
+          "name": "thread"
+        }
+      ]
+    },
+    {
+      "type": "com.rometools.rome.feed.WireFeed"
+    },
+    {
+      "type": "com.sun.crypto.provider.AESCipher$General",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.ARCFOURCipher",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.ChaCha20Cipher$ChaCha20Poly1305",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.DESCipher",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.DESedeCipher",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.DHParameters",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.GaloisCounterMode$AESGCM",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.HKDFKeyDerivation$HKDFSHA256",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "javax.crypto.KDFParameters"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.HmacCore$HmacSHA256",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.crypto.provider.TlsMasterSecretGenerator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.org.apache.xalan.internal.xsltc.trax.TransformerFactoryImpl",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.org.apache.xerces.internal.jaxp.SAXParserFactoryImpl",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.sun.org.apache.xerces.internal.jaxp.datatype.DatatypeFactoryImpl",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "com.typesafe.config.Config"
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.ApiResponsesSerializer",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.PathsSerializer",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.mixin.Components31Mixin"
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.mixin.ExtensionsMixin"
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.mixin.MediaTypeMixin"
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.mixin.OpenAPI31Mixin"
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.mixin.OperationMixin"
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.mixin.Schema31Mixin"
+    },
+    {
+      "type": "io.swagger.v3.core.jackson.mixin.Schema31Mixin$TypeSerializer",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.Components",
+      "methods": [
+        {
+          "name": "getCallbacks",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExamples",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getHeaders",
+          "parameterTypes": []
+        },
+        {
+          "name": "getLinks",
+          "parameterTypes": []
+        },
+        {
+          "name": "getParameters",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPathItems",
+          "parameterTypes": []
+        },
+        {
+          "name": "getRequestBodies",
+          "parameterTypes": []
+        },
+        {
+          "name": "getResponses",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSchemas",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSecuritySchemes",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.OpenAPI",
+      "methods": [
+        {
+          "name": "getComponents",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExternalDocs",
+          "parameterTypes": []
+        },
+        {
+          "name": "getInfo",
+          "parameterTypes": []
+        },
+        {
+          "name": "getJsonSchemaDialect",
+          "parameterTypes": []
+        },
+        {
+          "name": "getOpenapi",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPaths",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSecurity",
+          "parameterTypes": []
+        },
+        {
+          "name": "getServers",
+          "parameterTypes": []
+        },
+        {
+          "name": "getTags",
+          "parameterTypes": []
+        },
+        {
+          "name": "getWebhooks",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.Operation",
+      "methods": [
+        {
+          "name": "getCallbacks",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDeprecated",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDescription",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExternalDocs",
+          "parameterTypes": []
+        },
+        {
+          "name": "getOperationId",
+          "parameterTypes": []
+        },
+        {
+          "name": "getParameters",
+          "parameterTypes": []
+        },
+        {
+          "name": "getRequestBody",
+          "parameterTypes": []
+        },
+        {
+          "name": "getResponses",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSecurity",
+          "parameterTypes": []
+        },
+        {
+          "name": "getServers",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSummary",
+          "parameterTypes": []
+        },
+        {
+          "name": "getTags",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.PathItem",
+      "methods": [
+        {
+          "name": "get$ref",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDelete",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDescription",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getGet",
+          "parameterTypes": []
+        },
+        {
+          "name": "getHead",
+          "parameterTypes": []
+        },
+        {
+          "name": "getOptions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getParameters",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPatch",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPost",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPut",
+          "parameterTypes": []
+        },
+        {
+          "name": "getServers",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSummary",
+          "parameterTypes": []
+        },
+        {
+          "name": "getTrace",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.Paths"
+    },
+    {
+      "type": "io.swagger.v3.oas.models.info.Info",
+      "methods": [
+        {
+          "name": "getContact",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDescription",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getLicense",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSummary",
+          "parameterTypes": []
+        },
+        {
+          "name": "getTermsOfService",
+          "parameterTypes": []
+        },
+        {
+          "name": "getTitle",
+          "parameterTypes": []
+        },
+        {
+          "name": "getVersion",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.media.ArraySchema"
+    },
+    {
+      "type": "io.swagger.v3.oas.models.media.Content"
+    },
+    {
+      "type": "io.swagger.v3.oas.models.media.IntegerSchema"
+    },
+    {
+      "type": "io.swagger.v3.oas.models.media.MediaType",
+      "methods": [
+        {
+          "name": "getEncoding",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExample",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExamples",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSchema",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.media.ObjectSchema"
+    },
+    {
+      "type": "io.swagger.v3.oas.models.media.Schema",
+      "methods": [
+        {
+          "name": "get$anchor",
+          "parameterTypes": []
+        },
+        {
+          "name": "get$comment",
+          "parameterTypes": []
+        },
+        {
+          "name": "get$id",
+          "parameterTypes": []
+        },
+        {
+          "name": "get$ref",
+          "parameterTypes": []
+        },
+        {
+          "name": "get$schema",
+          "parameterTypes": []
+        },
+        {
+          "name": "getAdditionalItems",
+          "parameterTypes": []
+        },
+        {
+          "name": "getAdditionalProperties",
+          "parameterTypes": []
+        },
+        {
+          "name": "getAllOf",
+          "parameterTypes": []
+        },
+        {
+          "name": "getAnyOf",
+          "parameterTypes": []
+        },
+        {
+          "name": "getConst",
+          "parameterTypes": []
+        },
+        {
+          "name": "getContains",
+          "parameterTypes": []
+        },
+        {
+          "name": "getContentEncoding",
+          "parameterTypes": []
+        },
+        {
+          "name": "getContentMediaType",
+          "parameterTypes": []
+        },
+        {
+          "name": "getContentSchema",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDefault",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDependentRequired",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDependentSchemas",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDeprecated",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDescription",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDiscriminator",
+          "parameterTypes": []
+        },
+        {
+          "name": "getElse",
+          "parameterTypes": []
+        },
+        {
+          "name": "getEnum",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExample",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExamples",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExclusiveMaximumValue",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExclusiveMinimumValue",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExternalDocs",
+          "parameterTypes": []
+        },
+        {
+          "name": "getFormat",
+          "parameterTypes": []
+        },
+        {
+          "name": "getIf",
+          "parameterTypes": []
+        },
+        {
+          "name": "getItems",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMaxContains",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMaxItems",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMaxLength",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMaxProperties",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMaximum",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMinContains",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMinItems",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMinLength",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMinProperties",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMinimum",
+          "parameterTypes": []
+        },
+        {
+          "name": "getMultipleOf",
+          "parameterTypes": []
+        },
+        {
+          "name": "getNot",
+          "parameterTypes": []
+        },
+        {
+          "name": "getOneOf",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPattern",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPatternProperties",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPrefixItems",
+          "parameterTypes": []
+        },
+        {
+          "name": "getProperties",
+          "parameterTypes": []
+        },
+        {
+          "name": "getPropertyNames",
+          "parameterTypes": []
+        },
+        {
+          "name": "getReadOnly",
+          "parameterTypes": []
+        },
+        {
+          "name": "getRequired",
+          "parameterTypes": []
+        },
+        {
+          "name": "getThen",
+          "parameterTypes": []
+        },
+        {
+          "name": "getTitle",
+          "parameterTypes": []
+        },
+        {
+          "name": "getTypes",
+          "parameterTypes": []
+        },
+        {
+          "name": "getUnevaluatedItems",
+          "parameterTypes": []
+        },
+        {
+          "name": "getUnevaluatedProperties",
+          "parameterTypes": []
+        },
+        {
+          "name": "getUniqueItems",
+          "parameterTypes": []
+        },
+        {
+          "name": "getWriteOnly",
+          "parameterTypes": []
+        },
+        {
+          "name": "getXml",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.media.StringSchema"
+    },
+    {
+      "type": "io.swagger.v3.oas.models.parameters.Parameter",
+      "methods": [
+        {
+          "name": "get$ref",
+          "parameterTypes": []
+        },
+        {
+          "name": "getAllowEmptyValue",
+          "parameterTypes": []
+        },
+        {
+          "name": "getAllowReserved",
+          "parameterTypes": []
+        },
+        {
+          "name": "getContent",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDeprecated",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDescription",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExample",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExamples",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExplode",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getIn",
+          "parameterTypes": []
+        },
+        {
+          "name": "getName",
+          "parameterTypes": []
+        },
+        {
+          "name": "getRequired",
+          "parameterTypes": []
+        },
+        {
+          "name": "getSchema",
+          "parameterTypes": []
+        },
+        {
+          "name": "getStyle",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.parameters.Parameter$StyleEnum"
+    },
+    {
+      "type": "io.swagger.v3.oas.models.parameters.RequestBody",
+      "methods": [
+        {
+          "name": "get$ref",
+          "parameterTypes": []
+        },
+        {
+          "name": "getContent",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDescription",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getRequired",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.responses.ApiResponse",
+      "methods": [
+        {
+          "name": "get$ref",
+          "parameterTypes": []
+        },
+        {
+          "name": "getContent",
+          "parameterTypes": []
+        },
+        {
+          "name": "getDescription",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getHeaders",
+          "parameterTypes": []
+        },
+        {
+          "name": "getLinks",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "io.swagger.v3.oas.models.responses.ApiResponses"
+    },
+    {
+      "type": "io.swagger.v3.oas.models.servers.Server",
+      "methods": [
+        {
+          "name": "getDescription",
+          "parameterTypes": []
+        },
+        {
+          "name": "getExtensions",
+          "parameterTypes": []
+        },
+        {
+          "name": "getUrl",
+          "parameterTypes": []
+        },
+        {
+          "name": "getVariables",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "jakarta.json.bind.Jsonb"
+    },
+    {
+      "type": "jakarta.servlet.Servlet"
+    },
+    {
+      "type": "jakarta.validation.Validator"
+    },
+    {
+      "type": "jakarta.validation.ValidatorFactory"
+    },
+    {
+      "type": "jakarta.validation.bootstrap.GenericBootstrap"
+    },
+    {
+      "type": "jakarta.xml.bind.Binder"
+    },
+    {
+      "type": "java.io.Flushable"
+    },
+    {
+      "type": "java.io.ObjectInputStream"
+    },
+    {
+      "type": "java.io.Serializable"
+    },
+    {
+      "type": "java.io.Serializable[]"
+    },
+    {
+      "type": "java.lang.Boolean",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "getBoolean",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.lang.CharSequence[]"
+    },
+    {
+      "type": "java.lang.Class",
+      "methods": [
+        {
+          "name": "getRecordComponents",
+          "parameterTypes": []
+        },
+        {
+          "name": "isRecord",
+          "parameterTypes": []
+        },
+        {
+          "name": "isSealed",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.ClassLoader"
+    },
+    {
+      "type": "java.lang.ClassValue"
+    },
+    {
+      "type": "java.lang.Cloneable"
+    },
+    {
+      "type": "java.lang.Comparable"
+    },
+    {
+      "type": "java.lang.Comparable[]"
+    },
+    {
+      "type": "java.lang.Deprecated",
+      "methods": [
+        {
+          "name": "forRemoval",
+          "parameterTypes": []
+        },
+        {
+          "name": "since",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.Enum$EnumDesc"
+    },
+    {
+      "type": "java.lang.FunctionalInterface"
+    },
+    {
+      "type": "java.lang.Object"
+    },
+    {
+      "type": "java.lang.Object[]"
+    },
+    {
+      "type": "java.lang.ProcessBuilder$RedirectPipeImpl",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "fd"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.ProcessHandle",
+      "methods": [
+        {
+          "name": "current",
+          "parameterTypes": []
+        },
+        {
+          "name": "info",
+          "parameterTypes": []
+        },
+        {
+          "name": "parent",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.ProcessHandle$Info",
+      "methods": [
+        {
+          "name": "command",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.String[]"
+    },
+    {
+      "type": "java.lang.System",
+      "methods": [
+        {
+          "name": "console",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.annotation.Documented"
+    },
+    {
+      "type": "java.lang.annotation.Retention",
+      "methods": [
+        {
+          "name": "value",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.annotation.Target",
+      "methods": [
+        {
+          "name": "value",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.constant.Constable"
+    },
+    {
+      "type": "java.lang.constant.Constable[]"
+    },
+    {
+      "type": "java.lang.constant.ConstantDesc"
+    },
+    {
+      "type": "java.lang.constant.ConstantDesc[]"
+    },
+    {
+      "type": "java.lang.constant.DynamicConstantDesc"
+    },
+    {
+      "type": "java.lang.reflect.Executable",
+      "methods": [
+        {
+          "name": "getParameters",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.reflect.Method"
+    },
+    {
+      "type": "java.lang.reflect.Parameter",
+      "methods": [
+        {
+          "name": "getName",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.reflect.ParameterizedType",
+      "methods": [
+        {
+          "name": "getActualTypeArguments",
+          "parameterTypes": []
+        },
+        {
+          "name": "getRawType",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.lang.reflect.WildcardType",
+      "methods": [
+        {
+          "name": "getLowerBounds",
+          "parameterTypes": []
+        },
+        {
+          "name": "getUpperBounds",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "java.nio.file.Path"
+    },
+    {
+      "type": "java.security.AlgorithmParametersSpi"
+    },
+    {
+      "type": "java.security.KeyStoreSpi"
+    },
+    {
+      "type": "java.security.MessageDigestSpi"
+    },
+    {
+      "type": "java.security.interfaces.ECPrivateKey"
+    },
+    {
+      "type": "java.security.interfaces.ECPublicKey"
+    },
+    {
+      "type": "java.security.interfaces.RSAPrivateKey"
+    },
+    {
+      "type": "java.security.interfaces.RSAPublicKey"
+    },
+    {
+      "type": "java.sql.Timestamp"
+    },
+    {
+      "type": "java.util.AbstractMap"
+    },
+    {
+      "type": "java.util.ArrayList",
+      "serializable": true
+    },
+    {
+      "type": "java.util.Collection"
+    },
+    {
+      "type": "java.util.Comparator"
+    },
+    {
+      "type": "java.util.HashMap"
+    },
+    {
+      "type": "java.util.HashMap$Node[]"
+    },
+    {
+      "type": "java.util.Iterator"
+    },
+    {
+      "type": "java.util.LinkedHashMap"
+    },
+    {
+      "type": "java.util.List"
+    },
+    {
+      "type": "java.util.Optional"
+    },
+    {
+      "type": "java.util.RandomAccess"
+    },
+    {
+      "type": "java.util.SequencedCollection"
+    },
+    {
+      "type": "java.util.SequencedMap"
+    },
+    {
+      "type": "java.util.Spliterator"
+    },
+    {
+      "type": "java.util.function.Consumer"
+    },
+    {
+      "type": "java.util.function.IntFunction"
+    },
+    {
+      "type": "java.util.function.Predicate"
+    },
+    {
+      "type": "java.util.function.UnaryOperator"
+    },
+    {
+      "type": "java.util.logging.LogManager"
+    },
+    {
+      "type": "java.util.stream.Stream"
+    },
+    {
+      "type": "jdk.crac.management.CRaCMXBean"
+    },
+    {
+      "type": "jdk.internal.ValueBased"
+    },
+    {
+      "type": "jdk.internal.loader.ClassLoaders$AppClassLoader"
+    },
+    {
+      "type": "jdk.internal.loader.ClassLoaders$PlatformClassLoader"
+    },
+    {
+      "type": "kotlin.Any"
+    },
+    {
+      "type": "kotlin.Array"
+    },
+    {
+      "type": "kotlin.Boolean"
+    },
+    {
+      "type": "kotlin.Comparable"
+    },
+    {
+      "type": "kotlin.Deprecated"
+    },
+    {
+      "type": "kotlin.Enum"
+    },
+    {
+      "type": "kotlin.Int"
+    },
+    {
+      "type": "kotlin.Long"
+    },
+    {
+      "type": "kotlin.Metadata",
+      "methods": [
+        {
+          "name": "bv",
+          "parameterTypes": []
+        },
+        {
+          "name": "d1",
+          "parameterTypes": []
+        },
+        {
+          "name": "d2",
+          "parameterTypes": []
+        },
+        {
+          "name": "k",
+          "parameterTypes": []
+        },
+        {
+          "name": "mv",
+          "parameterTypes": []
+        },
+        {
+          "name": "pn",
+          "parameterTypes": []
+        },
+        {
+          "name": "xi",
+          "parameterTypes": []
+        },
+        {
+          "name": "xs",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "kotlin.Nothing"
+    },
+    {
+      "type": "kotlin.SafePublicationLazyImpl"
+    },
+    {
+      "type": "kotlin.String"
+    },
+    {
+      "type": "kotlin.Unit"
+    },
+    {
+      "type": "kotlin.annotation.AnnotationTarget"
+    },
+    {
+      "type": "kotlin.annotation.MustBeDocumented"
+    },
+    {
+      "type": "kotlin.annotation.Retention"
+    },
+    {
+      "type": "kotlin.annotation.Target",
+      "methods": [
+        {
+          "name": "allowedTargets",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "kotlin.collections.Collection"
+    },
+    {
+      "type": "kotlin.collections.EmptyList"
+    },
+    {
+      "type": "kotlin.collections.Iterable"
+    },
+    {
+      "type": "kotlin.collections.Iterator"
+    },
+    {
+      "type": "kotlin.collections.List"
+    },
+    {
+      "type": "kotlin.collections.ListIterator"
+    },
+    {
+      "type": "kotlin.collections.Map"
+    },
+    {
+      "type": "kotlin.collections.MutableCollection"
+    },
+    {
+      "type": "kotlin.collections.MutableIterable"
+    },
+    {
+      "type": "kotlin.collections.MutableIterator"
+    },
+    {
+      "type": "kotlin.collections.MutableList"
+    },
+    {
+      "type": "kotlin.collections.MutableListIterator"
+    },
+    {
+      "type": "kotlin.collections.RandomAccess"
+    },
+    {
+      "type": "kotlin.enums.EnumEntries"
+    },
+    {
+      "type": "kotlin.io.Serializable"
+    },
+    {
+      "type": "kotlin.jvm.JvmInline"
+    },
+    {
+      "type": "kotlin.jvm.JvmStatic"
+    },
+    {
+      "type": "kotlin.jvm.internal.DefaultConstructorMarker"
+    },
+    {
+      "type": "kotlin.jvm.internal.markers.KMappedMarker"
+    },
+    {
+      "type": "kotlin.reflect.jvm.internal.ReflectionFactoryImpl",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "kotlin.reflect.jvm.internal.impl.km.jvm.internal.JvmMetadataExtensions"
+    },
+    {
+      "type": "kotlin.reflect.jvm.internal.impl.load.java.ErasedOverridabilityCondition"
+    },
+    {
+      "type": "kotlin.reflect.jvm.internal.impl.load.java.FieldOverridabilityCondition"
+    },
+    {
+      "type": "kotlin.reflect.jvm.internal.impl.load.java.JavaIncompatibilityRulesOverridabilityCondition"
+    },
+    {
+      "type": "kotlin.reflect.jvm.internal.impl.resolve.scopes.DescriptorKindFilter",
+      "fields": [
+        {
+          "name": "ALL"
+        },
+        {
+          "name": "CALLABLES"
+        },
+        {
+          "name": "CLASSIFIERS"
+        },
+        {
+          "name": "Companion"
+        },
+        {
+          "name": "FUNCTIONS"
+        },
+        {
+          "name": "NON_SINGLETON_CLASSIFIERS"
+        },
+        {
+          "name": "PACKAGES"
+        },
+        {
+          "name": "SINGLETON_CLASSIFIERS"
+        },
+        {
+          "name": "TYPE_ALIASES"
+        },
+        {
+          "name": "VALUES"
+        },
+        {
+          "name": "VARIABLES"
+        }
+      ]
+    },
+    {
+      "type": "kotlin.reflect.jvm.internal.impl.serialization.deserialization.builtins.BuiltInsLoaderImpl"
+    },
+    {
+      "type": "kotlinx.coroutines.reactor.MonoKt"
+    },
+    {
+      "type": "kotlinx.serialization.cbor.Cbor"
+    },
+    {
+      "type": "kotlinx.serialization.internal.SerializationConstructorMarker"
+    },
+    {
+      "type": "kotlinx.serialization.json.Json"
+    },
+    {
+      "type": "kotlinx.serialization.protobuf.ProtoBuf"
+    },
+    {
+      "type": "lang.taxi.cli.BootOptions",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.CliOptions",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.TaxiCli$Companion",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.commands.ImportCommand",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.commands.InitCommand",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.commands.InitOrbitalCommand",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.commands.SetVersionCommand",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.commands.VersionBumpCommand",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.config.NoProjectEnvironment",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.config.ProjectEnvironment",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.NoOpPluginProvider",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.RemoteExternalPluginProvider",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.internal.Dependency",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.internal.DistributionManagement",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.internal.KotlinPluginConfig",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.internal.MavenGeneratorPluginConfig",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.internal.OpenApiPluginConfig",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.internal.PublishPluginConfig",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.internal.Release",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.cli.plugins.internal.Repository",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.TaxiProjectEnvironment",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.openApi.v3.TaxiExtension",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.rdf.DeclarationKind",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.rdf.ImportReportDocument",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.rdf.LockedName",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.rdf.NameChange",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.rdf.NameLock",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.rdf.NameLock$Companion",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.rdf.ReportEntryDocument",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.linter.TaxiConfLinterRuleConfig",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.messages.Severity",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.CompilerOptions",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.Credentials",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.GlobPattern",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.PluginSettings",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.Repository",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.SourcesType",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.TaxiPackageProject",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.plugins.ArtifactId",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "org.apache.logging.log4j.core.impl.Log4jContextFactory"
+    },
+    {
+      "type": "org.brotli.dec.BrotliInputStream"
+    },
+    {
+      "type": "org.crac.Core"
+    },
+    {
+      "type": "org.eclipse.jgit.internal.JGitText",
+      "fields": [
+        {
+          "name": "DIRCChecksumMismatch"
+        },
+        {
+          "name": "DIRCCorruptLength"
+        },
+        {
+          "name": "DIRCCorruptLengthFirst"
+        },
+        {
+          "name": "DIRCExtensionIsTooLargeAt"
+        },
+        {
+          "name": "DIRCExtensionNotSupportedByThisVersion"
+        },
+        {
+          "name": "DIRCHasTooManyEntries"
+        },
+        {
+          "name": "DIRCUnrecognizedExtendedFlags"
+        },
+        {
+          "name": "JRELacksMD5Implementation"
+        },
+        {
+          "name": "URINotSupported"
+        },
+        {
+          "name": "aNewObjectIdIsRequired"
+        },
+        {
+          "name": "abbreviationLengthMustBeNonNegative"
+        },
+        {
+          "name": "abortingRebase"
+        },
+        {
+          "name": "abortingRebaseFailed"
+        },
+        {
+          "name": "abortingRebaseFailedNoOrigHead"
+        },
+        {
+          "name": "advertisementCameBefore"
+        },
+        {
+          "name": "advertisementOfCameBefore"
+        },
+        {
+          "name": "amazonS3ActionFailed"
+        },
+        {
+          "name": "amazonS3ActionFailedGivingUp"
+        },
+        {
+          "name": "ambiguousObjectAbbreviation"
+        },
+        {
+          "name": "anExceptionOccurredWhileTryingToAddTheIdOfHEAD"
+        },
+        {
+          "name": "anSSHSessionHasBeenAlreadyCreated"
+        },
+        {
+          "name": "applyBinaryBaseOidWrong"
+        },
+        {
+          "name": "applyBinaryForInCoreNotSupported"
+        },
+        {
+          "name": "applyBinaryOidTooShort"
+        },
+        {
+          "name": "applyBinaryPatchTypeNotSupported"
+        },
+        {
+          "name": "applyBinaryResultOidWrong"
+        },
+        {
+          "name": "applyPatchDestInvalid"
+        },
+        {
+          "name": "applyPatchSourceInvalid"
+        },
+        {
+          "name": "applyPatchWithCreationOverAlreadyExistingDestination"
+        },
+        {
+          "name": "applyPatchWithSourceOnNonExistentSource"
+        },
+        {
+          "name": "applyPatchWithoutSourceOnAlreadyExistingSource"
+        },
+        {
+          "name": "applyTextPatchCannotApplyHunk"
+        },
+        {
+          "name": "applyTextPatchSingleClearingHunk"
+        },
+        {
+          "name": "applyTextPatchUnorderedHunkApplications"
+        },
+        {
+          "name": "applyTextPatchUnorderedHunks"
+        },
+        {
+          "name": "applyingCommit"
+        },
+        {
+          "name": "archiveFormatAlreadyAbsent"
+        },
+        {
+          "name": "archiveFormatAlreadyRegistered"
+        },
+        {
+          "name": "argumentIsNotAValidCommentString"
+        },
+        {
+          "name": "assumeAtomicCreateNewFile"
+        },
+        {
+          "name": "atLeastOnePathIsRequired"
+        },
+        {
+          "name": "atLeastOnePatternIsRequired"
+        },
+        {
+          "name": "atLeastTwoFiltersNeeded"
+        },
+        {
+          "name": "atomicPushNotSupported"
+        },
+        {
+          "name": "atomicRefUpdatesNotSupported"
+        },
+        {
+          "name": "atomicSymRefNotSupported"
+        },
+        {
+          "name": "authenticationNotSupported"
+        },
+        {
+          "name": "badBase64InputCharacterAt"
+        },
+        {
+          "name": "badEntryDelimiter"
+        },
+        {
+          "name": "badEntryName"
+        },
+        {
+          "name": "badEscape"
+        },
+        {
+          "name": "badGroupHeader"
+        },
+        {
+          "name": "badIgnorePattern"
+        },
+        {
+          "name": "badIgnorePatternFull"
+        },
+        {
+          "name": "badObjectType"
+        },
+        {
+          "name": "badRef"
+        },
+        {
+          "name": "badSectionEntry"
+        },
+        {
+          "name": "badShallowLine"
+        },
+        {
+          "name": "bareRepositoryNoWorkdirAndIndex"
+        },
+        {
+          "name": "base85invalidChar"
+        },
+        {
+          "name": "base85length"
+        },
+        {
+          "name": "base85overflow"
+        },
+        {
+          "name": "base85tooLong"
+        },
+        {
+          "name": "base85tooShort"
+        },
+        {
+          "name": "baseLengthIncorrect"
+        },
+        {
+          "name": "binaryDeltaBaseLengthMismatch"
+        },
+        {
+          "name": "binaryDeltaInvalidOffset"
+        },
+        {
+          "name": "binaryDeltaInvalidResultLength"
+        },
+        {
+          "name": "binaryHunkDecodeError"
+        },
+        {
+          "name": "binaryHunkInvalidLength"
+        },
+        {
+          "name": "binaryHunkLineTooShort"
+        },
+        {
+          "name": "binaryHunkMissingNewline"
+        },
+        {
+          "name": "bitmapMissingObject"
+        },
+        {
+          "name": "bitmapUseNoopNoListener"
+        },
+        {
+          "name": "bitmapsMustBePrepared"
+        },
+        {
+          "name": "blameNotCommittedYet"
+        },
+        {
+          "name": "blockLimitNotMultipleOfBlockSize"
+        },
+        {
+          "name": "blockLimitNotPositive"
+        },
+        {
+          "name": "blockSizeNotPowerOf2"
+        },
+        {
+          "name": "bothRefTargetsMustNotBeNull"
+        },
+        {
+          "name": "branchNameInvalid"
+        },
+        {
+          "name": "buildingBitmaps"
+        },
+        {
+          "name": "cachedPacksPreventsIndexCreation"
+        },
+        {
+          "name": "cachedPacksPreventsListingObjects"
+        },
+        {
+          "name": "canOnlyCherryPickCommitsWithOneParent"
+        },
+        {
+          "name": "canOnlyRevertCommitsWithOneParent"
+        },
+        {
+          "name": "cannotAccessLastModifiedForSafeDeletion"
+        },
+        {
+          "name": "cannotBeCombined"
+        },
+        {
+          "name": "cannotBeRecursiveWhenTreesAreIncluded"
+        },
+        {
+          "name": "cannotChangeActionOnComment"
+        },
+        {
+          "name": "cannotCheckoutFromUnbornBranch"
+        },
+        {
+          "name": "cannotCheckoutOursSwitchBranch"
+        },
+        {
+          "name": "cannotCombineSquashWithNoff"
+        },
+        {
+          "name": "cannotCombineTopoSortWithTopoKeepBranchTogetherSort"
+        },
+        {
+          "name": "cannotCombineTreeFilterWithRevFilter"
+        },
+        {
+          "name": "cannotCommitOnARepoWithState"
+        },
+        {
+          "name": "cannotCommitWriteTo"
+        },
+        {
+          "name": "cannotConnectPipes"
+        },
+        {
+          "name": "cannotConvertScriptToText"
+        },
+        {
+          "name": "cannotCreateConfig"
+        },
+        {
+          "name": "cannotCreateDirectory"
+        },
+        {
+          "name": "cannotCreateHEAD"
+        },
+        {
+          "name": "cannotCreateIndexfile"
+        },
+        {
+          "name": "cannotCreateTempDir"
+        },
+        {
+          "name": "cannotDeleteCheckedOutBranch"
+        },
+        {
+          "name": "cannotDeleteFile"
+        },
+        {
+          "name": "cannotDeleteObjectsPath"
+        },
+        {
+          "name": "cannotDetermineProxyFor"
+        },
+        {
+          "name": "cannotDownload"
+        },
+        {
+          "name": "cannotEnterObjectsPath"
+        },
+        {
+          "name": "cannotEnterPathFromParent"
+        },
+        {
+          "name": "cannotExecute"
+        },
+        {
+          "name": "cannotFindMergeBaseUsingFirstParent"
+        },
+        {
+          "name": "cannotGet"
+        },
+        {
+          "name": "cannotGetObjectsPath"
+        },
+        {
+          "name": "cannotListObjectsPath"
+        },
+        {
+          "name": "cannotListPackPath"
+        },
+        {
+          "name": "cannotListRefs"
+        },
+        {
+          "name": "cannotLock"
+        },
+        {
+          "name": "cannotLockPackIn"
+        },
+        {
+          "name": "cannotMatchOnEmptyString"
+        },
+        {
+          "name": "cannotMkdirObjectPath"
+        },
+        {
+          "name": "cannotMoveIndexTo"
+        },
+        {
+          "name": "cannotMovePackTo"
+        },
+        {
+          "name": "cannotOpenService"
+        },
+        {
+          "name": "cannotParseDate"
+        },
+        {
+          "name": "cannotParseGitURIish"
+        },
+        {
+          "name": "cannotPullOnARepoWithState"
+        },
+        {
+          "name": "cannotRead"
+        },
+        {
+          "name": "cannotReadBackDelta"
+        },
+        {
+          "name": "cannotReadBlob"
+        },
+        {
+          "name": "cannotReadByte"
+        },
+        {
+          "name": "cannotReadCommit"
+        },
+        {
+          "name": "cannotReadFile"
+        },
+        {
+          "name": "cannotReadHEAD"
+        },
+        {
+          "name": "cannotReadIndex"
+        },
+        {
+          "name": "cannotReadObject"
+        },
+        {
+          "name": "cannotReadObjectsPath"
+        },
+        {
+          "name": "cannotReadTree"
+        },
+        {
+          "name": "cannotRebaseWithoutCurrentHead"
+        },
+        {
+          "name": "cannotResolveUniquelyAbbrevObjectId"
+        },
+        {
+          "name": "cannotSaveConfig"
+        },
+        {
+          "name": "cannotSquashFixupWithoutPreviousCommit"
+        },
+        {
+          "name": "cannotStoreObjects"
+        },
+        {
+          "name": "cannotUpdateUnbornBranch"
+        },
+        {
+          "name": "cannotWriteObjectsPath"
+        },
+        {
+          "name": "cantFindObjectInReversePackIndexForTheSpecifiedOffset"
+        },
+        {
+          "name": "channelMustBeInRange1_255"
+        },
+        {
+          "name": "characterClassIsNotSupported"
+        },
+        {
+          "name": "checkingOutFiles"
+        },
+        {
+          "name": "checkoutConflictWithFile"
+        },
+        {
+          "name": "checkoutConflictWithFiles"
+        },
+        {
+          "name": "checkoutUnexpectedResult"
+        },
+        {
+          "name": "classCastNotA"
+        },
+        {
+          "name": "cloneNonEmptyDirectory"
+        },
+        {
+          "name": "closeLockTokenFailed"
+        },
+        {
+          "name": "closePidLockFailed"
+        },
+        {
+          "name": "closed"
+        },
+        {
+          "name": "collisionOn"
+        },
+        {
+          "name": "commandClosedStderrButDidntExit"
+        },
+        {
+          "name": "commandRejectedByHook"
+        },
+        {
+          "name": "commandWasCalledInTheWrongState"
+        },
+        {
+          "name": "commitAmendOnInitialNotPossible"
+        },
+        {
+          "name": "commitDoesNotHaveGivenParent"
+        },
+        {
+          "name": "commitGraphChunkNeeded"
+        },
+        {
+          "name": "commitGraphChunkRepeated"
+        },
+        {
+          "name": "commitGraphChunkUnknown"
+        },
+        {
+          "name": "commitGraphFileIsTooLargeForJgit"
+        },
+        {
+          "name": "commitGraphUnexpectedSize"
+        },
+        {
+          "name": "commitGraphWritingCancelled"
+        },
+        {
+          "name": "commitMessageNotSpecified"
+        },
+        {
+          "name": "commitOnRepoWithoutHEADCurrentlyNotSupported"
+        },
+        {
+          "name": "commitsHaveAlreadyBeenMarkedAsStart"
+        },
+        {
+          "name": "compressingObjects"
+        },
+        {
+          "name": "computingCommitGeneration"
+        },
+        {
+          "name": "computingPathBloomFilters"
+        },
+        {
+          "name": "configHandleIsStale"
+        },
+        {
+          "name": "configHandleMayBeLocked"
+        },
+        {
+          "name": "configSubsectionContainsNewline"
+        },
+        {
+          "name": "configSubsectionContainsNullByte"
+        },
+        {
+          "name": "configValueContainsNullByte"
+        },
+        {
+          "name": "connectionFailed"
+        },
+        {
+          "name": "connectionTimeOut"
+        },
+        {
+          "name": "contextMustBeNonNegative"
+        },
+        {
+          "name": "cookieFilePathRelative"
+        },
+        {
+          "name": "copyFileFailedNullFiles"
+        },
+        {
+          "name": "corruptCommitGraph"
+        },
+        {
+          "name": "corruptObjectBadDate"
+        },
+        {
+          "name": "corruptObjectBadEmail"
+        },
+        {
+          "name": "corruptObjectBadStream"
+        },
+        {
+          "name": "corruptObjectBadTimezone"
+        },
+        {
+          "name": "corruptObjectDuplicateEntryNames"
+        },
+        {
+          "name": "corruptObjectGarbageAfterSize"
+        },
+        {
+          "name": "corruptObjectIncorrectLength"
+        },
+        {
+          "name": "corruptObjectIncorrectSorting"
+        },
+        {
+          "name": "corruptObjectInvalidMode2"
+        },
+        {
+          "name": "corruptObjectInvalidMode3"
+        },
+        {
+          "name": "corruptObjectInvalidModeChar"
+        },
+        {
+          "name": "corruptObjectInvalidModeStartsZero"
+        },
+        {
+          "name": "corruptObjectInvalidName"
+        },
+        {
+          "name": "corruptObjectInvalidNameAux"
+        },
+        {
+          "name": "corruptObjectInvalidNameCom"
+        },
+        {
+          "name": "corruptObjectInvalidNameCon"
+        },
+        {
+          "name": "corruptObjectInvalidNameEnd"
+        },
+        {
+          "name": "corruptObjectInvalidNameIgnorableUnicode"
+        },
+        {
+          "name": "corruptObjectInvalidNameInvalidUtf8"
+        },
+        {
+          "name": "corruptObjectInvalidNameLpt"
+        },
+        {
+          "name": "corruptObjectInvalidNameNul"
+        },
+        {
+          "name": "corruptObjectInvalidNamePrn"
+        },
+        {
+          "name": "corruptObjectInvalidObject"
+        },
+        {
+          "name": "corruptObjectInvalidParent"
+        },
+        {
+          "name": "corruptObjectInvalidTree"
+        },
+        {
+          "name": "corruptObjectInvalidType"
+        },
+        {
+          "name": "corruptObjectInvalidType2"
+        },
+        {
+          "name": "corruptObjectMissingEmail"
+        },
+        {
+          "name": "corruptObjectNameContainsByte"
+        },
+        {
+          "name": "corruptObjectNameContainsChar"
+        },
+        {
+          "name": "corruptObjectNameContainsNullByte"
+        },
+        {
+          "name": "corruptObjectNameContainsSlash"
+        },
+        {
+          "name": "corruptObjectNameDot"
+        },
+        {
+          "name": "corruptObjectNameDotDot"
+        },
+        {
+          "name": "corruptObjectNameZeroLength"
+        },
+        {
+          "name": "corruptObjectNegativeSize"
+        },
+        {
+          "name": "corruptObjectNoAuthor"
+        },
+        {
+          "name": "corruptObjectNoCommitter"
+        },
+        {
+          "name": "corruptObjectNoHeader"
+        },
+        {
+          "name": "corruptObjectNoObjectHeader"
+        },
+        {
+          "name": "corruptObjectNoTagHeader"
+        },
+        {
+          "name": "corruptObjectNoTypeHeader"
+        },
+        {
+          "name": "corruptObjectNotreeHeader"
+        },
+        {
+          "name": "corruptObjectPackfileChecksumIncorrect"
+        },
+        {
+          "name": "corruptObjectTruncatedInMode"
+        },
+        {
+          "name": "corruptObjectTruncatedInName"
+        },
+        {
+          "name": "corruptObjectTruncatedInObjectId"
+        },
+        {
+          "name": "corruptObjectZeroId"
+        },
+        {
+          "name": "corruptPack"
+        },
+        {
+          "name": "corruptReverseIndexChecksumIncorrect"
+        },
+        {
+          "name": "corruptUseCnt"
+        },
+        {
+          "name": "corruptionDetectedReReadingAt"
+        },
+        {
+          "name": "couldNotFindSixTabsInLine"
+        },
+        {
+          "name": "couldNotFindTabInLine"
+        },
+        {
+          "name": "couldNotGetAdvertisedRef"
+        },
+        {
+          "name": "couldNotGetRepoStatistics"
+        },
+        {
+          "name": "couldNotHashByteArrayWithSha256"
+        },
+        {
+          "name": "couldNotLockHEAD"
+        },
+        {
+          "name": "couldNotPersistCookies"
+        },
+        {
+          "name": "couldNotReadCookieFile"
+        },
+        {
+          "name": "couldNotReadIndexInOneGo"
+        },
+        {
+          "name": "couldNotReadObjectWhileParsingCommit"
+        },
+        {
+          "name": "couldNotRewindToUpstreamCommit"
+        },
+        {
+          "name": "couldNotSignStringWithKey"
+        },
+        {
+          "name": "couldNotURLEncodeToUTF8"
+        },
+        {
+          "name": "countingObjects"
+        },
+        {
+          "name": "createBranchFailedUnknownReason"
+        },
+        {
+          "name": "createBranchUnexpectedResult"
+        },
+        {
+          "name": "createNewFileFailed"
+        },
+        {
+          "name": "createRequiresZeroOldId"
+        },
+        {
+          "name": "credentialPassphrase"
+        },
+        {
+          "name": "credentialPassword"
+        },
+        {
+          "name": "credentialUsername"
+        },
+        {
+          "name": "daemonAlreadyRunning"
+        },
+        {
+          "name": "daysAgo"
+        },
+        {
+          "name": "deepenNotWithDeepen"
+        },
+        {
+          "name": "deepenSinceWithDeepen"
+        },
+        {
+          "name": "deleteBranchUnexpectedResult"
+        },
+        {
+          "name": "deleteFileFailed"
+        },
+        {
+          "name": "deleteRequiresZeroNewId"
+        },
+        {
+          "name": "deleteTagUnexpectedResult"
+        },
+        {
+          "name": "deletedOrphanInPackDir"
+        },
+        {
+          "name": "deletingBranches"
+        },
+        {
+          "name": "deletingNotSupported"
+        },
+        {
+          "name": "depthMustBeAt1"
+        },
+        {
+          "name": "depthWithUnshallow"
+        },
+        {
+          "name": "destinationIsNotAWildcard"
+        },
+        {
+          "name": "detachedHeadDetected"
+        },
+        {
+          "name": "diffToolNotGivenError"
+        },
+        {
+          "name": "diffToolNotSpecifiedInGitAttributesError"
+        },
+        {
+          "name": "diffToolNullError"
+        },
+        {
+          "name": "dirCacheDoesNotHaveABackingFile"
+        },
+        {
+          "name": "dirCacheFileIsNotLocked"
+        },
+        {
+          "name": "dirCacheIsNotLocked"
+        },
+        {
+          "name": "downloadCancelled"
+        },
+        {
+          "name": "downloadCancelledDuringIndexing"
+        },
+        {
+          "name": "duplicateAdvertisementsOf"
+        },
+        {
+          "name": "duplicateRef"
+        },
+        {
+          "name": "duplicateRefAttribute"
+        },
+        {
+          "name": "duplicateRemoteRefUpdateIsIllegal"
+        },
+        {
+          "name": "duplicateStagesNotAllowed"
+        },
+        {
+          "name": "eitherGitDirOrWorkTreeRequired"
+        },
+        {
+          "name": "emptyCommit"
+        },
+        {
+          "name": "emptyPathNotPermitted"
+        },
+        {
+          "name": "emptyRef"
+        },
+        {
+          "name": "encryptionError"
+        },
+        {
+          "name": "encryptionOnlyPBE"
+        },
+        {
+          "name": "endOfFileInEscape"
+        },
+        {
+          "name": "entryNotFoundByPath"
+        },
+        {
+          "name": "enumValueNotSupported0"
+        },
+        {
+          "name": "enumValueNotSupported2"
+        },
+        {
+          "name": "enumValueNotSupported3"
+        },
+        {
+          "name": "enumValuesNotAvailable"
+        },
+        {
+          "name": "errorInPackedRefs"
+        },
+        {
+          "name": "errorInvalidProtocolWantedOldNewRef"
+        },
+        {
+          "name": "errorListing"
+        },
+        {
+          "name": "errorOccurredDuringUnpackingOnTheRemoteEnd"
+        },
+        {
+          "name": "errorReadingInfoRefs"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfAddCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfArchiveCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfCherryPickCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfCommitCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfFetchCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfHook"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfLsRemoteCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfMergeCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfPullCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfPushCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfResetCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfRevertCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfRmCommand"
+        },
+        {
+          "name": "exceptionCaughtDuringExecutionOfTagCommand"
+        },
+        {
+          "name": "exceptionHookExecutionInterrupted"
+        },
+        {
+          "name": "exceptionOccurredDuringAddingOfOptionToALogCommand"
+        },
+        {
+          "name": "exceptionOccurredDuringReadingOfGIT_DIR"
+        },
+        {
+          "name": "exceptionWhileFindingUserHome"
+        },
+        {
+          "name": "exceptionWhileLoadingCommitGraph"
+        },
+        {
+          "name": "exceptionWhileReadingPack"
+        },
+        {
+          "name": "expectedACKNAKFoundEOF"
+        },
+        {
+          "name": "expectedACKNAKGot"
+        },
+        {
+          "name": "expectedBooleanStringValue"
+        },
+        {
+          "name": "expectedCharacterEncodingGuesses"
+        },
+        {
+          "name": "expectedDirectoryNotSubmodule"
+        },
+        {
+          "name": "expectedEOFReceived"
+        },
+        {
+          "name": "expectedGot"
+        },
+        {
+          "name": "expectedLessThanGot"
+        },
+        {
+          "name": "expectedPktLineWithService"
+        },
+        {
+          "name": "expectedReceivedContentType"
+        },
+        {
+          "name": "expectedReportForRefNotReceived"
+        },
+        {
+          "name": "failedAtomicFileCreation"
+        },
+        {
+          "name": "failedCreateLockFile"
+        },
+        {
+          "name": "failedPidLock"
+        },
+        {
+          "name": "failedReadHttpsProtocols"
+        },
+        {
+          "name": "failedToConvert"
+        },
+        {
+          "name": "failedToDetermineFilterDefinition"
+        },
+        {
+          "name": "failedUpdatingRefs"
+        },
+        {
+          "name": "failureDueToOneOfTheFollowing"
+        },
+        {
+          "name": "failureUpdatingFETCH_HEAD"
+        },
+        {
+          "name": "failureUpdatingTrackingRef"
+        },
+        {
+          "name": "fileAlreadyExists"
+        },
+        {
+          "name": "fileCannotBeDeleted"
+        },
+        {
+          "name": "fileIsTooLarge"
+        },
+        {
+          "name": "fileModeNotSetForPath"
+        },
+        {
+          "name": "filterExecutionFailed"
+        },
+        {
+          "name": "filterExecutionFailedRc"
+        },
+        {
+          "name": "filterRequiresCapability"
+        },
+        {
+          "name": "findingCommitsForCommitGraph"
+        },
+        {
+          "name": "findingGarbage"
+        },
+        {
+          "name": "flagIsDisposed"
+        },
+        {
+          "name": "flagNotFromThis"
+        },
+        {
+          "name": "flagsAlreadyCreated"
+        },
+        {
+          "name": "funnyRefname"
+        },
+        {
+          "name": "gcAlreadyRunning"
+        },
+        {
+          "name": "gcFailed"
+        },
+        {
+          "name": "gcTooManyUnpruned"
+        },
+        {
+          "name": "headRequiredToStash"
+        },
+        {
+          "name": "hoursAgo"
+        },
+        {
+          "name": "httpConfigCannotNormalizeURL"
+        },
+        {
+          "name": "httpConfigInvalidURL"
+        },
+        {
+          "name": "httpFactoryInUse"
+        },
+        {
+          "name": "httpPreAuthTooLate"
+        },
+        {
+          "name": "httpUserInfoDecodeError"
+        },
+        {
+          "name": "httpWrongConnectionType"
+        },
+        {
+          "name": "hugeIndexesAreNotSupportedByJgitYet"
+        },
+        {
+          "name": "hunkBelongsToAnotherFile"
+        },
+        {
+          "name": "hunkDisconnectedFromFile"
+        },
+        {
+          "name": "hunkHeaderDoesNotMatchBodyLineCountOf"
+        },
+        {
+          "name": "illegalArgumentNotA"
+        },
+        {
+          "name": "illegalCombinationOfArguments"
+        },
+        {
+          "name": "illegalHookName"
+        },
+        {
+          "name": "illegalPackingPhase"
+        },
+        {
+          "name": "illegalTernarySearchTreeKey"
+        },
+        {
+          "name": "illegalTernarySearchTreeValue"
+        },
+        {
+          "name": "inMemoryBufferLimitExceeded"
+        },
+        {
+          "name": "inTheFuture"
+        },
+        {
+          "name": "incorrectHashFor"
+        },
+        {
+          "name": "incorrectOBJECT_ID_LENGTH"
+        },
+        {
+          "name": "indexFileCorruptedNegativeBucketCount"
+        },
+        {
+          "name": "indexFileIsTooLargeForJgit"
+        },
+        {
+          "name": "indexNumbersNotIncreasing"
+        },
+        {
+          "name": "indexWriteException"
+        },
+        {
+          "name": "initFailedBareRepoDifferentDirs"
+        },
+        {
+          "name": "initFailedDirIsNoDirectory"
+        },
+        {
+          "name": "initFailedGitDirIsNoDirectory"
+        },
+        {
+          "name": "initFailedNonBareRepoSameDirs"
+        },
+        {
+          "name": "inputDidntMatchLength"
+        },
+        {
+          "name": "inputStreamClosed"
+        },
+        {
+          "name": "inputStreamMustSupportMark"
+        },
+        {
+          "name": "integerValueNotInRange"
+        },
+        {
+          "name": "integerValueNotInRangeSubSection"
+        },
+        {
+          "name": "integerValueOutOfRange"
+        },
+        {
+          "name": "internalRevisionError"
+        },
+        {
+          "name": "internalServerError"
+        },
+        {
+          "name": "interruptedWriting"
+        },
+        {
+          "name": "invalidAdvertisementOf"
+        },
+        {
+          "name": "invalidAncestryLength"
+        },
+        {
+          "name": "invalidAwsApiSignatureVersion"
+        },
+        {
+          "name": "invalidBooleanValue"
+        },
+        {
+          "name": "invalidChannel"
+        },
+        {
+          "name": "invalidCommitParentNumber"
+        },
+        {
+          "name": "invalidCoreAbbrev"
+        },
+        {
+          "name": "invalidDepth"
+        },
+        {
+          "name": "invalidEncoding"
+        },
+        {
+          "name": "invalidEncryption"
+        },
+        {
+          "name": "invalidExpandWildcard"
+        },
+        {
+          "name": "invalidExtraEdgeListPosition"
+        },
+        {
+          "name": "invalidFilter"
+        },
+        {
+          "name": "invalidGitModules"
+        },
+        {
+          "name": "invalidGitType"
+        },
+        {
+          "name": "invalidGitdirRef"
+        },
+        {
+          "name": "invalidHeaderFormat"
+        },
+        {
+          "name": "invalidHeaderKey"
+        },
+        {
+          "name": "invalidHeaderValue"
+        },
+        {
+          "name": "invalidHexString"
+        },
+        {
+          "name": "invalidHomeDirectory"
+        },
+        {
+          "name": "invalidHooksPath"
+        },
+        {
+          "name": "invalidId"
+        },
+        {
+          "name": "invalidId0"
+        },
+        {
+          "name": "invalidIdLength"
+        },
+        {
+          "name": "invalidIgnoreParamSubmodule"
+        },
+        {
+          "name": "invalidIgnoreRule"
+        },
+        {
+          "name": "invalidIntegerValue"
+        },
+        {
+          "name": "invalidKey"
+        },
+        {
+          "name": "invalidLineInConfigFile"
+        },
+        {
+          "name": "invalidLineInConfigFileWithParam"
+        },
+        {
+          "name": "invalidModeFor"
+        },
+        {
+          "name": "invalidModeForPath"
+        },
+        {
+          "name": "invalidNameContainsDotDot"
+        },
+        {
+          "name": "invalidNegativeAndForce"
+        },
+        {
+          "name": "invalidObject"
+        },
+        {
+          "name": "invalidOldIdSent"
+        },
+        {
+          "name": "invalidPacketLineHeader"
+        },
+        {
+          "name": "invalidPath"
+        },
+        {
+          "name": "invalidPurgeFactor"
+        },
+        {
+          "name": "invalidRedirectLocation"
+        },
+        {
+          "name": "invalidRefAdvertisementLine"
+        },
+        {
+          "name": "invalidRefName"
+        },
+        {
+          "name": "invalidRefSpec"
+        },
+        {
+          "name": "invalidReflogRevision"
+        },
+        {
+          "name": "invalidReftableBlock"
+        },
+        {
+          "name": "invalidReftableCRC"
+        },
+        {
+          "name": "invalidReftableFile"
+        },
+        {
+          "name": "invalidRemote"
+        },
+        {
+          "name": "invalidRepositoryStateNoHead"
+        },
+        {
+          "name": "invalidShallowObject"
+        },
+        {
+          "name": "invalidStageForPath"
+        },
+        {
+          "name": "invalidSystemProperty"
+        },
+        {
+          "name": "invalidTagOption"
+        },
+        {
+          "name": "invalidTimeUnitValue2"
+        },
+        {
+          "name": "invalidTimeUnitValue3"
+        },
+        {
+          "name": "invalidTimeout"
+        },
+        {
+          "name": "invalidTimestamp"
+        },
+        {
+          "name": "invalidTreeZeroLengthName"
+        },
+        {
+          "name": "invalidURL"
+        },
+        {
+          "name": "invalidWildcards"
+        },
+        {
+          "name": "invalidWindowSize"
+        },
+        {
+          "name": "isAStaticFlagAndHasNorevWalkInstance"
+        },
+        {
+          "name": "kNotInRange"
+        },
+        {
+          "name": "largeObjectExceedsByteArray"
+        },
+        {
+          "name": "largeObjectExceedsLimit"
+        },
+        {
+          "name": "largeObjectException"
+        },
+        {
+          "name": "largeObjectOutOfMemory"
+        },
+        {
+          "name": "lengthExceedsMaximumArraySize"
+        },
+        {
+          "name": "lfsHookConflict"
+        },
+        {
+          "name": "listingAlternates"
+        },
+        {
+          "name": "listingPacks"
+        },
+        {
+          "name": "localObjectsIncomplete"
+        },
+        {
+          "name": "localRefIsMissingObjects"
+        },
+        {
+          "name": "localRepository"
+        },
+        {
+          "name": "lockAlreadyHeld"
+        },
+        {
+          "name": "lockCountMustBeGreaterOrEqual1"
+        },
+        {
+          "name": "lockError"
+        },
+        {
+          "name": "lockFailedRetry"
+        },
+        {
+          "name": "lockOnNotClosed"
+        },
+        {
+          "name": "lockOnNotHeld"
+        },
+        {
+          "name": "lockStreamClosed"
+        },
+        {
+          "name": "lockStreamMultiple"
+        },
+        {
+          "name": "logInconsistentFiletimeDiff"
+        },
+        {
+          "name": "logInvalidDefaultCharset"
+        },
+        {
+          "name": "logLargerFiletimeDiff"
+        },
+        {
+          "name": "logSmallerFiletime"
+        },
+        {
+          "name": "logXDGConfigHomeInvalid"
+        },
+        {
+          "name": "looseObjectHandleIsStale"
+        },
+        {
+          "name": "maxCountMustBeNonNegative"
+        },
+        {
+          "name": "mergeConflictOnNonNoteEntries"
+        },
+        {
+          "name": "mergeConflictOnNotes"
+        },
+        {
+          "name": "mergeRecursiveConflictsWhenMergingCommonAncestors"
+        },
+        {
+          "name": "mergeRecursiveTooManyMergeBasesFor"
+        },
+        {
+          "name": "mergeStrategyAlreadyExistsAsDefault"
+        },
+        {
+          "name": "mergeStrategyDoesNotSupportHeads"
+        },
+        {
+          "name": "mergeToolNotGivenError"
+        },
+        {
+          "name": "mergeToolNullError"
+        },
+        {
+          "name": "mergeUsingStrategyResultedInDescription"
+        },
+        {
+          "name": "messageAndTaggerNotAllowedInUnannotatedTags"
+        },
+        {
+          "name": "minutesAgo"
+        },
+        {
+          "name": "mismatchCRC"
+        },
+        {
+          "name": "mismatchOffset"
+        },
+        {
+          "name": "missingAccesskey"
+        },
+        {
+          "name": "missingAwsRegion"
+        },
+        {
+          "name": "missingCRC"
+        },
+        {
+          "name": "missingConfigurationForKey"
+        },
+        {
+          "name": "missingCookieFile"
+        },
+        {
+          "name": "missingDeltaBase"
+        },
+        {
+          "name": "missingForwardImageInGITBinaryPatch"
+        },
+        {
+          "name": "missingObject"
+        },
+        {
+          "name": "missingPrerequisiteCommits"
+        },
+        {
+          "name": "missingRequiredParameter"
+        },
+        {
+          "name": "missingSecretkey"
+        },
+        {
+          "name": "mixedStagesNotAllowed"
+        },
+        {
+          "name": "mkDirFailed"
+        },
+        {
+          "name": "mkDirsFailed"
+        },
+        {
+          "name": "month"
+        },
+        {
+          "name": "months"
+        },
+        {
+          "name": "monthsAgo"
+        },
+        {
+          "name": "multipleMergeBasesFor"
+        },
+        {
+          "name": "nameMustNotBeNullOrEmpty"
+        },
+        {
+          "name": "need2Arguments"
+        },
+        {
+          "name": "newIdMustNotBeNull"
+        },
+        {
+          "name": "newlineInQuotesNotAllowed"
+        },
+        {
+          "name": "noApplyInDelete"
+        },
+        {
+          "name": "noClosingBracket"
+        },
+        {
+          "name": "noCommitsSelectedForShallow"
+        },
+        {
+          "name": "noCredentialsProvider"
+        },
+        {
+          "name": "noHEADExistsAndNoExplicitStartingRevisionWasSpecified"
+        },
+        {
+          "name": "noHMACsupport"
+        },
+        {
+          "name": "noMergeBase"
+        },
+        {
+          "name": "noMergeHeadSpecified"
+        },
+        {
+          "name": "noPathAttributesFound"
+        },
+        {
+          "name": "noSuchRef"
+        },
+        {
+          "name": "noSuchRefKnown"
+        },
+        {
+          "name": "noSuchSubmodule"
+        },
+        {
+          "name": "noXMLParserAvailable"
+        },
+        {
+          "name": "nonBareLinkFilesNotSupported"
+        },
+        {
+          "name": "nonCommitToHeads"
+        },
+        {
+          "name": "notABoolean"
+        },
+        {
+          "name": "notABundle"
+        },
+        {
+          "name": "notACommitGraph"
+        },
+        {
+          "name": "notADIRCFile"
+        },
+        {
+          "name": "notAGitDirectory"
+        },
+        {
+          "name": "notAPACKFile"
+        },
+        {
+          "name": "notARef"
+        },
+        {
+          "name": "notASCIIString"
+        },
+        {
+          "name": "notAValidPack"
+        },
+        {
+          "name": "notAuthorized"
+        },
+        {
+          "name": "notFound"
+        },
+        {
+          "name": "notMergedExceptionMessage"
+        },
+        {
+          "name": "notShallowedUnshallow"
+        },
+        {
+          "name": "nothingToFetch"
+        },
+        {
+          "name": "nothingToPush"
+        },
+        {
+          "name": "numberDoesntFit"
+        },
+        {
+          "name": "objectAtHasBadZlibStream"
+        },
+        {
+          "name": "objectIsCorrupt"
+        },
+        {
+          "name": "objectIsCorrupt3"
+        },
+        {
+          "name": "objectIsNotA"
+        },
+        {
+          "name": "objectNotFound"
+        },
+        {
+          "name": "objectNotFoundIn"
+        },
+        {
+          "name": "obtainingCommitsForCherryPick"
+        },
+        {
+          "name": "oldIdMustNotBeNull"
+        },
+        {
+          "name": "onlyOneFetchSupported"
+        },
+        {
+          "name": "onlyOneOperationCallPerConnectionIsSupported"
+        },
+        {
+          "name": "onlyOpenPgpSupportedForSigning"
+        },
+        {
+          "name": "openFilesMustBeAtLeast1"
+        },
+        {
+          "name": "openingConnection"
+        },
+        {
+          "name": "operationCanceled"
+        },
+        {
+          "name": "outputHasAlreadyBeenStarted"
+        },
+        {
+          "name": "overflowedReftableBlock"
+        },
+        {
+          "name": "packChecksumMismatch"
+        },
+        {
+          "name": "packCorruptedWhileWritingToFilesystem"
+        },
+        {
+          "name": "packFileInvalid"
+        },
+        {
+          "name": "packHandleIsStale"
+        },
+        {
+          "name": "packHasUnresolvedDeltas"
+        },
+        {
+          "name": "packInaccessible"
+        },
+        {
+          "name": "packObjectCountMismatch"
+        },
+        {
+          "name": "packRefs"
+        },
+        {
+          "name": "packSizeNotSetYet"
+        },
+        {
+          "name": "packTooLargeForIndexVersion1"
+        },
+        {
+          "name": "packWasDeleted"
+        },
+        {
+          "name": "packWriterStatistics"
+        },
+        {
+          "name": "packedRefsCorruptionDetected"
+        },
+        {
+          "name": "packedRefsHandleIsStale"
+        },
+        {
+          "name": "packetSizeMustBeAtLeast"
+        },
+        {
+          "name": "packetSizeMustBeAtMost"
+        },
+        {
+          "name": "packfileCorruptionDetected"
+        },
+        {
+          "name": "packfileIsTruncated"
+        },
+        {
+          "name": "packfileIsTruncatedNoParam"
+        },
+        {
+          "name": "packingCancelledDuringObjectsWriting"
+        },
+        {
+          "name": "panicCantRenameIndexFile"
+        },
+        {
+          "name": "patchApplyErrorWithHunk"
+        },
+        {
+          "name": "patchApplyErrorWithoutHunk"
+        },
+        {
+          "name": "patchApplyException"
+        },
+        {
+          "name": "patchFormatException"
+        },
+        {
+          "name": "pathNotConfigured"
+        },
+        {
+          "name": "peeledLineBeforeRef"
+        },
+        {
+          "name": "peeledRefIsRequired"
+        },
+        {
+          "name": "peerDidNotSupplyACompleteObjectGraph"
+        },
+        {
+          "name": "personIdentEmailNonNull"
+        },
+        {
+          "name": "personIdentNameNonNull"
+        },
+        {
+          "name": "postCommitHookFailed"
+        },
+        {
+          "name": "prefixRemote"
+        },
+        {
+          "name": "problemWithResolvingPushRefSpecsLocally"
+        },
+        {
+          "name": "progressMonUploading"
+        },
+        {
+          "name": "propertyIsAlreadyNonNull"
+        },
+        {
+          "name": "pruneLoosePackedObjects"
+        },
+        {
+          "name": "pruneLooseUnreferencedObjects"
+        },
+        {
+          "name": "pullTaskName"
+        },
+        {
+          "name": "pushCancelled"
+        },
+        {
+          "name": "pushCertificateInvalidField"
+        },
+        {
+          "name": "pushCertificateInvalidFieldValue"
+        },
+        {
+          "name": "pushCertificateInvalidHeader"
+        },
+        {
+          "name": "pushCertificateInvalidSignature"
+        },
+        {
+          "name": "pushDefaultNoUpstream"
+        },
+        {
+          "name": "pushDefaultNothing"
+        },
+        {
+          "name": "pushDefaultSimple"
+        },
+        {
+          "name": "pushDefaultTriangularUpstream"
+        },
+        {
+          "name": "pushDefaultUnknown"
+        },
+        {
+          "name": "pushIsNotSupportedForBundleTransport"
+        },
+        {
+          "name": "pushNotPermitted"
+        },
+        {
+          "name": "pushOptionsNotSupported"
+        },
+        {
+          "name": "rawLogMessageDoesNotParseAsLogEntry"
+        },
+        {
+          "name": "readConfigFailed"
+        },
+        {
+          "name": "readFileStoreAttributesFailed"
+        },
+        {
+          "name": "readLastModifiedFailed"
+        },
+        {
+          "name": "readPipeIsNotAllowed"
+        },
+        {
+          "name": "readPipeIsNotAllowedRequiredPermission"
+        },
+        {
+          "name": "readShallowFailed"
+        },
+        {
+          "name": "readTimedOut"
+        },
+        {
+          "name": "readerIsRequired"
+        },
+        {
+          "name": "readingObjectsFromLocalRepositoryFailed"
+        },
+        {
+          "name": "receivePackInvalidLimit"
+        },
+        {
+          "name": "receivePackObjectTooLarge1"
+        },
+        {
+          "name": "receivePackObjectTooLarge2"
+        },
+        {
+          "name": "receivePackTooLarge"
+        },
+        {
+          "name": "receivingObjects"
+        },
+        {
+          "name": "redirectBlocked"
+        },
+        {
+          "name": "redirectHttp"
+        },
+        {
+          "name": "redirectLimitExceeded"
+        },
+        {
+          "name": "redirectLocationMissing"
+        },
+        {
+          "name": "redirectsOff"
+        },
+        {
+          "name": "refAlreadyExists"
+        },
+        {
+          "name": "refAlreadyExists1"
+        },
+        {
+          "name": "refNotResolved"
+        },
+        {
+          "name": "refUpdateReturnCodeWas"
+        },
+        {
+          "name": "reflogEntryNotFound"
+        },
+        {
+          "name": "reftableDirExists"
+        },
+        {
+          "name": "reftableRecordsMustIncrease"
+        },
+        {
+          "name": "remoteBranchNotFound"
+        },
+        {
+          "name": "remoteConfigHasNoURIAssociated"
+        },
+        {
+          "name": "remoteDoesNotHaveSpec"
+        },
+        {
+          "name": "remoteDoesNotSupportSmartHTTPPush"
+        },
+        {
+          "name": "remoteHungUpUnexpectedly"
+        },
+        {
+          "name": "remoteNameCannotBeNull"
+        },
+        {
+          "name": "renameBranchFailedAmbiguous"
+        },
+        {
+          "name": "renameBranchFailedNotABranch"
+        },
+        {
+          "name": "renameBranchFailedUnknownReason"
+        },
+        {
+          "name": "renameBranchUnexpectedResult"
+        },
+        {
+          "name": "renameCancelled"
+        },
+        {
+          "name": "renameFileFailed"
+        },
+        {
+          "name": "renameFileFailedNullFiles"
+        },
+        {
+          "name": "renamesAlreadyFound"
+        },
+        {
+          "name": "renamesBreakingModifies"
+        },
+        {
+          "name": "renamesFindingByContent"
+        },
+        {
+          "name": "renamesFindingExact"
+        },
+        {
+          "name": "renamesRejoiningModifies"
+        },
+        {
+          "name": "repositoryAlreadyExists"
+        },
+        {
+          "name": "repositoryConfigFileInvalid"
+        },
+        {
+          "name": "repositoryIsRequired"
+        },
+        {
+          "name": "repositoryNotFound"
+        },
+        {
+          "name": "repositoryState_applyMailbox"
+        },
+        {
+          "name": "repositoryState_bare"
+        },
+        {
+          "name": "repositoryState_bisecting"
+        },
+        {
+          "name": "repositoryState_conflicts"
+        },
+        {
+          "name": "repositoryState_merged"
+        },
+        {
+          "name": "repositoryState_normal"
+        },
+        {
+          "name": "repositoryState_rebase"
+        },
+        {
+          "name": "repositoryState_rebaseInteractive"
+        },
+        {
+          "name": "repositoryState_rebaseOrApplyMailbox"
+        },
+        {
+          "name": "repositoryState_rebaseWithMerge"
+        },
+        {
+          "name": "requiredHashFunctionNotAvailable"
+        },
+        {
+          "name": "resettingHead"
+        },
+        {
+          "name": "resolvingDeltas"
+        },
+        {
+          "name": "resultLengthIncorrect"
+        },
+        {
+          "name": "rewinding"
+        },
+        {
+          "name": "s3ActionDeletion"
+        },
+        {
+          "name": "s3ActionReading"
+        },
+        {
+          "name": "s3ActionWriting"
+        },
+        {
+          "name": "saveFileStoreAttributesFailed"
+        },
+        {
+          "name": "searchForReachableBranches"
+        },
+        {
+          "name": "searchForReuse"
+        },
+        {
+          "name": "searchForReuseTimeout"
+        },
+        {
+          "name": "searchForSizes"
+        },
+        {
+          "name": "secondsAgo"
+        },
+        {
+          "name": "selectingCommits"
+        },
+        {
+          "name": "sequenceTooLargeForDiffAlgorithm"
+        },
+        {
+          "name": "serviceNotEnabledNoName"
+        },
+        {
+          "name": "serviceNotPermitted"
+        },
+        {
+          "name": "sha1CollisionDetected"
+        },
+        {
+          "name": "shallowCommitsAlreadyInitialized"
+        },
+        {
+          "name": "shallowNotSupported"
+        },
+        {
+          "name": "shallowPacksRequireDepthWalk"
+        },
+        {
+          "name": "shortCompressedStreamAt"
+        },
+        {
+          "name": "shortReadOfBlock"
+        },
+        {
+          "name": "shortReadOfOptionalDIRCExtensionExpectedAnotherBytes"
+        },
+        {
+          "name": "shortSkipOfBlock"
+        },
+        {
+          "name": "shutdownCleanup"
+        },
+        {
+          "name": "shutdownCleanupFailed"
+        },
+        {
+          "name": "shutdownCleanupListenerFailed"
+        },
+        {
+          "name": "signatureVerificationError"
+        },
+        {
+          "name": "signatureVerificationUnavailable"
+        },
+        {
+          "name": "signedTagMessageNoLf"
+        },
+        {
+          "name": "signingServiceUnavailable"
+        },
+        {
+          "name": "similarityScoreMustBeWithinBounds"
+        },
+        {
+          "name": "skipMustBeNonNegative"
+        },
+        {
+          "name": "skipNotAccessiblePath"
+        },
+        {
+          "name": "smartHTTPPushDisabled"
+        },
+        {
+          "name": "sourceDestinationMustMatch"
+        },
+        {
+          "name": "sourceIsNotAWildcard"
+        },
+        {
+          "name": "sourceRefDoesntResolveToAnyObject"
+        },
+        {
+          "name": "sourceRefNotSpecifiedForRefspec"
+        },
+        {
+          "name": "squashCommitNotUpdatingHEAD"
+        },
+        {
+          "name": "sshCommandFailed"
+        },
+        {
+          "name": "sshCommandTimeout"
+        },
+        {
+          "name": "sslFailureCause"
+        },
+        {
+          "name": "sslFailureExceptionMessage"
+        },
+        {
+          "name": "sslFailureInfo"
+        },
+        {
+          "name": "sslFailureTrustExplanation"
+        },
+        {
+          "name": "sslTrustAlways"
+        },
+        {
+          "name": "sslTrustForRepo"
+        },
+        {
+          "name": "sslTrustNow"
+        },
+        {
+          "name": "sslVerifyCannotSave"
+        },
+        {
+          "name": "stalePidLock"
+        },
+        {
+          "name": "staleRevFlagsOn"
+        },
+        {
+          "name": "startingReadStageWithoutWrittenRequestDataPendingIsNotSupported"
+        },
+        {
+          "name": "stashApplyConflict"
+        },
+        {
+          "name": "stashApplyFailed"
+        },
+        {
+          "name": "stashApplyOnUnsafeRepository"
+        },
+        {
+          "name": "stashApplyWithoutHead"
+        },
+        {
+          "name": "stashCommitIncorrectNumberOfParents"
+        },
+        {
+          "name": "stashDropDeleteRefFailed"
+        },
+        {
+          "name": "stashDropFailed"
+        },
+        {
+          "name": "stashDropMissingReflog"
+        },
+        {
+          "name": "stashDropNotSupported"
+        },
+        {
+          "name": "stashFailed"
+        },
+        {
+          "name": "stashResolveFailed"
+        },
+        {
+          "name": "statelessRPCRequiresOptionToBeEnabled"
+        },
+        {
+          "name": "storePushCertMultipleRefs"
+        },
+        {
+          "name": "storePushCertOneRef"
+        },
+        {
+          "name": "storePushCertReflog"
+        },
+        {
+          "name": "submoduleExists"
+        },
+        {
+          "name": "submoduleNameInvalid"
+        },
+        {
+          "name": "submoduleParentRemoteUrlInvalid"
+        },
+        {
+          "name": "submodulePathInvalid"
+        },
+        {
+          "name": "submoduleUrlInvalid"
+        },
+        {
+          "name": "supportOnlyPackIndexVersion2"
+        },
+        {
+          "name": "systemConfigFileInvalid"
+        },
+        {
+          "name": "tSizeMustBeGreaterOrEqual1"
+        },
+        {
+          "name": "tagAlreadyExists"
+        },
+        {
+          "name": "tagNameInvalid"
+        },
+        {
+          "name": "tagOnRepoWithoutHEADCurrentlyNotSupported"
+        },
+        {
+          "name": "theFactoryMustNotBeNull"
+        },
+        {
+          "name": "threadInterruptedWhileRunning"
+        },
+        {
+          "name": "timeIsUncertain"
+        },
+        {
+          "name": "timeoutMeasureFsTimestampResolution"
+        },
+        {
+          "name": "timerAlreadyTerminated"
+        },
+        {
+          "name": "tooManyCommands"
+        },
+        {
+          "name": "tooManyFilters"
+        },
+        {
+          "name": "tooManyIncludeRecursions"
+        },
+        {
+          "name": "topologicalSortRequired"
+        },
+        {
+          "name": "transactionAborted"
+        },
+        {
+          "name": "transportExceptionBadRef"
+        },
+        {
+          "name": "transportExceptionEmptyRef"
+        },
+        {
+          "name": "transportExceptionInvalid"
+        },
+        {
+          "name": "transportExceptionMissingAssumed"
+        },
+        {
+          "name": "transportExceptionReadRef"
+        },
+        {
+          "name": "transportNeedsRepository"
+        },
+        {
+          "name": "transportProtoBundleFile"
+        },
+        {
+          "name": "transportProtoFTP"
+        },
+        {
+          "name": "transportProtoGitAnon"
+        },
+        {
+          "name": "transportProtoHTTP"
+        },
+        {
+          "name": "transportProtoLocal"
+        },
+        {
+          "name": "transportProtoSFTP"
+        },
+        {
+          "name": "transportProtoSSH"
+        },
+        {
+          "name": "transportProtoTest"
+        },
+        {
+          "name": "transportProvidedRefWithNoObjectId"
+        },
+        {
+          "name": "treeEntryAlreadyExists"
+        },
+        {
+          "name": "treeFilterMarkerTooManyFilters"
+        },
+        {
+          "name": "treeWalkMustHaveExactlyTwoTrees"
+        },
+        {
+          "name": "truncatedHunkLinesMissingForAncestor"
+        },
+        {
+          "name": "truncatedHunkNewLinesMissing"
+        },
+        {
+          "name": "truncatedHunkOldLinesMissing"
+        },
+        {
+          "name": "unableToCheckConnectivity"
+        },
+        {
+          "name": "unableToCreateNewObject"
+        },
+        {
+          "name": "unableToReadFullInt"
+        },
+        {
+          "name": "unableToReadPackfile"
+        },
+        {
+          "name": "unableToRemovePath"
+        },
+        {
+          "name": "unableToSignCommitNoSecretKey"
+        },
+        {
+          "name": "unableToWrite"
+        },
+        {
+          "name": "unauthorized"
+        },
+        {
+          "name": "unencodeableFile"
+        },
+        {
+          "name": "unexpectedAwsApiSignatureVersion"
+        },
+        {
+          "name": "unexpectedCompareResult"
+        },
+        {
+          "name": "unexpectedEndOfConfigFile"
+        },
+        {
+          "name": "unexpectedEndOfInput"
+        },
+        {
+          "name": "unexpectedEofInPack"
+        },
+        {
+          "name": "unexpectedHunkTrailer"
+        },
+        {
+          "name": "unexpectedOddResult"
+        },
+        {
+          "name": "unexpectedPacketLine"
+        },
+        {
+          "name": "unexpectedRefReport"
+        },
+        {
+          "name": "unexpectedReportLine"
+        },
+        {
+          "name": "unexpectedReportLine2"
+        },
+        {
+          "name": "unexpectedSubmoduleStatus"
+        },
+        {
+          "name": "unknownDIRCVersion"
+        },
+        {
+          "name": "unknownHost"
+        },
+        {
+          "name": "unknownObject"
+        },
+        {
+          "name": "unknownObjectInIndex"
+        },
+        {
+          "name": "unknownObjectType"
+        },
+        {
+          "name": "unknownObjectType2"
+        },
+        {
+          "name": "unknownOrUnsupportedCommand"
+        },
+        {
+          "name": "unknownPositionEncoding"
+        },
+        {
+          "name": "unknownRefStorageFormat"
+        },
+        {
+          "name": "unknownRepositoryFormat"
+        },
+        {
+          "name": "unknownRepositoryFormat2"
+        },
+        {
+          "name": "unknownTransportCommand"
+        },
+        {
+          "name": "unknownZlibError"
+        },
+        {
+          "name": "unlockLockFileFailed"
+        },
+        {
+          "name": "unmergedPath"
+        },
+        {
+          "name": "unmergedPaths"
+        },
+        {
+          "name": "unpackException"
+        },
+        {
+          "name": "unreadableCommitGraph"
+        },
+        {
+          "name": "unreadableObjectSizeIndex"
+        },
+        {
+          "name": "unreadablePackIndex"
+        },
+        {
+          "name": "unrecognizedPackExtension"
+        },
+        {
+          "name": "unrecognizedRef"
+        },
+        {
+          "name": "unsetMark"
+        },
+        {
+          "name": "unsupportedAlternates"
+        },
+        {
+          "name": "unsupportedArchiveFormat"
+        },
+        {
+          "name": "unsupportedCommand0"
+        },
+        {
+          "name": "unsupportedCommitGraphVersion"
+        },
+        {
+          "name": "unsupportedEncryptionAlgorithm"
+        },
+        {
+          "name": "unsupportedEncryptionVersion"
+        },
+        {
+          "name": "unsupportedGC"
+        },
+        {
+          "name": "unsupportedMark"
+        },
+        {
+          "name": "unsupportedObjectIdVersion"
+        },
+        {
+          "name": "unsupportedObjectSizeIndexVersion"
+        },
+        {
+          "name": "unsupportedOperationNotAddAtEnd"
+        },
+        {
+          "name": "unsupportedPackIndexVersion"
+        },
+        {
+          "name": "unsupportedPackReverseIndexVersion"
+        },
+        {
+          "name": "unsupportedPackVersion"
+        },
+        {
+          "name": "unsupportedReftableVersion"
+        },
+        {
+          "name": "unsupportedRepositoryDescription"
+        },
+        {
+          "name": "unsupportedSizesObjSizeIndex"
+        },
+        {
+          "name": "updateRequiresOldIdAndNewId"
+        },
+        {
+          "name": "updatingConfig"
+        },
+        {
+          "name": "updatingHeadFailed"
+        },
+        {
+          "name": "updatingRefFailed"
+        },
+        {
+          "name": "updatingReferences"
+        },
+        {
+          "name": "upstreamBranchName"
+        },
+        {
+          "name": "uriNotConfigured"
+        },
+        {
+          "name": "uriNotFound"
+        },
+        {
+          "name": "uriNotFoundWithMessage"
+        },
+        {
+          "name": "userConfigInvalid"
+        },
+        {
+          "name": "validatingGitModules"
+        },
+        {
+          "name": "valueExceedsRange"
+        },
+        {
+          "name": "verifySignatureBad"
+        },
+        {
+          "name": "verifySignatureExpired"
+        },
+        {
+          "name": "verifySignatureGood"
+        },
+        {
+          "name": "verifySignatureIssuer"
+        },
+        {
+          "name": "verifySignatureKey"
+        },
+        {
+          "name": "verifySignatureMade"
+        },
+        {
+          "name": "verifySignatureTrust"
+        },
+        {
+          "name": "walkFailure"
+        },
+        {
+          "name": "wantNoSpaceWithCapabilities"
+        },
+        {
+          "name": "wantNotValid"
+        },
+        {
+          "name": "weeksAgo"
+        },
+        {
+          "name": "windowSizeMustBeLesserThanLimit"
+        },
+        {
+          "name": "windowSizeMustBePowerOf2"
+        },
+        {
+          "name": "writeTimedOut"
+        },
+        {
+          "name": "writerAlreadyInitialized"
+        },
+        {
+          "name": "writingNotPermitted"
+        },
+        {
+          "name": "writingNotSupported"
+        },
+        {
+          "name": "writingObjects"
+        },
+        {
+          "name": "writingOutCommitGraph"
+        },
+        {
+          "name": "wrongDecompressedLength"
+        },
+        {
+          "name": "wrongRepositoryState"
+        },
+        {
+          "name": "year"
+        },
+        {
+          "name": "years"
+        },
+        {
+          "name": "years0MonthsAgo"
+        },
+        {
+          "name": "yearsAgo"
+        },
+        {
+          "name": "yearsMonthsAgo"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.jgit.lib.CoreConfig$AutoCRLF",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.jgit.lib.CoreConfig$CheckStat",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.jgit.lib.CoreConfig$EOL",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.jgit.lib.CoreConfig$HideDotFiles",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.jgit.lib.CoreConfig$LogRefUpdates",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.jgit.lib.CoreConfig$SymLinks",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.jgit.lib.CoreConfig$TrustPackedRefsStat",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.jgit.util.sha1.SHA1$Sha1Implementation",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.datatypes.DBPediaDatatypeHandler"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.datatypes.GeoSPARQLDatatypeHandler"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.datatypes.RDFDatatypeHandler"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.datatypes.VirtuosoGeometryDatatypeHandler"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.datatypes.XMLSchemaDatatypeHandler"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.languages.BCP47LanguageHandler"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.languages.RFC3066LanguageHandler"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.ntriples.NTriplesParserFactory"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.rdfxml.RDFXMLParserFactory"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.turtle.TurtleParserFactory"
+    },
+    {
+      "type": "org.eclipse.rdf4j.rio.turtlestar.TurtleStarParserFactory"
+    },
+    {
+      "type": "org.jboss.logging.Logger"
+    },
+    {
+      "type": "org.jline.nativ.CLibrary",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "TCSADRAIN"
+        },
+        {
+          "name": "TCSAFLUSH"
+        },
+        {
+          "name": "TCSANOW"
+        },
+        {
+          "name": "TIOCGWINSZ"
+        },
+        {
+          "name": "TIOCSWINSZ"
+        }
+      ]
+    },
+    {
+      "type": "org.jline.reader.impl.LineReaderImpl"
+    },
+    {
+      "type": "org.jline.terminal.impl.exec.ExecTerminalProvider",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.jline.terminal.impl.ffm.FfmTerminalProvider",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.jline.terminal.impl.jansi.JansiTerminalProvider",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.jline.terminal.impl.jna.JnaTerminalProvider",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.jline.terminal.impl.jni.JniTerminalProvider",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.pf4j.AbstractPluginManager"
+    },
+    {
+      "type": "org.pf4j.DefaultPluginManager"
+    },
+    {
+      "type": "org.springframework.boot.SpringBootConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.ansi.AnsiOutput$Enabled"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.AutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.AutoConfigurationPackage"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.AutoConfigureAfter"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.AutoConfigureBefore"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.AutoConfigureOrder"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.EnableAutoConfiguration"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.SpringBootApplication"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.condition.ConditionalOnBean"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.condition.ConditionalOnClass"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.condition.ConditionalOnProperty"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.condition.ConditionalOnResource"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.condition.ConditionalOnThreading"
+    },
+    {
+      "type": "org.springframework.boot.autoconfigure.jdbc.HikariDriverConfigurationFailureAnalyzer"
+    },
+    {
+      "type": "org.springframework.boot.context.config.ConfigDataLocation[]"
+    },
+    {
+      "type": "org.springframework.boot.context.config.ConfigDataNotFoundAction"
+    },
+    {
+      "type": "org.springframework.boot.context.properties.ConfigurationProperties"
+    },
+    {
+      "type": "org.springframework.boot.context.properties.EnableConfigurationProperties"
+    },
+    {
+      "type": "org.springframework.boot.liquibase.LiquibaseChangelogMissingFailureAnalyzer"
+    },
+    {
+      "type": "org.springframework.boot.logging.java.JavaLoggingSystem.Factory"
+    },
+    {
+      "type": "org.springframework.boot.logging.log4j2.Log4J2LoggingSystem.Factory"
+    },
+    {
+      "type": "org.springframework.boot.logging.logback.LogbackLoggingSystem.Factory"
+    },
+    {
+      "type": "org.springframework.boot.logging.logback.RootLogLevelConfigurator"
+    },
+    {
+      "type": "org.springframework.context.annotation.Bean"
+    },
+    {
+      "type": "org.springframework.context.annotation.ComponentScan"
+    },
+    {
+      "type": "org.springframework.context.annotation.Conditional"
+    },
+    {
+      "type": "org.springframework.context.annotation.Configuration"
+    },
+    {
+      "type": "org.springframework.context.annotation.ConfigurationClassEnhancer$EnhancedConfiguration"
+    },
+    {
+      "type": "org.springframework.context.annotation.Import"
+    },
+    {
+      "type": "org.springframework.context.annotation.ImportRuntimeHints"
+    },
+    {
+      "type": "org.springframework.context.annotation.Lazy"
+    },
+    {
+      "type": "org.springframework.context.annotation.Primary"
+    },
+    {
+      "type": "org.springframework.context.annotation.Scope"
+    },
+    {
+      "type": "org.springframework.core.annotation.AliasFor"
+    },
+    {
+      "type": "org.springframework.core.annotation.Order"
+    },
+    {
+      "type": "org.springframework.hateoas.server.mvc.TypeConstrainedMappingJackson2HttpMessageConverter"
+    },
+    {
+      "type": "org.springframework.http.converter.json.GsonHttpMessageConverter"
+    },
+    {
+      "type": "org.springframework.stereotype.Component"
+    },
+    {
+      "type": "org.springframework.stereotype.Indexed"
+    },
+    {
+      "type": "org.springframework.util.ConcurrentReferenceHashMap$Segment[]"
+    },
+    {
+      "type": "org.springframework.web.client.RestTemplate"
+    },
+    {
+      "type": "org.springframework.web.reactive.DispatcherHandler"
+    },
+    {
+      "type": "org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport"
+    },
+    {
+      "type": "reactor.tools.agent.ReactorDebugAgent"
+    },
+    {
+      "type": "sun.management.VMManagementImpl",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "compTimeMonitoringSupport"
+        },
+        {
+          "name": "currentThreadCpuTimeSupport"
+        },
+        {
+          "name": "objectMonitorUsageSupport"
+        },
+        {
+          "name": "otherThreadCpuTimeSupport"
+        },
+        {
+          "name": "remoteDiagnosticCommandsSupport"
+        },
+        {
+          "name": "synchronizerUsageSupport"
+        },
+        {
+          "name": "threadAllocatedMemorySupport"
+        },
+        {
+          "name": "threadContentionMonitoringSupport"
+        }
+      ]
+    },
+    {
+      "type": "sun.misc.Unsafe",
+      "fields": [
+        {
+          "name": "theUnsafe"
+        }
+      ]
+    },
+    {
+      "type": "sun.security.pkcs12.PKCS12KeyStore",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.pkcs12.PKCS12KeyStore$DualFormatPKCS12",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.DSA$SHA224withDSA",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.DSA$SHA256withDSA",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.JavaKeyStore$DualFormatJKS",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.JavaKeyStore$JKS",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.MD5",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.NativePRNG",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.security.SecureRandomParameters"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.SHA",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.SHA2$SHA224",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.SHA2$SHA256",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.SHA5$SHA384",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.SHA5$SHA512",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.X509Factory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.provider.certpath.PKIXCertPathValidator",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.rsa.PSSParameters",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.rsa.RSAKeyFactory$Legacy",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.rsa.RSAPSSSignature",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.rsa.RSASignature$SHA224withRSA",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.rsa.RSASignature$SHA256withRSA",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.rsa.RSASignature$SHA384withRSA",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.ssl.KeyManagerFactoryImpl$SunX509",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.ssl.SSLContextImpl$DefaultSSLContext",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.ssl.SSLContextImpl$TLSContext",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.ssl.TrustManagerFactoryImpl$PKIXFactory",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.AuthorityInfoAccessExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.AuthorityKeyIdentifierExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.BasicConstraintsExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.CRLDistributionPointsExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.CertificatePoliciesExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.ExtendedKeyUsageExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.KeyUsageExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.NetscapeCertTypeExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.PrivateKeyUsageExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.SubjectAlternativeNameExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.security.x509.SubjectKeyIdentifierExtension",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.Boolean",
+            "java.lang.Object"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "sun.text.resources.cldr.FormatData"
+    },
+    {
+      "type": "sun.text.resources.cldr.FormatData_en"
+    },
+    {
+      "type": "sun.text.resources.cldr.FormatData_en_US"
+    },
+    {
+      "type": "sun.util.resources.cldr.CalendarData"
+    },
+    {
+      "type": "sun.util.resources.cldr.TimeZoneNames"
+    },
+    {
+      "type": "sun.util.resources.cldr.TimeZoneNames_en"
+    },
+    {
+      "type": "sun.util.resources.cldr.TimeZoneNames_en_US"
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.lang.reflect.ParameterizedType",
+          "org.springframework.core.SerializableTypeWrapper$SerializableTypeProxy",
+          "java.io.Serializable"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "java.lang.reflect.WildcardType",
+          "org.springframework.core.SerializableTypeWrapper$SerializableTypeProxy",
+          "java.io.Serializable"
+        ]
+      }
+    },
+    {
+      "type": {
+        "proxy": [
+          "org.springframework.boot.context.properties.ConfigurationProperties"
+        ]
+      }
+    }
+  ],
+  "resources": [
+    {
+      "bundle": "org.eclipse.jgit.internal.JGitText"
+    },
+    {
+      "glob": "META-INF/build-info.properties"
+    },
+    {
+      "glob": "META-INF/extensions.idx"
+    },
+    {
+      "glob": "META-INF/services/ch.qos.logback.classic.spi.Configurator"
+    },
+    {
+      "glob": "META-INF/services/jakarta.validation.spi.ValidationProvider"
+    },
+    {
+      "glob": "META-INF/services/java.net.spi.InetAddressResolverProvider"
+    },
+    {
+      "glob": "META-INF/services/java.net.spi.URLStreamHandlerProvider"
+    },
+    {
+      "glob": "META-INF/services/java.nio.charset.spi.CharsetProvider"
+    },
+    {
+      "glob": "META-INF/services/java.time.zone.ZoneRulesProvider"
+    },
+    {
+      "glob": "META-INF/services/java.util.spi.ResourceBundleControlProvider"
+    },
+    {
+      "glob": "META-INF/services/javax.xml.datatype.DatatypeFactory"
+    },
+    {
+      "glob": "META-INF/services/javax.xml.parsers.SAXParserFactory"
+    },
+    {
+      "glob": "META-INF/services/javax.xml.transform.TransformerFactory"
+    },
+    {
+      "glob": "META-INF/services/kotlin.reflect.jvm.internal.impl.builtins.BuiltInsLoader"
+    },
+    {
+      "glob": "META-INF/services/kotlin.reflect.jvm.internal.impl.km.internal.extensions.MetadataExtensions"
+    },
+    {
+      "glob": "META-INF/services/kotlin.reflect.jvm.internal.impl.resolve.ExternalOverridabilityCondition"
+    },
+    {
+      "glob": "META-INF/services/kotlin.reflect.jvm.internal.impl.util.ModuleVisibilityHelper"
+    },
+    {
+      "glob": "META-INF/services/org.eclipse.jgit.transport.Transport"
+    },
+    {
+      "glob": "META-INF/services/org.eclipse.rdf4j.rio.DatatypeHandler"
+    },
+    {
+      "glob": "META-INF/services/org.eclipse.rdf4j.rio.LanguageHandler"
+    },
+    {
+      "glob": "META-INF/services/org.eclipse.rdf4j.rio.RDFParserFactory"
+    },
+    {
+      "glob": "META-INF/services/org.slf4j.spi.SLF4JServiceProvider"
+    },
+    {
+      "glob": "META-INF/services/org/jline/terminal/provider/exec"
+    },
+    {
+      "glob": "META-INF/services/org/jline/terminal/provider/ffm"
+    },
+    {
+      "glob": "META-INF/services/org/jline/terminal/provider/jansi"
+    },
+    {
+      "glob": "META-INF/services/org/jline/terminal/provider/jna"
+    },
+    {
+      "glob": "META-INF/services/org/jline/terminal/provider/jni"
+    },
+    {
+      "glob": "META-INF/spring.factories"
+    },
+    {
+      "glob": "META-INF/spring.integration.properties"
+    },
+    {
+      "glob": "META-INF/spring/logback-model"
+    },
+    {
+      "glob": "META-INF/spring/logback-pattern-rules"
+    },
+    {
+      "glob": "application-default.properties"
+    },
+    {
+      "glob": "application-default.xml"
+    },
+    {
+      "glob": "application-default.yaml"
+    },
+    {
+      "glob": "application-default.yml"
+    },
+    {
+      "glob": "application.conf"
+    },
+    {
+      "glob": "application.json"
+    },
+    {
+      "glob": "application.properties"
+    },
+    {
+      "glob": "application.xml"
+    },
+    {
+      "glob": "application.yaml"
+    },
+    {
+      "glob": "application.yml"
+    },
+    {
+      "glob": "config/application-default.properties"
+    },
+    {
+      "glob": "config/application-default.xml"
+    },
+    {
+      "glob": "config/application-default.yaml"
+    },
+    {
+      "glob": "config/application-default.yml"
+    },
+    {
+      "glob": "config/application.properties"
+    },
+    {
+      "glob": "config/application.xml"
+    },
+    {
+      "glob": "config/application.yaml"
+    },
+    {
+      "glob": "config/application.yml"
+    },
+    {
+      "glob": "git.properties"
+    },
+    {
+      "glob": "kotlin/annotation/annotation.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/collections/collections.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/concurrent/atomics/atomics.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/coroutines/coroutines.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/enums/enums.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/internal/internal.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/io/io.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/kotlin.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/ranges/ranges.kotlin_builtins"
+    },
+    {
+      "glob": "kotlin/reflect/reflect.kotlin_builtins"
+    },
+    {
+      "glob": "logback-test.scmo"
+    },
+    {
+      "glob": "logback-test.xml"
+    },
+    {
+      "glob": "logback.scmo"
+    },
+    {
+      "glob": "logback.xml"
+    },
+    {
+      "glob": "mozilla/public-suffix-list.txt"
+    },
+    {
+      "glob": "org/apache/hc/client5/version.properties"
+    },
+    {
+      "glob": "org/apache/http/client/version.properties"
+    },
+    {
+      "glob": "org/eclipse/jgit/internal/JGitText*.properties"
+    },
+    {
+      "glob": "org/jline/utils/capabilities.txt"
+    },
+    {
+      "glob": "org/jline/utils/dumb.caps"
+    },
+    {
+      "glob": "reference.conf"
+    },
+    {
+      "glob": "spring.properties"
+    },
+    {
+      "glob": "taxi-cli-files/.vscode/extensions.json"
+    },
+    {
+      "glob": "taxi-cli-files/auth.conf"
+    },
+    {
+      "glob": "taxi-cli-files/connections.conf"
+    },
+    {
+      "glob": "taxi-cli-files/default-git-ignore"
+    },
+    {
+      "glob": "taxi-cli-files/env.conf"
+    },
+    {
+      "glob": "taxi-cli-files/services.conf"
+    },
+    {
+      "glob": "taxi-cli-files/stack.nebula.kts"
+    },
+    {
+      "glob": "taxi-cli-files/workspace.conf"
+    },
+    {
+      "module": "java.base",
+      "glob": "jdk/internal/icu/impl/data/icudt76b/nfc.nrm"
+    },
+    {
+      "module": "java.base",
+      "glob": "jdk/internal/icu/impl/data/icudt76b/nfkc.nrm"
+    },
+    {
+      "module": "java.base",
+      "glob": "jdk/internal/icu/impl/data/icudt76b/uprops.icu"
+    },
+    {
+      "module": "java.base",
+      "glob": "sun/net/idn/uidna.spp"
+    }
+  ],
+  "foreign": {
+    "downcalls": [
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint",
+          "void*"
+        ]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint",
+          "jlong",
+          "void*"
+        ],
+        "options": {
+          "firstVariadicArg": 2
+        }
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint"
+        ]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint",
+          "jint",
+          "void*"
+        ]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "jint",
+          "void*",
+          "jlong"
+        ]
+      },
+      {
+        "returnType": "jint",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "void*",
+          "void*",
+          "void*"
+        ]
+      }
+    ]
+  }
+}

@@ -10,6 +10,7 @@ import lang.taxi.plugins.Plugin
 import lang.taxi.plugins.PluginWithConfig
 import org.pf4j.DefaultPluginManager
 import org.pf4j.PluginManager
+import org.springframework.core.NativeDetector
 import java.io.File
 import kotlin.reflect.KClass
 
@@ -22,11 +23,15 @@ import kotlin.reflect.KClass
  *
  * You should interact with this class, not the plugin manager.
  *
+ * External plugins are jars loaded at runtime, which a native executable can't do. When running as a
+ * native executable ([inNativeImage]), only the built-in plugins are available, and a project that
+ * declares any other plugin fails with [ExternalPluginsNotSupportedException].
  */
 class PluginRegistry(externalPluginProviders: List<ExternalPluginProvider> = emptyList(),
                      internalPlugins: List<InternalPlugin> = emptyList(),
                      requiredPlugins: Map<Artifact, Config> = emptyMap(),
-                     val pluginManager: PluginManager = DefaultPluginManager()) {
+                     val pluginManager: PluginManager = DefaultPluginManager(),
+                     private val inNativeImage: Boolean = NativeDetector.inNativeImage()) {
     val artifacts: Set<Artifact>
     val plugins: List<Plugin>
 
@@ -38,8 +43,13 @@ class PluginRegistry(externalPluginProviders: List<ExternalPluginProvider> = emp
     private val externalPluginProvider: CompositeExternalPluginProvider = CompositeExternalPluginProvider(externalPluginProviders)
 
     val pluginProvidedComponents: List<Any> by lazy {
-        this.pluginManager.getExtensions(ComponentProviderPlugin::class.java)
-                .flatMap { it.comoponents }
+        if (inNativeImage) {
+            // Components come from external plugins, which aren't loaded in a native executable
+            emptyList()
+        } else {
+            this.pluginManager.getExtensions(ComponentProviderPlugin::class.java)
+                    .flatMap { it.comoponents }
+        }
     }
 
     inline fun <reified T> getComponents(): List<T> {
@@ -48,8 +58,12 @@ class PluginRegistry(externalPluginProviders: List<ExternalPluginProvider> = emp
     }
 
     init {
+        if (inNativeImage) {
+            assertNoExternalPluginsRequired(requiredPlugins.keys, internalPlugins)
+        }
 
-        val externalPluginLocations = externalPluginProvider.resolvePlugins(requiredPlugins.keys.toList())
+        // A native executable can't load plugin jars, so there's no point downloading any
+        val externalPluginLocations = if (inNativeImage) emptyMap() else externalPluginProvider.resolvePlugins(requiredPlugins.keys.toList())
         this.artifacts = externalPluginLocations.keys + internalPlugins.map { it.artifact }
 
         val externalPlugins = loadRemotePlugins(externalPluginLocations.values)
@@ -79,6 +93,10 @@ class PluginRegistry(externalPluginProviders: List<ExternalPluginProvider> = emp
     }
 
     private fun loadRemotePlugins(remotePlugins: Iterable<File>): List<Plugin> {
+        if (inNativeImage) {
+            // The plugin manager loads jars at runtime, which a native executable can't do
+            return emptyList()
+        }
         remotePlugins.forEach {
             log().info("Loading plugin at ${it.toPath()}")
             pluginManager.loadPlugin(it.toPath())
@@ -95,6 +113,13 @@ class PluginRegistry(externalPluginProviders: List<ExternalPluginProvider> = emp
         }
     }
 
+    private fun assertNoExternalPluginsRequired(requiredArtifacts: Iterable<Artifact>, internalPlugins: List<InternalPlugin>) {
+        val externalArtifacts = requiredArtifacts.filterNot { requiredArtifact -> internalPlugins.any { it.artifact.satisfies(requiredArtifact) } }
+        if (externalArtifacts.isNotEmpty()) {
+            throw ExternalPluginsNotSupportedException(externalArtifacts)
+        }
+    }
+
     private fun assertAllArtifactsSatisfied(requiredArtifacts: Iterable<Artifact>) {
         val unsatisfiedArtifacts = requiredArtifacts.filterNot { requiredArtifact -> this.artifacts.any { it.satisfies(requiredArtifact) } }
         if (unsatisfiedArtifacts.isNotEmpty()) {
@@ -103,3 +128,12 @@ class PluginRegistry(externalPluginProviders: List<ExternalPluginProvider> = emp
     }
 
 }
+
+/**
+ * Thrown when a project declares plugins that aren't built in to the CLI, and the CLI is running as a native executable,
+ * which can't load plugin jars.
+ */
+class ExternalPluginsNotSupportedException(val artifacts: List<Artifact>) : RuntimeException(
+    "This project's taxi.conf declares plugins that aren't built in to taxi: ${artifacts.joinToString(", ")}. " +
+        "This copy of taxi is a native executable, which can't load plugins."
+)
