@@ -150,7 +150,7 @@ internal class TermNames(
       return derivedNamespaces.getOrPut(base to iri.namespace) {
          val prefix = graph.prefixFor(iri.namespace)
          val wanted = "$base.${namespacePart(prefix ?: lastSegmentOf(iri.namespace)) ?: "vocabulary"}"
-         val namespace = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted$it" }.first { it !in derivedNamespaces.values }
+         val namespace = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted$it" }.first { it !in derivedNamespaces.values && it !in profile.namespaces.values }
          val vocabularySource = prefix?.let { "the prefix $it: the source files declare" } ?: "the last part of the namespace IRI"
          report.add(ReportCode.NAMESPACE_DERIVED, iri.namespace, detail = "named after $vocabularySource, under $base (from $baseSource)", taxiName = namespace)
          namespace
@@ -186,8 +186,11 @@ internal class TermNames(
    private fun lockedName(key: String, declarationKind: DeclarationKind): String? {
       if (key in profile.names) return null
       val locked = lock?.lookup(key) ?: return null
+      val lockedNamespace = QualifiedName.from(locked.name).namespace
       // A name in no namespace comes from an import made before every term was given a namespace, so isn't kept
-      if (QualifiedName.from(locked.name).namespace.isEmpty()) return null
+      if (lockedNamespace.isEmpty()) return null
+      // A namespace the profile now maps the term to wins over the lock, as an explicit name does
+      profile.namespaceFor(key)?.let { mapped -> if (mapped != lockedNamespace) return null }
       return locked.name.takeIf { locked.kind == declarationKind }
    }
 

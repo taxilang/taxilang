@@ -66,6 +66,15 @@ class UnmappedNamespacesSpec : DescribeSpec({
       }
    }
 
+   it("numbers a derived namespace the profile already maps another namespace IRI to") {
+      val result = import(
+         "<https://other.example/terms/Thing> a owl:Class .",
+         acmeProfile.copy(defaultNamespace = "qudt", namespaces = acmeProfile.namespaces + ("https://mapped.example/" to "qudt.terms"))
+      )
+      result.shouldCompileWithoutErrors()
+      result.document.concept("qudt.terms2.Thing")
+   }
+
    describe("the namespace's base") {
       it("is the profile's defaultNamespace, when set") {
          val result = import(bondWithDescription, acmeProfile.copy(defaultNamespace = "acme.vocab"))
@@ -96,6 +105,15 @@ class UnmappedNamespacesSpec : DescribeSpec({
          // Defined by no loaded ontology, so in the shared package, imported/shared
          result.document.type("shared.dcterms.Description")
       }
+   }
+
+   it("moves a locked term when the profile now maps its namespace") {
+      val first = import(bondWithDescription)
+      first.document.type("qudt.dcterms.Description")
+      val result = import(bondWithDescription, acmeProfile.copy(namespaces = acmeProfile.namespaces + (dcterms to "acme.dc")), lock = first.lock)
+      result.shouldCompileWithoutErrors()
+      result.document.type("acme.dc.Description")
+      result.changes!!.changes.single { it.name == "acme.dc.Description" }.change shouldBe ChangeKind.RENAMED
    }
 
    it("doesn't keep a name in no namespace from an earlier import's lock file") {
