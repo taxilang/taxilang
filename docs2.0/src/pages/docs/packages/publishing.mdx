@@ -41,7 +41,7 @@ are present in the local cache.
 Dependencies are either fetched from git, or from a specified artifact registry (like Nexus) you to specify the repository to download it from:
 
 
-For more details on how to define dependencies, and configure repositories to download them from, see [here](/language-reference/taxi-projects/#the-taxiconf-file).
+For more details on how to define dependencies, and configure repositories to download them from, see [here](/docs/packages/taxi-projects#the-taxiconf-file).
 
 <Callout>
 If you're editing your `taxi.conf` file in VSCode using our plugin, saving changes to your `taxi.conf` will trigger the download of any dependencies as soon as you save the file.
@@ -199,7 +199,7 @@ publishToRepository: {
 }
 ```
 
-Credentials can be stored elsewhere, following the rules for `taxi.conf` merging, as discussed [here](/language-reference/taxi-projects/#the-taxiconf-file).
+Credentials can be stored elsewhere, following the rules for `taxi.conf` merging, as discussed [here](/docs/packages/taxi-projects#the-taxiconf-file).
 
 Having configured a repository to publish to, running `taxi publish` from the directory with your `taxi.conf` file will trigger the deployment:
 
