@@ -1,0 +1,25 @@
+<assembly
+   xmlns="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2"
+   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+   xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.2
+  http://maven.apache.org/xsd/assembly-1.1.2.xsd">
+
+   <!-- The zip of the native binary. It has the same layout as the zip of the Java version (taxi/bin/taxi),
+        which is the layout SDKMAN and Homebrew expect. -->
+   <id>native</id>
+   <formats>
+      <format>zip</format>
+   </formats>
+   <baseDirectory>taxi</baseDirectory>
+   <files>
+      <file>
+         <source>target/taxi</source>
+         <outputDirectory>bin</outputDirectory>
+         <fileMode>0755</fileMode>
+      </file>
+      <file>
+         <source>../LICENSE</source>
+         <outputDirectory>.</outputDirectory>
+      </file>
+   </files>
+</assembly>

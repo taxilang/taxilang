@@ -18,6 +18,8 @@
       <app.main.class>lang.taxi.cli.TaxiCli</app.main.class>
       <app.distribution.directory>${project.build.directory}/distributions/app</app.distribution.directory>
       <jline.version>3.29.0</jline.version>
+      <!-- Names the zip of the native binary. Set to the real platform by the native-platform-* profiles below -->
+      <native.platform>unknown-platform</native.platform>
    </properties>
    <dependencies>
       <dependency>
@@ -285,6 +287,95 @@
       </plugins>
    </build>
    <profiles>
+      <!-- Builds the CLI as a GraalVM native executable at target/taxi, so it runs without a JVM:
+             ./mvnw -Pnative -DskipTests package -pl taxi-cli
+           Needs a GraalVM JDK (with native-image) as JAVA_HOME. The spring-boot-starter-parent's
+           native profile (activated by the same -Pnative) runs Spring's AOT processing and adds
+           library metadata from the GraalVM reachability metadata repository. Metadata for the
+           rest of the CLI's dependencies lives in
+           src/main/resources/META-INF/native-image/org.taxilang/taxi-cli/.
+           The JVM distribution (target/taxi.zip) is still built alongside the native one. -->
+      <profile>
+         <id>native</id>
+         <build>
+            <plugins>
+               <plugin>
+                  <groupId>org.graalvm.buildtools</groupId>
+                  <artifactId>native-maven-plugin</artifactId>
+                  <configuration>
+                     <imageName>taxi</imageName>
+                     <mainClass>${app.main.class}</mainClass>
+                     <buildArgs>
+                        <!-- Plugin repositories, taxi.conf dependencies and the Orbital start script are fetched over http(s) -->
+                        <buildArg>--enable-url-protocols=http,https</buildArg>
+                        <!-- Show the full cause when the image build fails, rather than a one-line summary -->
+                        <buildArg>-H:+ReportExceptionStackTraces</buildArg>
+                        <!-- jline loads its native terminal library at runtime. Same reason as the
+                             extraJvmArguments above: without it every command prints a JDK warning -->
+                        <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
+                     </buildArgs>
+                  </configuration>
+                  <executions>
+                     <execution>
+                        <id>build-native</id>
+                        <goals>
+                           <goal>compile-no-fork</goal>
+                        </goals>
+                        <phase>package</phase>
+                     </execution>
+                  </executions>
+               </plugin>
+               <!-- Zips the binary as target/taxi-cli-<version>-<platform>.zip, which is what gets published.
+                    Listed after the native-maven-plugin, so it runs once the binary has been built. -->
+               <plugin>
+                  <artifactId>maven-assembly-plugin</artifactId>
+                  <executions>
+                     <execution>
+                        <id>make-native-assembly</id>
+                        <phase>package</phase>
+                        <goals>
+                           <goal>single</goal>
+                        </goals>
+                        <configuration>
+                           <descriptors>
+                              <descriptor>src/main/assembly/native.xml</descriptor>
+                           </descriptors>
+                           <finalName>taxi-cli-${project.version}-${native.platform}</finalName>
+                           <appendAssemblyId>false</appendAssemblyId>
+                           <attach>false</attach>
+                        </configuration>
+                     </execution>
+                  </executions>
+               </plugin>
+            </plugins>
+         </build>
+      </profile>
+      <!-- The platform a native binary is built for is the one the build runs on.
+           The names are the ones JReleaser uses (see jreleaser.yml). -->
+      <profile>
+         <id>native-platform-osx-aarch_64</id>
+         <activation>
+            <os>
+               <family>mac</family>
+               <arch>aarch64</arch>
+            </os>
+         </activation>
+         <properties>
+            <native.platform>osx-aarch_64</native.platform>
+         </properties>
+      </profile>
+      <profile>
+         <id>native-platform-linux-x86_64</id>
+         <activation>
+            <os>
+               <name>linux</name>
+               <arch>amd64</arch>
+            </os>
+         </activation>
+         <properties>
+            <native.platform>linux-x86_64</native.platform>
+         </properties>
+      </profile>
       <profile>
          <id>sdkman</id>
          <build>
