@@ -64,7 +64,8 @@ data class GeneratedPackage(
  * - By default there's one package per `owl:Ontology`, named `<packageOrganisation>/<last part of the ontology IRI>`.
  *   The profile's `packages` setting groups ontology modules into packages instead.
  * - A term belongs to the package of the ontology that defines it (`rdfs:isDefinedBy`), or failing that, the ontology
- *   whose IRI is the longest prefix of the term's IRI.  Terms that match no ontology go in the default package.
+ *   whose IRI is the longest prefix of the term's IRI.  Terms that match no ontology go in the default package,
+ *   `<packageOrganisation>/shared` unless the profile sets `defaultPackage`.
  * - A package's version comes from `owl:versionInfo` when it reads as a version number (`2026.3` becomes `2026.3.0`),
  *   otherwise from the profile.
  * - A package depends on the packages whose declarations it refers to, on the packages of the ontologies its ontologies
@@ -104,7 +105,10 @@ internal class Packaging(
    }
 
    private val plans: List<PackagePlan> = planPackages()
-   private val defaultPackage: String = profile.defaultPackage ?: plans.first().name
+   /**
+    * The package for terms no loaded ontology defines: the profile's `defaultPackage`, or else `<packageOrganisation>/shared`.
+    */
+   private val defaultPackage: String = profile.defaultPackage ?: "${profile.packageOrganisation}/shared"
 
    private fun planPackages(): List<PackagePlan> {
       if (profile.packages.isNotEmpty()) {

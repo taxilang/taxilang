@@ -266,7 +266,7 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `source.language` | Labels and definitions in this language become docs. Text with no language counts too. Defaults to `en`. |
 | `namespaces` | Maps each ontology namespace to a Taxi namespace. |
 | `defaultNamespace` | The namespace that terms from ontology namespaces not listed in `namespaces` are written under. See [Terms from other vocabularies](#terms-from-other-vocabularies). |
-| `defaultPackage` | The package for terms that no loaded ontology defines. |
+| `defaultPackage` | The package for terms that no loaded ontology defines. Defaults to `<packageOrganisation>/shared`. |
 | `packages` | Groups ontology modules into packages. Without it, there's one package per `owl:Ontology`. |
 | `version` | The package version when `owl:versionInfo` isn't a version number. |
 | `names` | Gives a term a name of your choice. This always wins. |

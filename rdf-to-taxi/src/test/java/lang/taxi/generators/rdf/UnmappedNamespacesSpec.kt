@@ -93,8 +93,8 @@ class UnmappedNamespacesSpec : DescribeSpec({
          result.shouldCompileWithoutErrors()
          // Defined by the party ontology, so in the party package
          result.document.concept("party.roles.Role")
-         // Defined by no loaded ontology, so in the default package, the first one
-         result.document.type("fi.dcterms.Description")
+         // Defined by no loaded ontology, so in the shared package, imported/shared
+         result.document.type("shared.dcterms.Description")
       }
    }
 

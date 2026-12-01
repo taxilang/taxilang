@@ -73,7 +73,7 @@ class RealOntologiesSpec : DescribeSpec({
 
       it("writes terms from namespaces the profile doesn't map under the name of their package, named after their prefix") {
          val typeNames = result.document.types.map { it.qualifiedName }
-         typeNames.shouldContainAll("actuscontracttermmapping.mvf.VocabularyEntry", "actuscontracttermmapping.wgs84_pos.Lat")
+         typeNames.shouldContainAll("shared.mvf.VocabularyEntry", "shared.wgs84_pos.Lat")
          typeNames.filter { QualifiedName.from(it).namespace.isEmpty() }.shouldBeEmpty()
       }
       it("produces the same report counts as last time") {

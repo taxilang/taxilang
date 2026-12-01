@@ -95,7 +95,7 @@ data class RdfImportProfile(
     */
    val packageOrganisation: String = "imported",
    /**
-    * The package for terms that no ontology in the loaded files defines.  When not set, the first package by name is used.
+    * The package for terms that no ontology in the loaded files defines.  When not set, `<packageOrganisation>/shared` is used.
     */
    val defaultPackage: String? = null,
    /**
