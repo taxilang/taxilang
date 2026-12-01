@@ -27,7 +27,11 @@ class PackagePublisher(
    }
 
    // TODO: Can we remove releaseType?
-   fun publish(projectBasePath: Path, releaseType: ReleaseType? = null) {
+   /**
+    * Uploads the project's package to its publishToRepository.
+    * @return true when the upload succeeded. A failed upload is logged
+    */
+   fun publish(projectBasePath: Path, releaseType: ReleaseType? = null): Boolean {
       val (project,bundle) = createBundle(projectBasePath)
       val publishToRepository = project.publishToRepository
          ?: error("Cannot publish without a publishToRepository defined")
@@ -38,13 +42,17 @@ class PackagePublisher(
       try {
          val response = service.upload(bundle.zip.toFile(), bundle.taxiConfFile, project)
          val statusCode = response.status.code
-         if (statusCode in 200..299) {
+         return if (statusCode in 200..299) {
             log().info("Artifact uploaded successfully")
+            true
          } else {
             log().error("Failed to upload artifact: ${response.status} - ${response.bodyString()}")
+            false
          }
       } catch (error: Exception) {
-         log().error("Failed to upload", error)
+         log().error("Failed to upload artifact to ${publishToRepository.url}: ${error.message ?: error::class.simpleName}")
+         log().debug("Failed to upload artifact", error)
+         return false
       }
 
    }

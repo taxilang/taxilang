@@ -2,6 +2,10 @@ package lang.taxi.cli.commands
 
 import com.beust.jcommander.Parameter
 import com.beust.jcommander.Parameters
+import lang.taxi.cli.CliOptions
+import lang.taxi.cli.CommandFailedException
+import lang.taxi.cli.UsageException
+import lang.taxi.cli.utils.Terminals
 import lang.taxi.cli.utils.log
 import lang.taxi.cli.utils.readLineOrNull
 import lang.taxi.generators.TaxiEnvironment
@@ -12,8 +16,10 @@ import java.net.URI
 
 @Component
 @Parameters(commandDescription = "Downloads and runs the Orbital start script to launch a local developers instance of Orbital")
-class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellCommand {
+class InitOrbitalCommand(private val prompt: LineReader, private val options: CliOptions) : ProjectlessShellCommand {
    override val name: String = "orbital"
+
+   override val examples = listOf("taxi orbital", "taxi orbital --yes --version 0.36.0")
 
    // Null means "don't set ORBITAL_VERSION": the start script then uses its own default tag, so
    // `taxi orbital` and `curl ... | bash` launch the same build (ORB-1252). Previously this was
@@ -35,7 +41,7 @@ class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellComma
    @Parameter(
       names = ["-y", "--yes"],
       required = false,
-      description = "Skip the confirmation prompt and run the start script immediately."
+      description = "Skip the confirmation prompt and run the start script immediately. Needed when there's no terminal to confirm on (eg., in a script)"
    )
    var skipConfirmation: Boolean = false
 
@@ -47,7 +53,7 @@ class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellComma
       log().info("   curl -sSL $scriptUrl | bash")
 
       if (!skipConfirmation) {
-         confirm()
+         confirm(inTerminal = Terminals.isInteractive)
       }
 
       log().info("Downloading start script from $scriptUrl")
@@ -65,19 +71,28 @@ class InitOrbitalCommand(private val prompt: LineReader) : ProjectlessShellComma
       val exitCode = process.waitFor()
 
       if (exitCode != 0) {
-         log().error("The Orbital start script exited with code $exitCode")
+         // Exits with the script's own exit code, so a script running taxi orbital sees why it failed
+         throw CommandFailedException("The Orbital start script failed, with exit code $exitCode.", exitCode = exitCode)
       }
    }
 
    /**
-    * Waits for the user to press enter. When stdin is not an interactive terminal there is
-    * nobody to ask, so this carries on rather than crashing with an EndOfFileException.
+    * Waits for the user to press enter. The start script is downloaded from the internet and starts
+    * Docker containers, so it's only run without asking when --yes is given. When there's nobody to ask
+    * (no terminal, as when a script or an agent runs taxi, or --quiet) it fails, saying to pass --yes.
     */
-   internal fun confirm() {
-      val answer = prompt.readLineOrNull("Press enter to continue (or Ctrl+C to cancel)... ")
-      if (answer == null) {
-         log().info("stdin is not an interactive terminal - continuing without confirmation")
+   internal fun confirm(inTerminal: Boolean) {
+      val whyNotConfirmed = when {
+         options.quietMode -> "prompting is turned off (--quiet)"
+         !inTerminal -> "there's no terminal to confirm on"
+         prompt.readLineOrNull("Press enter to continue (or Ctrl+C to cancel)... ") == null -> "stdin was closed"
+         else -> return
       }
+      throw UsageException(
+         "Didn't run the Orbital start script: it needs confirming, and $whyNotConfirmed.",
+         name,
+         hint = "To run it without confirming, pass --yes: taxi orbital --yes"
+      )
    }
 
    /**

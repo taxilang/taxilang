@@ -1,5 +1,6 @@
 package lang.taxi.cli.smoke
 
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.junit.jupiter.api.Test
 
@@ -33,9 +34,19 @@ class VersionSmokeIT {
    fun `set-version rejects a version that isn't semver`(cli: TaxiCli) {
       val project = cli.project { taxiConf(name = "demo/versions", version = "0.1.0") }
 
-      cli.taxi("set-version", "banana", dir = project)
-         .shouldFail()
-         .output.shouldContain("banana is not a valid version.")
+      val result = cli.taxi("set-version", "banana", dir = project).shouldFail(2)
+      result.stderr.shouldContain("banana is not a valid version. Use a semantic version, such as 1.2.0.")
+      // Printed once, without a stack trace
+      result.output.split("banana is not a valid version").size.shouldBe(2)
       project.resolve("taxi.conf").text().shouldContain("version: 0.1.0")
+   }
+
+   @Test
+   fun `version-bump says which parts of the version can be bumped`(cli: TaxiCli) {
+      val project = cli.project { taxiConf(name = "demo/versions", version = "0.1.0") }
+
+      cli.taxi("version-bump", "sideways", dir = project)
+         .shouldFail(2)
+         .stderr.shouldContain("Can't bump the 'sideways' part of the version. Use major, minor or patch.")
    }
 }

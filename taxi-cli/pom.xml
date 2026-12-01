@@ -18,6 +18,11 @@
       <app.main.class>lang.taxi.cli.TaxiCli</app.main.class>
       <app.distribution.directory>${project.build.directory}/distributions/app</app.distribution.directory>
       <jline.version>3.29.0</jline.version>
+      <!-- Guava before 33.5 uses sun.misc.Unsafe in AbstractFuture, and from JDK 24 (JEP 498) that printed a
+           four line "terminally deprecated method in sun.misc.Unsafe" warning on every build, from both the
+           Java version and the native binary. 33.5 uses VarHandles instead. A JVM option to hide the warning
+           (sun-misc-unsafe-memory-access) isn't an option for the Java version, as JDK 21 won't start with it. -->
+      <guava.version>33.5.0-jre</guava.version>
       <!-- Names the zip of the native binary. Set to the real platform by the native-platform-* profiles below -->
       <native.platform>unknown-platform</native.platform>
    </properties>

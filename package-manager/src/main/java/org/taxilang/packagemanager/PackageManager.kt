@@ -104,7 +104,8 @@ class PackageManager(
    }
 
    override fun fetchDependencies(projectConfig: TaxiPackageProject): List<TaxiPackageProject> {
-      log().info("Fetching dependencies for ${projectConfig.identifier.id}")
+      // Downloads are logged as they happen, so this is only of interest when debugging
+      log().debug("Fetching dependencies for ${projectConfig.identifier.id}")
       val request = buildDependencyRequest(projectConfig)
       val result = try {
          repositorySystem.collectDependencies(repositorySystemSession, request)

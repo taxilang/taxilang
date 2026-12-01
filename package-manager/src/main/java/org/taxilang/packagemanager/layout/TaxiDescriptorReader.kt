@@ -52,7 +52,7 @@ class TaxiDescriptorReader(
          request.requestContext
       )
       return try {
-         log().info("Attempting to resolve ${resolveRequest.artifact}")
+         log().debug("Attempting to resolve ${resolveRequest.artifact}")
          val resolveResult = artifactResolver.resolveArtifact(session, resolveRequest)
          val project = TaxiProjectLoader(resolveResult.artifact.file.toPath())
             .load()

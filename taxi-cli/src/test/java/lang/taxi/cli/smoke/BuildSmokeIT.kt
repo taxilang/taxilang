@@ -1,8 +1,11 @@
 package lang.taxi.cli.smoke
 
 import io.kotest.matchers.paths.shouldExist
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
+import kotlin.io.path.createDirectories
 
 @SmokeTest("build")
 class BuildSmokeIT {
@@ -16,7 +19,7 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `reports compilation errors with their location, and exits with 1`(cli: TaxiCli) {
+   fun `reports compilation errors as path, line and column, and exits with 1`(cli: TaxiCli) {
       val project = cli.project {
          taxiConf(name = "demo/errors")
          file(
@@ -29,9 +32,64 @@ class BuildSmokeIT {
          )
       }
       val result = cli.taxi("build", dir = project).shouldFail(1)
-      result.output.shouldContain("bad.taxi(2,9) Name is not a defined type")
-      result.output.shouldContain("bad.taxi(3,21) Strng is not a defined type")
-      result.output.shouldContain("Failed to compile the taxi project")
+      result.stderr.shouldContain("src/bad.taxi:2:10: error: Name is not a defined type")
+      result.stderr.shouldContain("src/bad.taxi:3:22: error: Strng is not a defined type")
+      result.stderr.trim().lines().last().shouldBe("Build failed: 2 errors")
+   }
+
+   @Test
+   fun `a source directory that doesn't exist fails the build, naming the directory and the setting`(cli: TaxiCli) {
+      val project = cli.project { file("taxi.conf", "name: demo/missing\nversion: 0.1.0\nsourceRoot: srcs/") }
+      val result = cli.taxi("build", dir = project).shouldFail(1)
+      result.stderr.shouldContain("The source directory 'srcs/' doesn't exist (looked for ${project.resolve("srcs")}). It's set by sourceRoot in taxi.conf.")
+      result.output.shouldNotContain("Compilation succeeded")
+   }
+
+   @Test
+   fun `an empty source directory builds, with a warning`(cli: TaxiCli) {
+      val project = cli.project { taxiConf(name = "demo/empty") }
+      project.resolve("src").createDirectories()
+      val result = cli.taxi("build", dir = project).shouldSucceed()
+      result.stderr.shouldContain("No sources were found at")
+      result.stdout.shouldContain("Compilation succeeded")
+   }
+
+   @Test
+   fun `a plugin setting the plugin doesn't have is warned about`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(
+            name = "demo/kotlin", more = """
+            plugins: {
+               taxi/kotlin: {
+                  outputPth: "kotlin"
+               }
+            }
+         """
+         )
+         file("src/people.taxi", "type PersonName inherits String")
+      }
+      cli.taxi("build", dir = project)
+         .shouldSucceed()
+         .stderr.shouldContain("Plugin @taxi/kotlin has no setting called 'outputPth', so it's ignored. Its settings are: ")
+   }
+
+   @Test
+   fun `a dependency that can't be found fails the build without a stack trace`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(
+            name = "demo/app", more = """
+            dependencies: {
+               demo/not-installed: 0.1.0
+            }
+         """
+         )
+         file("src/app.taxi", "type CustomerId inherits String")
+      }
+      val result = cli.taxi("build", dir = project).shouldFail(1)
+      result.stderr.shouldContain("Could not find artifact demo:not-installed")
+      result.stderr.shouldContain("Build failed: couldn't fetch the dependencies of demo/app/0.1.0.")
+      result.output.shouldNotContain("\tat ")
+      result.output.shouldNotContain("Failed to execute CommandLineRunner")
    }
 
    @Test

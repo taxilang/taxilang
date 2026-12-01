@@ -78,6 +78,51 @@ Taxi's compiler and language generators are extensible and pluggable.
 
 You can leverage our existing plugins to generate code, or author your own.  Read more about plugins [here](/taxi-cli/plugins-intro/).
 
+## Using the CLI
+
+### Help and version
+
+```bash
+taxi --help            # the commands, and the options for taxi as a whole
+taxi build --help      # one command's options (also: taxi help build, taxi build -h)
+taxi --version         # the version of taxi (also: taxi version)
+```
+
+### Options for every command
+
+These options work with every command, before or after it (`taxi -d build` and `taxi build -d` are the same):
+
+| Option              | Usage                                                                     |
+|:--------------------|:--------------------------------------------------------------------------|
+| `-p`, `--project`   | The directory of the taxi project. Defaults to the current directory      |
+| `-f`, `--file`      | The project file, in the project directory. Defaults to `taxi.conf`       |
+| `-d`, `--debug`     | Print debug logging, and the full stack trace when something fails        |
+| `-q`, `--quiet`     | Don't prompt for input, and only print warnings, errors and the result    |
+
+In quiet mode, a command that would prompt for a value instead fails, naming the option to pass.
+
+### Output and exit codes
+
+Results go to stdout, and warnings and errors go to stderr. Output is only coloured when it's going to a terminal,
+and never when the `NO_COLOR` environment variable is set.
+
+Compiler errors and warnings are printed as `path:line:column: severity: message`, with the path relative to the
+project, followed by a summary:
+
+```text
+src/people.taxi:3:10: error: Nme is not a defined type. Was expecting to see a recognized type name here
+Build failed: 1 error
+```
+
+When something fails, taxi prints what went wrong (and usually what to do about it), without a stack trace.
+Run the command again with `--debug` to see the stack trace. It's also written to `.taxi/debug.log`.
+
+| Exit code | Meaning                                                                                  |
+|:----------|:-----------------------------------------------------------------------------------------|
+| `0`       | Success                                                                                  |
+| `1`       | The command failed (including a build with compilation errors)                           |
+| `2`       | The command line was wrong: an unknown command or option, or a missing or invalid value  |
+
 ## Command reference
 
 ### init
@@ -109,7 +154,7 @@ taxi init --group demo --name hello-world --includeOrbital false
 ```
 
 Note that `--includeOrbital` takes an explicit `true` or `false` (`--includeOrbital=false` also works).
-When stdin is not an interactive terminal, prompts that have a default use it, and prompts that
+When stdin is not an interactive terminal, or with `--quiet`, prompts that have a default use it, and prompts that
 don't (`--group`, `--name`) fail with a message naming the option to pass.
 
 A new `taxi.conf` has now been created, as follows:
@@ -159,8 +204,7 @@ This command updates the version defined in the `taxi.conf` with to `$newVersion
 eg:
 
 ```bash
-$  taxi-hello-world taxi set-version 0.2.3
-Taxi version 0.10.4
+$ taxi set-version 0.2.3
 Version updated from 0.1.0 to 0.2.3
 ```
 
@@ -190,11 +234,12 @@ When a project is published, only the following artifacts are added:
 
 No other content is added.
 
+If the upload fails, or `taxi.conf` has no `publishToRepository`, the command fails (exit code `1`).
+
 eg:
 
 ```bash
 $ taxi publish
-Taxi Dev version @680c65b
 Adding file /sample-project/taxi.conf
 Adding file /sample-project/src/Test-enum.taxi
 Publishing package taxi/sample/0.3.0 from /tmp/sample-0.3.0.zip to http://localhost:8081/
@@ -219,6 +264,15 @@ A `docker-compose.yml` file is created locally, configured to use `latest`.  You
 ```bash
 taxi orbital -v 0.14.0
 ```
+
+The start script is downloaded from the internet, so `taxi orbital` asks you to confirm before running it.
+When there's no terminal to confirm on (for example, in a script), it doesn't run the script unless you pass `--yes` (or `-y`):
+
+```bash
+taxi orbital --yes
+```
+
+If the start script fails, `taxi orbital` exits with the script's exit code.
 
 Note that if a `docker-compose.yml` already exists, then it is not overridden.  You can change this by passing `-f` or `--force`.
 

@@ -40,11 +40,11 @@ class CommandCoverageIT {
    }
 
    /**
-    * In `taxi --help`, each command is listed under "Commands:", indented by four spaces, followed by its description.
-    * Its options and usage are indented further.
+    * In `taxi --help`, each command is listed under "Commands:", indented by two spaces, followed by its description.
+    * A description that doesn't fit on one line continues on the next, indented further.
     */
    private fun commandsListedIn(help: String): Set<String> {
-      val commandLine = Regex("^ {4}([a-z][a-z-]*)\\s")
+      val commandLine = Regex("^ {2}([a-z][a-z-]*)\\s")
       return help.lineSequence()
          .dropWhile { it.trim() != "Commands:" }
          .mapNotNull { commandLine.find(it)?.groupValues?.get(1) }

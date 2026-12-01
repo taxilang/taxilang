@@ -27,6 +27,15 @@ class InitSmokeIT {
    }
 
    @Test
+   fun `says what to do next`(cli: TaxiCli) {
+      val project = cli.project()
+      val result = cli.taxi("init", "--group", "demo", "--name", "hello-world", "--includeOrbital", "false", dir = project)
+         .shouldSucceed()
+      result.stdout.shouldContain("Created project demo/hello-world in $project")
+      result.stdout.shouldContain("Next, put your .taxi files in src, and run 'taxi build'.")
+   }
+
+   @Test
    fun `reads answers to its prompts from stdin`(cli: TaxiCli) {
       val project = cli.project()
       // group, name, version, source directory (default), include Orbital
@@ -40,7 +49,7 @@ class InitSmokeIT {
    @Test
    fun `fails with a clear message when a required answer is missing and there's no stdin`(cli: TaxiCli) {
       val project = cli.project()
-      val result = cli.taxi("init", dir = project).shouldFail()
+      val result = cli.taxi("init", dir = project).shouldFail(2)
       result.output.shouldContain("No value provided for 'Project group (eg., com.acme)' and stdin is not an interactive terminal. Pass it with --group")
       project.resolve("taxi.conf").shouldNotExist()
    }

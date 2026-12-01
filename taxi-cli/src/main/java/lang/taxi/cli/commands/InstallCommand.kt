@@ -2,6 +2,7 @@ package lang.taxi.cli.commands
 
 import com.beust.jcommander.Parameters
 import lang.taxi.cli.utils.log
+import lang.taxi.cli.utils.resultLog
 import lang.taxi.generators.TaxiEnvironment
 import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.packages.ImporterConfig
@@ -20,7 +21,7 @@ class InstallCommand (private val buildCommand: BuildCommand) : ProjectShellComm
       log().info("Installing ${environment.project.identifier.id}")
       val packageManager = createPackageManager(environment)
       val installedPath = packageManager.bundleAndInstall(environment.projectRoot, environment.project)
-      log().info("Installed  ${environment.project.identifier.id} at $installedPath")
+      resultLog.info("Installed  ${environment.project.identifier.id} at $installedPath")
    }
 
    private fun createPackageManager(environment: TaxiEnvironment): PackageManager {
