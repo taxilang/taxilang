@@ -185,6 +185,104 @@ build-ts-codegen-tools-macos:
       paths:
          - 'taxiql-codegen/taxiql-codegen-cli/target/macos/taxiql-codegen-cli'
 
+# Native builds of the taxi CLI, so it can be installed and run without Java.
+# Each job builds the binary for the platform it runs on, checks that it runs, and keeps
+# taxi-cli/target/taxi-cli-<version>-<platform>.zip. On tags, publish-taxi-cli-native uploads the zips.
+.taxi-cli-native:
+   stage: build
+   only:
+      - tags
+      - master
+      - develop
+   variables:
+      # Two steps, as -Pnative must only apply to taxi-cli, not to the modules it depends on
+      NATIVE_DEPS_OPTS: "-s .mvn/ci-settings.xml --batch-mode install -pl taxi-cli -am -DskipTests"
+      NATIVE_BUILD_OPTS: "-s .mvn/ci-settings.xml --batch-mode package -pl taxi-cli -Pnative -DskipTests"
+
+build-taxi-cli-native-linux:
+   extends: .taxi-cli-native
+   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/vegardit/graalvm-maven:latest-java25
+   script:
+      - mvn $NATIVE_DEPS_OPTS
+      - mvn $NATIVE_BUILD_OPTS
+      - taxi-cli/native-smoke-test.sh taxi-cli/target/taxi
+   artifacts:
+      paths:
+         - 'taxi-cli/target/taxi-cli-*-linux-x86_64.zip'
+
+build-taxi-cli-native-macos:
+   extends: .taxi-cli-native
+   tags:
+      - saas-macos-medium-m1
+   image: macos-26-xcode-26
+   variables:
+      # Download the Maven wrapper and distribution from Google's Maven Central mirror (see .mvn/ci-settings.xml)
+      MVNW_REPOURL: "https://maven-central.storage-download.googleapis.com/maven2"
+   script:
+      # Install GraalVM directly. (SDKMAN needs Bash 4+, but macOS ships Bash 3.2)
+      - curl -sSfL -o graalvm.tar.gz https://download.oracle.com/graalvm/25/latest/graalvm-jdk-25_macos-aarch64_bin.tar.gz
+      - mkdir -p "$HOME/graalvm"
+      - tar -xzf graalvm.tar.gz -C "$HOME/graalvm" --strip-components=1
+      - rm graalvm.tar.gz
+      - export JAVA_HOME="$HOME/graalvm/Contents/Home"
+      - export PATH="$JAVA_HOME/bin:$PATH"
+      - java -version
+      - ./mvnw $NATIVE_DEPS_OPTS
+      - ./mvnw $NATIVE_BUILD_OPTS
+      - taxi-cli/native-smoke-test.sh taxi-cli/target/taxi
+   artifacts:
+      paths:
+         - 'taxi-cli/target/taxi-cli-*-osx-aarch_64.zip'
+
+# Uploads the native taxi CLI zips to repo.orbitalhq.com, next to the Java zip of the same release:
+#   release/org/taxilang/taxi-cli/<version>/taxi-cli-<version>-<platform>.zip
+# This is where install.sh (docs2.0/public/install.sh), SDKMAN and Homebrew download them from.
+publish-taxi-cli-native:
+   stage: deploy
+   only:
+      - tags
+   dependencies:
+      - build-taxi-cli-native-linux
+      - build-taxi-cli-native-macos
+   script:
+      - |
+         for PLATFORM in linux-x86_64 osx-aarch_64; do
+            mvn -s .mvn/ci-settings.xml --batch-mode --non-recursive deploy:deploy-file \
+               -Dfile="taxi-cli/target/taxi-cli-${CI_COMMIT_TAG}-${PLATFORM}.zip" \
+               -DgroupId=org.taxilang -DartifactId=taxi-cli -Dversion="${CI_COMMIT_TAG}" \
+               -Dclassifier="${PLATFORM}" -Dpackaging=zip -DgeneratePom=false \
+               -DrepositoryId=repo.orbitalhq.com -Durl=s3://repo.orbitalhq.com/release -Daws.region=eu-west-2
+         done
+
+# Tells package managers about the release, using JReleaser (see taxi-cli/jreleaser.yml).
+# SDKMAN serves the native binary where there is one, and the Java zip everywhere else, so this needs
+# the native zips (publish-taxi-cli-native) and the Java zip (publish-maven-central) to be uploaded first.
+# TAXI_CLI_PACKAGERS chooses the package managers. Add brew once the tap repository
+# (gitlab.com/taxi-lang/homebrew-tap) exists and GITLAB_TOKEN can push to it: "sdkman,brew"
+release-taxi-cli-packages:
+   stage: deploy
+   only:
+      - tags
+   needs:
+      - job: publish-taxi-cli-native
+      - job: publish-maven-central
+        artifacts: true
+      - job: build-taxi-cli-native-linux
+        artifacts: true
+      - job: build-taxi-cli-native-macos
+        artifacts: true
+   variables:
+      TAXI_CLI_PACKAGERS: "sdkman"
+      JRELEASER_GITLAB_TOKEN: $GITLAB_TOKEN
+      JRELEASER_SDKMAN_CONSUMER_KEY: $SDKMAN_CONSUMER_KEY
+      JRELEASER_SDKMAN_CONSUMER_TOKEN: $SDKMAN_CONSUMER_TOKEN
+   script:
+      - 'mvn -s .mvn/ci-settings.xml --batch-mode -f taxi-cli/pom.xml org.jreleaser:jreleaser-maven-plugin:1.27.0:publish -Djreleaser.packagers=$TAXI_CLI_PACKAGERS'
+   artifacts:
+      when: always
+      paths:
+         - 'taxi-cli/target/jreleaser/trace.log'
+
 .npm-install-sync-pom: &npm-install-sync-pom
    - cd sync-pom-version
    - npm i

@@ -32,7 +32,13 @@ class TaxiCli {
          }
          enableDebugLoggingIfAppropriate(bootOptions)
          val app = SpringApplication(TaxiCli::class.java)
+         // Spring works out the main class from the call stack, which finds this companion object
+         // rather than TaxiCli. Ahead-of-time processing (used by the native executable) names its
+         // generated code after TaxiCli, so set it explicitly.
+         app.setMainApplicationClass(TaxiCli::class.java)
          app.setBannerMode(Banner.Mode.OFF)
+         // Spring's "Starting TaxiCli..." lines are noise in a CLI
+         app.setLogStartupInfo(false)
          app.run(*args)
       }
 
