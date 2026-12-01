@@ -76,9 +76,10 @@ internal class TermNames(
    private val report: ImportReportBuilder,
    private val graph: OntologyGraph,
    /**
-    * The name of the package for terms no ontology defines.  Only asked for when a term needs a namespace the profile doesn't give.
+    * The name of the package for terms no ontology defines.  Unless the profile sets `defaultNamespace`, terms it doesn't map are
+    * written under a namespace named after this package.
     */
-   private val defaultPackage: () -> String,
+   private val defaultPackage: String,
    /**
     * The names given by the previous import.  A term keeps its locked name, unless the profile names it explicitly,
     * or it has become a different kind of declaration.
@@ -135,9 +136,8 @@ internal class TermNames(
       if (profile.defaultNamespace.isNotEmpty()) {
          profile.defaultNamespace to "from defaultNamespace"
       } else {
-         val packageName = defaultPackage()
-         val part = namespacePart(packageName.substringAfterLast('/')) ?: "ontology"
-         part to "from the default package $packageName (set defaultNamespace to choose another)"
+         val part = namespacePart(defaultPackage.substringAfterLast('/')) ?: "ontology"
+         part to "from the default package $defaultPackage (set defaultNamespace to choose another)"
       }
    }
 
