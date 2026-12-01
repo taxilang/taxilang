@@ -73,23 +73,27 @@ class UnmappedNamespacesSpec : DescribeSpec({
          result.document.concept("acme.fi.Bond").members.single().type.qualifiedName shouldBe "acme.vocab.dcterms.Description"
       }
 
-      it("is otherwise the last part of the default package's name, and the report says so") {
+      it("is otherwise the last part of the name of the package the term is written into, and the report says so") {
          val result = import(bondWithDescription, acmeProfile.copy(defaultPackage = "acme/shared-vocab"))
          val reported = result.report.entries(ReportCode.NAMESPACE_DERIVED).single()
          reported.taxiName shouldBe "sharedvocab.dcterms"
          reported.detail!! shouldContain "acme/shared-vocab"
       }
 
-      it("comes from the first package when the import writes several, and the profile doesn't say") {
+      it("follows each term's package when the import writes several") {
          val result = import(
             """
             <https://ontology.acme.example/fi/> a owl:Ontology .
             <https://ontology.acme.example/party/> a owl:Ontology .
+            <https://other.example/roles/Role> a owl:Class ; rdfs:isDefinedBy <https://ontology.acme.example/party/> .
             $bondWithDescription
             """,
             acmeProfile
          )
          result.shouldCompileWithoutErrors()
+         // Defined by the party ontology, so in the party package
+         result.document.concept("party.roles.Role")
+         // Defined by no loaded ontology, so in the default package, the first one
          result.document.type("fi.dcterms.Description")
       }
    }

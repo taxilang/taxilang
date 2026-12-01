@@ -288,8 +288,8 @@ another package in the same schema declares the same name.
 
 Instead, each such vocabulary gets a namespace of its own, `<base>.<vocabulary>`:
 
-- `base` is `defaultNamespace`, when it's set. Otherwise it's the last part of the default package's name: `taxonomies/qudt` gives `qudt`.
-  The default package is `defaultPackage`, or the first package the import writes, by ontology IRI. The report says which base was used, so you can set `defaultNamespace` if you'd prefer another.
+- `base` is the last part of the name of the package the term is written into, as its `taxi.conf` names it: `taxonomies/qudt` gives `qudt`.
+  Set `defaultNamespace` to use one base for every such term instead. The report says which base each namespace got.
 - `vocabulary` is the prefix the ontology files declare for the vocabulary's namespace (`@prefix dcterms:` in Turtle, `xmlns:dcterms=` in RDF/XML).
   When the files declare several prefixes for it, the first one wins. When they declare none, it's the last part of the namespace IRI.
 

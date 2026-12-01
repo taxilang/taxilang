@@ -71,7 +71,7 @@ class RealOntologiesSpec : DescribeSpec({
          result.document.types.map { it.qualifiedName }.shouldContain("omg.commons.Identifier")
       }
 
-      it("writes terms from namespaces the profile doesn't map under the default package's name, named after their prefix") {
+      it("writes terms from namespaces the profile doesn't map under the name of their package, named after their prefix") {
          val typeNames = result.document.types.map { it.qualifiedName }
          typeNames.shouldContainAll("actuscontracttermmapping.mvf.VocabularyEntry", "actuscontracttermmapping.wgs84_pos.Lat")
          typeNames.filter { QualifiedName.from(it).namespace.isEmpty() }.shouldBeEmpty()

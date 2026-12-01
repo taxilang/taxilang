@@ -9,6 +9,7 @@ import lang.taxi.types.Concept
 import lang.taxi.types.ObjectType
 import lang.taxi.types.Type
 import lang.taxi.writers.ConfigWriter
+import org.eclipse.rdf4j.model.IRI
 import org.eclipse.rdf4j.model.Literal
 import org.eclipse.rdf4j.model.vocabulary.OWL
 import org.eclipse.rdf4j.model.vocabulary.RDFS
@@ -103,10 +104,7 @@ internal class Packaging(
    }
 
    private val plans: List<PackagePlan> = planPackages()
-   /**
-    * The package for terms no ontology defines: the profile's `defaultPackage`, or else the first package.
-    */
-   val defaultPackage: String = profile.defaultPackage ?: plans.first().name
+   private val defaultPackage: String = profile.defaultPackage ?: plans.first().name
 
    private fun planPackages(): List<PackagePlan> {
       if (profile.packages.isNotEmpty()) {
@@ -124,6 +122,11 @@ internal class Packaging(
          PackagePlan(name, listOf(header.iri))
       }
    }
+
+   /**
+    * The name of the package a term is written into.
+    */
+   fun packageOfTerm(term: IRI): String = packageFor(term.stringValue(), mutableListOf())
 
    /**
     * The package a term belongs to.  [unassigned] collects terms that match no ontology, so they can be reported together.

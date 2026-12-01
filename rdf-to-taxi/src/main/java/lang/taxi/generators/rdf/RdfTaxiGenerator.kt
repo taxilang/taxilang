@@ -123,7 +123,7 @@ private class OntologyImport(
    private val report = ImportReportBuilder()
    private val text = TermText(graph, profile.source.language)
    private val packaging = Packaging(graph, text, profile, report)
-   private val names = TermNames(profile, text, report, graph, packaging.defaultPackage, previousLock)
+   private val names = TermNames(profile, text, report, graph, packaging, previousLock)
    private val unstated = profile.unstatedCardinality.cardinality
 
    fun run(sourceNames: List<String>, schemaWriter: SchemaWriter): RdfImportResult {

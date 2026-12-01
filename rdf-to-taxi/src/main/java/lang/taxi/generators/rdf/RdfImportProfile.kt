@@ -51,7 +51,7 @@ data class RdfImportProfile(
     * The namespace that terms whose IRI doesn't match any entry in [namespaces] are written under.
     * Each such ontology namespace gets its own namespace inside it, named after the prefix the source files declare
     * for it: with `fibo`, `dct:description` is written as `fibo.dct.Description`.
-    * Empty means the last part of the default package's name is used instead (eg: `qudt` for `taxonomies/qudt`).
+    * Empty means each term's base is the last part of the name of the package it's written into (eg: `qudt` for `taxonomies/qudt`).
     */
    val defaultNamespace: String = "",
    /**
