@@ -4,7 +4,7 @@ import com.beust.jcommander.Parameters
 import lang.taxi.cli.utils.resultLog
 import lang.taxi.generators.TaxiProjectEnvironment
 import org.springframework.stereotype.Component
-import org.taxilang.packagemanager.repository.nexus.PackagePublisher
+import org.taxilang.packagemanager.TaxiPackageBundler
 import kotlin.io.path.copyTo
 
 @Component
@@ -13,8 +13,7 @@ class PackageProjectCommand  : ProjectShellCommand {
    override val name: String = "package"
 
    override fun execute(environment: TaxiProjectEnvironment) {
-      val publisher = PackagePublisher(credentials = environment.project.credentials)
-      val (project,bundle) = publisher.createBundle(environment.projectRoot)
+      val bundle = TaxiPackageBundler.createBundle(environment.projectRoot, environment.project.identifier)
       val targetPath = environment.projectRoot.resolve(bundle.zip.fileName)
       bundle.zip.copyTo(targetPath)
       resultLog.info("Project package created at $targetPath")

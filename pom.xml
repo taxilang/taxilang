@@ -94,10 +94,25 @@
       <zip4j.version>2.11.5</zip4j.version>
 
       <taxi.version>${project.version}</taxi.version>
-      <testcontainers.version>1.19.3</testcontainers.version>
       <reactor-bom.version>2023.0.0</reactor-bom.version>
       <commons-io.version>2.17.0</commons-io.version>
+      <!-- taxihub's API (its request and response types, error codes and request rules) -->
+      <taxihub-api.version>0.1.0-SNAPSHOT</taxihub-api.version>
    </properties>
+
+   <repositories>
+      <!-- Orbital's snapshots, for taxihub-api. Read over https, without credentials -->
+      <repository>
+         <id>orbital-snapshots</id>
+         <url>https://repo.orbitalhq.com/snapshot</url>
+         <releases>
+            <enabled>false</enabled>
+         </releases>
+         <snapshots>
+            <enabled>true</enabled>
+         </snapshots>
+      </repository>
+   </repositories>
 
    <dependencies>
       <dependency>
@@ -179,6 +194,18 @@
 
    <dependencyManagement>
       <dependencies>
+         <!-- The jar's own core-types is excluded, so this reactor's core-types is used instead -->
+         <dependency>
+            <groupId>com.orbitalhq.taxihub</groupId>
+            <artifactId>taxihub-api</artifactId>
+            <version>${taxihub-api.version}</version>
+            <exclusions>
+               <exclusion>
+                  <groupId>org.taxilang</groupId>
+                  <artifactId>core-types</artifactId>
+               </exclusion>
+            </exclusions>
+         </dependency>
          <dependency>
             <groupId>commons-io</groupId>
             <artifactId>commons-io</artifactId>

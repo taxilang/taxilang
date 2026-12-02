@@ -1,71 +1,147 @@
 package lang.taxi.cli.smoke
 
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
+import com.orbitalhq.taxihub.contract.JobError
+import com.orbitalhq.taxihub.contract.JobStatusResponse
+import com.orbitalhq.taxihub.contract.JobStep
+import com.orbitalhq.taxihub.contract.PublishAccepted
+import com.orbitalhq.taxihub.contract.PublishRequest
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import lang.taxi.cli.smoke.LocalHttpServer.Response
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.revwalk.RevCommit
 import org.junit.jupiter.api.Test
+import java.nio.file.Path
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Publishes to servers started by the test, standing in for a Nexus package repository and TaxiHub.
+ * Publishes a project to a server started by the test that stands in for taxihub, from a git repository
+ * created in the project's directory. Also publishes a plugin to TaxiHub.
  */
 @SmokeTest("publish", "publish-plugin")
 class PublishSmokeIT {
 
-   private fun TaxiCli.projectPublishingTo(repositoryUrl: String) = project {
-      taxiConf(
-         name = "demo/pub", more = """
-         publishToRepository: {
-            url: "$repositoryUrl"
-            settings: { repositoryName: taxi }
-         }
-      """
-      )
-      file("src/a.taxi", "type Foo inherits String")
-   }
-
    @Test
-   fun `publish uploads the package and its taxi conf to the repository`(cli: TaxiCli) {
-      LocalHttpServer { Response(201) }.use { repository ->
-         cli.taxi("publish", dir = cli.projectPublishingTo(repository.url))
-            .shouldSucceed()
-            .output.shouldContain("Artifact uploaded successfully")
+   fun `publishes a tagged commit to taxihub, and prints each step`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "clone", "compile", "commit"))).use { hub ->
+         val (project, commit) = cli.gitProject(hub)
+         // --debug, to check the token isn't printed even then
+         val result = cli.taxi("publish", "--debug", dir = project, env = token).shouldSucceed()
 
-         repository.requests.map { it.toString() }.shouldContainExactly(
-            "PUT /repository/taxi/demo/pub/0.1.0/pub-0.1.0.zip",
-            "PUT /repository/taxi/demo/pub/0.1.0/taxi.conf",
+         result.stdout.shouldContain(
+            """
+            Publishing demo/pub 0.1.0 to ${hub.url}
+              repository  $ORIGIN
+              tag         v0.1.0 (commit ${commit.name.take(7)})
+              path        .
+            """.trimIndent()
          )
-         repository.requests.last().body.decodeToString().shouldContain("name: demo/pub")
+         result.stdout.shouldContain("Compilation succeeded")
+         result.stdout.shouldContain("✓ clone\n✓ compile\n✓ commit\n")
+         result.stdout.shouldContain("Published demo/pub 0.1.0\n  ${hub.url}/p/demo/pub/0.1.0")
+         result.output.shouldNotContain("thp_smoke")
+         project.resolve(".taxi/debug.log").text().shouldNotContain("thp_smoke")
+
+         hub.requests.map { it.toString() }.shouldContainExactly("POST /v1/packages/demo/pub/versions", "GET /v1/jobs/job-1")
+         hub.requests.forEach { it.headers["authorization"].shouldBe("Bearer thp_smoke") }
+         json.readValue<PublishRequest>(hub.requests.first().body)
+            .shouldBe(PublishRequest("0.1.0", ORIGIN, ".", "v0.1.0", commit.name, commit.tree.name))
       }
    }
 
    @Test
-   fun `publish fails when the repository can't be reached`(cli: TaxiCli) {
-      // Nothing listens on port 1
-      val result = cli.taxi("publish", dir = cli.projectPublishingTo("http://127.0.0.1:1/")).shouldFail(1)
-      result.stderr.shouldContain("Failed to upload artifact")
-      result.stderr.shouldContain("Publishing demo/pub/0.1.0 failed.")
-      result.output.shouldNotContain("\tat ")
-   }
-
-   @Test
-   fun `publish fails when the repository rejects the upload`(cli: TaxiCli) {
-      LocalHttpServer { Response(403, "Not allowed") }.use { repository ->
-         cli.taxi("publish", dir = cli.projectPublishingTo(repository.url))
-            .shouldFail(1)
-            .stderr.shouldContain("Failed to upload artifact")
+   fun `a job that fails to compile shows the compiler's messages`(cli: TaxiCli) {
+      val diagnostic = mapOf("severity" to "ERROR", "message" to "Strin is not defined", "sourceName" to "src/a.taxi", "line" to 1, "char" to 18)
+      val error = JobError("COMPILE_FAILED", "Compilation failed with 1 error(s)", false, mapOf("diagnostics" to listOf(diagnostic)))
+      FakeHub(jobs = listOf(job("failed", "clone", failedStep = "compile", error = error))).use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         val result = cli.taxi("publish", dir = project, env = token).shouldFail(1)
+         result.stdout.shouldContain("✓ clone\n✗ compile\n")
+         result.stderr.shouldContain("COMPILE_FAILED: Compilation failed with 1 error(s)\n  src/a.taxi:1:19: error: Strin is not defined")
+         result.stderr.shouldContain("Fix the errors, commit, and tag the new commit before publishing again.")
+         result.output.shouldNotContain("\tat ")
       }
    }
 
    @Test
-   fun `publish without a repository to publish to says how to add one`(cli: TaxiCli) {
-      val project = cli.project {
-         taxiConf(name = "demo/pub")
-         file("src/a.taxi", "type Foo inherits String")
+   fun `--dry-run asks taxihub to check the version without recording it`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "compile", dryRun = true))).use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         val result = cli.taxi("publish", "--dry-run", dir = project, env = token).shouldSucceed()
+         result.stdout.shouldContain("Dry run passed: taxihub would publish demo/pub 0.1.0. Nothing was recorded.")
+         hub.requests.first().toString().shouldBe("POST /v1/packages/demo/pub/versions:validate")
       }
-      val result = cli.taxi("publish", dir = project).shouldFail(1)
-      result.stderr.shouldContain("There's nowhere to publish to: taxi.conf has no publishToRepository setting.")
-      result.stderr.shouldContain("Add one, eg: publishToRepository: {")
+   }
+
+   @Test
+   fun `--dry-run and --no-wait can't be used together`(cli: TaxiCli) {
+      FakeHub().use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         cli.taxi("publish", "--dry-run", "--no-wait", dir = project).shouldFail(2)
+            .stderr.shouldContain("--dry-run and --no-wait can't be used together")
+      }
+   }
+
+   @Test
+   fun `--tag publishes a tag with any name`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, tag = "release-1")
+         cli.taxi("publish", "--tag", "release-1", dir = project, env = token).shouldSucceed()
+         json.readValue<PublishRequest>(hub.requests.first().body).tag.shouldBe("release-1")
+      }
+   }
+
+   @Test
+   fun `--repository gives taxihub a different URL to clone`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, origin = null)
+         cli.taxi("publish", "--repository", "https://git.example.com/demo/other.git", dir = project, env = token).shouldSucceed()
+         json.readValue<PublishRequest>(hub.requests.first().body).repository.shouldBe("https://git.example.com/demo/other")
+      }
+   }
+
+   @Test
+   fun `--no-wait returns once taxihub has accepted the request`(cli: TaxiCli) {
+      FakeHub().use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         cli.taxi("publish", "--no-wait", dir = project, env = token).shouldSucceed()
+            .stdout.shouldContain("taxihub accepted demo/pub 0.1.0 (job job-1)\n  ${hub.url}/p/demo/pub")
+         hub.requests.map { it.toString() }.shouldContainExactly("POST /v1/packages/demo/pub/versions")
+      }
+   }
+
+   @Test
+   fun `--timeout stops waiting`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("running", "clone", running = "compile"))).use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         val result = cli.taxi("publish", "--timeout", "1s", dir = project, env = token).shouldFail(1)
+         result.stderr.shouldContain("Stopped waiting for taxihub after 1s. Its job (job-1) carries on: see ${hub.url}/p/demo/pub")
+         result.stderr.shouldContain("Wait longer with --timeout, eg: --timeout 10m")
+      }
+   }
+
+   @Test
+   fun `compiles locally first, unless --skip-local-build is given`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, source = "type Foo inherits Strin")
+         val result = cli.taxi("publish", dir = project, env = token).shouldFail(1)
+         result.output.shouldContain("src/a.taxi:1:")
+         result.stderr.shouldContain("Build failed: 1 error")
+         hub.requests.shouldBeEmpty()
+
+         cli.taxi("publish", "--skip-local-build", dir = project, env = token).shouldSucceed()
+            .output.shouldNotContain("Compilation")
+         hub.requests.first().toString().shouldBe("POST /v1/packages/demo/pub/versions")
+      }
    }
 
    @Test
@@ -92,9 +168,83 @@ class PublishSmokeIT {
             .output.shouldContain("Released version 1.0.0 with id of acme/thing/1.0.0")
 
          val upload = taxiHub.requests.single()
-         upload.toString().shouldContain("POST /projects/acme/thing/releases/1.0.0")
+         upload.toString().shouldBe("POST /projects/acme/thing/releases/1.0.0")
          upload.contentType!!.shouldContain("multipart/form-data")
          upload.body.decodeToString().shouldContain("not really a jar")
       }
    }
+
+   private val token = mapOf("TAXIHUB_TOKEN" to "thp_smoke")
+
+   /**
+    * A project publishing to [hub], committed to a new git repository in its directory, and tagged with
+    * [tag]. [origin] is the repository's origin remote, when not null.
+    */
+   private fun TaxiCli.gitProject(
+      hub: FakeHub,
+      tag: String = "v0.1.0",
+      origin: String? = ORIGIN,
+      source: String = "type Foo inherits String",
+   ): Pair<Path, RevCommit> {
+      val project = project {
+         taxiConf(name = "demo/pub", more = """publishToRepository: { name: taxihub, url: "${hub.url}" }""")
+         file("src/a.taxi", source)
+      }
+      val person = PersonIdent("Smoke Test", "smoke@example.com")
+      Git.init().setDirectory(project.toFile()).setInitialBranch("main").call().use { git ->
+         git.add().addFilepattern(".").call()
+         val commit = git.commit().setMessage("Version 0.1.0").setAuthor(person).setCommitter(person).setSign(false).call()
+         git.tag().setName(tag).setAnnotated(false).call()
+         origin?.let {
+            git.repository.config.setString("remote", "origin", "url", it)
+            git.repository.config.save()
+         }
+         return project to commit
+      }
+   }
+
+   /** A job in [state], whose [succeeded] steps have finished, followed by a [failedStep] or a [running] one */
+   private fun job(
+      state: String,
+      vararg succeeded: String,
+      failedStep: String? = null,
+      running: String? = null,
+      error: JobError? = null,
+      dryRun: Boolean = false,
+   ): JobStatusResponse {
+      val steps = succeeded.map { JobStep(it, JobStep.SUCCEEDED) } +
+         listOfNotNull(failedStep?.let { JobStep(it, JobStep.FAILED) }, running?.let { JobStep(it, JobStep.RUNNING) })
+      return JobStatusResponse(
+         id = "job-1", state = state, attempt = 1, `package` = "demo/pub", version = "0.1.0", dryRun = dryRun,
+         createdAt = Instant.now(), error = error, steps = steps
+      )
+   }
+
+   companion object {
+      /** Never cloned: taxihub isn't real here */
+      const val ORIGIN = "https://git.example.com/demo/pub"
+
+      val json = jacksonObjectMapper().registerModule(JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+   }
+}
+
+/**
+ * Stands in for taxihub: accepts a publish as job `job-1`, and answers each request for the job with the
+ * next of [jobs] (repeating the last).
+ */
+private class FakeHub(private val jobs: List<JobStatusResponse> = emptyList()) : AutoCloseable {
+   private val jobRequests = AtomicInteger()
+   private val server = LocalHttpServer { request ->
+      when {
+         request.method == "POST" -> answer(202, PublishAccepted("job-1", "/v1/jobs/job-1"))
+         request.path == "/v1/jobs/job-1" && jobs.isNotEmpty() -> answer(200, jobs[minOf(jobRequests.getAndIncrement(), jobs.lastIndex)])
+         else -> Response(404)
+      }
+   }
+   val url: String get() = server.url
+   val requests: List<LocalHttpServer.Request> get() = server.requests
+
+   private fun answer(status: Int, body: Any) = Response(status, PublishSmokeIT.json.writeValueAsBytes(body), "application/json")
+
+   override fun close() = server.close()
 }

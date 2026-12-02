@@ -100,23 +100,25 @@
          <artifactId>http4k-client-apache</artifactId>
          <version>${http4k.version}</version>
       </dependency>
+      <!-- taxihub's API: the types its publish endpoints read and write, and its request rules -->
+      <dependency>
+         <groupId>com.orbitalhq.taxihub</groupId>
+         <artifactId>taxihub-api</artifactId>
+      </dependency>
+      <!-- Reads and writes taxihub's JSON into taxihub-api's classes -->
+      <dependency>
+         <groupId>com.fasterxml.jackson.module</groupId>
+         <artifactId>jackson-module-kotlin</artifactId>
+      </dependency>
+      <dependency>
+         <groupId>com.fasterxml.jackson.datatype</groupId>
+         <artifactId>jackson-datatype-jsr310</artifactId>
+      </dependency>
 
       <dependency>
          <groupId>org.apache.maven</groupId>
          <artifactId>maven-resolver-provider</artifactId>
          <version>4.0.0-rc-5</version>
-      </dependency>
-      <dependency>
-         <groupId>org.testcontainers</groupId>
-         <artifactId>testcontainers</artifactId>
-         <version>${testcontainers.version}</version>
-         <scope>test</scope>
-      </dependency>
-      <dependency>
-         <groupId>org.testcontainers</groupId>
-         <artifactId>junit-jupiter</artifactId>
-         <version>${testcontainers.version}</version>
-         <scope>test</scope>
       </dependency>
       <dependency>
          <groupId>com.google.guava</groupId>

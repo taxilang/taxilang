@@ -1800,6 +1800,12 @@
       "allDeclaredFields": true
     },
     {
+      "type": "lang.taxi.cli.commands.PublishProjectCommand",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "lang.taxi.cli.commands.SetVersionCommand",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,

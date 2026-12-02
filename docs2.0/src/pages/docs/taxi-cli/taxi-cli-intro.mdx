@@ -249,29 +249,41 @@ Version updated from 0.1.0 to 0.2.3
 taxi publish
 ```
 
-Publishes the current project to the repository defined in the `publishToRepository` of the `taxi.conf` file.
+Publishes a version of the project to the taxihub named by `publishToRepository` in `taxi.conf`.
+Nothing is uploaded: taxihub is told which tag of which git repository holds the version, and clones, checks and compiles it itself.
+So the version must be tagged in git (as `v<version>` or `<version>`) on the current commit, and the tag pushed.
 
-This involves creating a zip file from the current project, and uploading it to the configured repository.
+| Option               | Usage                                                                                       |
+|:---------------------|:--------------------------------------------------------------------------------------------|
+| `--dry-run`          | Ask taxihub to run every check, but record nothing                                          |
+| `--tag <name>`       | Publish this tag, instead of `v<version>` or `<version>`. It must be on the current commit   |
+| `--repository <url>` | The https URL taxihub clones, instead of the `origin` remote                                |
+| `--no-wait`          | Don't wait for taxihub to finish. Prints the job's id and the package's page instead        |
+| `--timeout <time>`   | How long to wait for taxihub: a number of seconds, minutes or hours, eg: `90s`, `10m` or `1h`. The default is `5m` |
+| `--skip-local-build` | Don't compile the project before publishing                                                 |
 
-When a project is published, only the following artifacts are added:
-
- * The `taxi.conf` file at the root of the project
- * All `*.taxi` files present in the configured `sourceRoot`
-
-No other content is added.
-
-If the upload fails, or `taxi.conf` has no `publishToRepository`, the command fails (exit code `1`).
+The token comes from the `TAXIHUB_TOKEN` environment variable, a CI job's identity token (see [Publishing from CI](/docs/packages/publishing#publishing-from-ci)), or a `credentials` entry in `~/.taxi/taxi.conf`, in that order.
 
 eg:
 
 ```bash
+$ git tag v1.2.0 && git push origin v1.2.0
 $ taxi publish
-Adding file /sample-project/taxi.conf
-Adding file /sample-project/src/Test-enum.taxi
-Publishing package taxi/sample/0.3.0 from /tmp/sample-0.3.0.zip to http://localhost:8081/
-Will attempt to publish to http://localhost:8081/repository/taxi/taxi/sample/0.3.0/sample-0.3.0.zip using basic auth credentials supplied
-Artifact uploaded successfully
+Compilation succeeded
+Publishing acme/orders 1.2.0 to https://hub.example.com
+  repository  https://github.com/acme/orders
+  tag         v1.2.0 (commit 9f3c1e2)
+  path        .
+✓ clone
+✓ dependencies
+✓ compile
+✓ commit
+Published acme/orders 1.2.0
+  https://hub.example.com/p/acme/orders/1.2.0
 ```
+
+The command exits with `0` when the version is published (or already was), or a dry run passed, and `1` when anything fails.
+See [Publishing to a taxihub](/docs/packages/publishing#publishing-to-a-taxihub) for the setup, and what the failures mean.
 
 ### orbital
 
@@ -322,7 +334,7 @@ so that other projects on the machine can depend on it.
 taxi package
 ```
 
-Creates a zip of the project in the project's directory, without publishing it. It contains the same files that `taxi publish` uploads.
+Creates a zip of the project in the project's directory. It contains `taxi.conf` and the `.taxi` files in `sourceRoot`.
 
 ### import
 

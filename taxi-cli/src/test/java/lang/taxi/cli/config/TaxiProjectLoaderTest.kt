@@ -22,7 +22,8 @@ class TaxiProjectLoaderTest {
       project.repositories.should.have.size(1)
 
       // Test deserialzation of repository properties
-      project.publishToRepository!!.settings["repositoryName"].should.equal("taxi")
+      project.publishToRepository!!.type.should.equal("taxihub")
+      project.publishToRepository!!.url.should.equal("http://localhost:9022/")
    }
 
    @Test
