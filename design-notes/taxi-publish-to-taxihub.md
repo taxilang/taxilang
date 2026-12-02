@@ -2,7 +2,7 @@
 title: taxi publish for taxihub
 description: How taxi publish publishes a tagged git commit to a taxihub instance, now that Nexus support is removed.
 status: proposed
-updated: 2026-12-01
+updated: 2026-12-02
 tags: [cli, taxihub, packages]
 ---
 
@@ -60,6 +60,7 @@ sequenceDiagram
 |---|---|---|
 | [N-01](#n-01) | Nexus support is removed | :status[proposed] |
 | [N-02](#n-02) | Reading packages from a hub | :status[proposed] |
+| [N-03](#n-03) | The public hub becomes the default | :status[deferred] |
 | [P-01](#p-01) | One command, one kind of repository | :status[proposed] |
 | [P-02](#p-02) | Configuration in `taxi.conf` | :status[proposed] |
 | [P-03](#p-03) | Flags | :status[proposed] |
@@ -112,6 +113,27 @@ For a dependency `acme/orders` at `1.2.0`, the CLI fetches two files from each h
 These are the read paths the hub already serves. The `taxi` segment is fixed. The Nexus code put the
 repository's `name` there, so a hub only worked when the entry happened to be named `taxi`; that is
 fixed by this change. `settings` is not used.
+
+### N-03 · The public hub becomes the default
+
+:status[deferred]
+
+Once the public hub is live, a dependency written as a bare name is fetched from it without any
+`repositories` entry, the way Maven Central and npm work:
+
+```hocon
+dependencies: {
+   "acme/orders": "1.2.0"                      // the public hub
+   "acme/pricing": "github:acme/pricing#1.0.0" // still fetched from git
+}
+```
+
+- A `repositories` entry is then only needed for another hub: a company's own, a test instance or
+  one running locally.
+- The `github:` and `gitlab:` forms keep working, for packages that are not on a hub.
+
+Until then nothing is assumed: a project lists every hub it reads from, and any URL works.
+Whether `taxi publish` also defaults to the public hub is a separate question, [X-02](#x-02).
 
 ## The command
 
