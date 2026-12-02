@@ -154,6 +154,15 @@ class TaxihubPublisherTest {
    }
 
    @Test
+   fun `sends an http or file repository URL, as a hub running locally may accept them`() {
+      hub.publish = Answer(200, mapOf("idempotent" to true))
+      listOf("http://localhost:3000/acme/orders", "file:///repos/acme/orders").forEach { url ->
+         publish(PublishOptions(Duration.ofSeconds(10), repository = url))
+         hubJson.readValue<PublishRequest>(hub.requests.last().body).repository.shouldBe(url)
+      }
+   }
+
+   @Test
    fun `uses the tag of a CI job`() {
       repo.tag("release-1")
       environment = environment + ("CI_COMMIT_TAG" to "release-1")
