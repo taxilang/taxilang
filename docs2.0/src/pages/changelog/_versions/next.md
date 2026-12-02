@@ -1,11 +1,14 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-12-01
+releaseDate: 2026-12-02
 title: next release notes
 ---
 ## next
-2026-12-01
+2026-12-02
+
+* feat(cli)!: publish to taxihub, and remove Nexus support ([a9ff438](https://gitlab.com/taxi-lang/taxi-lang/commit/a9ff43881e67539263c04cc503bf11b9efe42b39))
+
 
 ### Bug Fixes
 
@@ -27,6 +30,16 @@ title: next release notes
 * **rdf-to-taxi:** import object properties as relationships concepts take part in (ORBI-73) ([bb64b9e](https://gitlab.com/taxi-lang/taxi-lang/commit/bb64b9e25a5169c3ddf6be27e98c55671097160a))
 * **rdf-to-taxi:** import OWL/RDF ontologies as Taxi packages (ORBI-73) ([e0ff7e6](https://gitlab.com/taxi-lang/taxi-lang/commit/e0ff7e62c45a123b1877de2166ad4c0e494e2df4))
 * **rdf-to-taxi:** write unmapped vocabularies in their own namespace (ORBI-73) ([91be57f](https://gitlab.com/taxi-lang/taxi-lang/commit/91be57fd647db64a09faa90c2194e7eb43d0f8a2))
+
+
+### BREAKING CHANGES
+
+* Nexus repositories are no longer supported, for reading
+or publishing. A repository's type now defaults to taxihub. A
+credentials entry must hold a token; username and password are no
+longer accepted.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
 
 
 
