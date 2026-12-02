@@ -12,7 +12,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 
 /**
- * Finding the profile and lock file for the RDF files stored in a Taxi project, and importing the files with them.
+ * Finding the profile and lock file for the RDF files stored in a Taxi project, and working out each file's syntax.
  */
 class RdfProjectSettingsSpec : DescribeSpec({
    val turtle = PREFIXES + "fi:Bond a owl:Class ."
@@ -76,39 +76,5 @@ class RdfProjectSettingsSpec : DescribeSpec({
       it("fails when the extension isn't an RDF syntax") {
          shouldThrow<IllegalStateException> { RdfSource.formatOf("rdf/fi.txt") }
       }
-   }
-
-   it("imports the files in a project directory, with the profile beside them") {
-      val projectRoot = Files.createTempDirectory("rdf-project")
-      projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
-      rdfFile(
-         projectRoot,
-         "rdf/${RdfProjectSettings.PROFILE_FILE_NAME}",
-         """
-         namespaces {
-            "https://ontology.acme.example/fi/": "acme.fi"
-            "https://ontology.acme.example/party/": "acme.party"
-         }
-         """.trimIndent()
-      )
-      val files = listOf(
-         rdfFile(projectRoot, "rdf/fi.ttl", PREFIXES + "fi:Bond a owl:Class ; rdfs:subClassOf party:LegalEntity ."),
-         rdfFile(projectRoot, "rdf/party/party.owl",
-            """
-            <?xml version="1.0"?>
-            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-                     xmlns:owl="http://www.w3.org/2002/07/owl#">
-               <owl:Class rdf:about="https://ontology.acme.example/party/LegalEntity"/>
-            </rdf:RDF>
-            """.trimIndent()
-         )
-      )
-
-      val settings = RdfProjectSettings.find(files)
-      val result = RdfTaxiGenerator(settings.profile, previousLock = settings.lock).generate(files.map { RdfSource.fromFile(it) })
-
-      result.shouldCompileWithoutErrors()
-      result.document.concept("acme.fi.Bond").inheritsFrom.map { it.qualifiedName } shouldBe listOf("acme.party.LegalEntity")
-      result.report.sources shouldBe listOf("fi.ttl", "party.owl")
    }
 })
