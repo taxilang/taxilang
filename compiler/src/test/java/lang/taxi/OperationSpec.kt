@@ -165,6 +165,24 @@ count
             .should.equal(expected.withoutWhitespace())
       }
 
+      it("renders a contract that refers to a parameter's field back as taxi") {
+         val operation = """
+            model Film {
+               id : FilmId inherits Int
+            }
+            model FilmRequest {
+               filmId : FilmId
+            }
+            service FilmService {
+               operation getFilm(request: FilmRequest):Film(FilmId == request.filmId)
+            }
+         """.compiled()
+            .service("FilmService")
+            .operation("getFilm")
+         operation.contract.shouldNotBeNull()
+            .returnTypeConstraints.single().asTaxi().shouldBe("FilmId == request.filmId")
+      }
+
       it("can declare parameters as nullable") {
          val operation = """type PersonId inherits Int
 
