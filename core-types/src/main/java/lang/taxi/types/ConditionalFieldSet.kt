@@ -123,7 +123,10 @@ data class ArgumentSelector(
    override val returnType: Type = declaredType
    val path = selectors.joinToString(".") { it.fieldName }
    val scopeWithPath = listOf(scope.name, path).filter { it.isNotEmpty() }.joinToString(".")
-   override fun asTaxi(): String = "${scope.name}.$path"
+   // Rendered from the model rather than the source text: the compiler also builds these
+   // with no source of their own (eg: from the `(...)` spread operator), or from a larger
+   // source context than just this reference.
+   override fun asTaxi(): String = scopeWithPath
 
    private val equality = ImmutableEquality(this,
       ArgumentSelector::scope,

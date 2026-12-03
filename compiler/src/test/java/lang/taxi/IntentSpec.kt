@@ -183,6 +183,15 @@ class IntentSpec : DescribeSpec({
             .returnTypeConstraints.shouldNotBeEmpty()
       }
 
+      it("renders a contract that refers to a parameter back as taxi, without a trailing dot") {
+         val intent = """
+            $schema
+            intent Quote(sku: ProductSku): PurchaseConfirmation(ProductSku == sku)
+         """.compiled().intent("Quote")
+         intent.contract.shouldNotBeNull()
+            .returnTypeConstraints.single().asTaxi().shouldBe("ProductSku == sku")
+      }
+
       it("I6. reports a contract that refers to a parameter that doesn't exist") {
          """
             $schema
