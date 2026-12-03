@@ -19,6 +19,15 @@ object RdfAnnotations {
    const val OWL_STATEMENT = "$NAMESPACE.OwlStatement"
    const val DEPRECATED = "$NAMESPACE.Deprecated"
 
+   /**
+    * The source name [taxi] has when it's loaded with a project's RDF files (see [RdfTranspiler]).
+    *
+    * Each project with RDF files is loaded with its own copy. One load of a project and its dependencies keeps one.
+    * A tool that loads several projects separately and compiles them together must keep only one too: it can find
+    * each project's copy by this name.
+    */
+   const val SOURCE_NAME = "$NAMESPACE.taxi"
+
    val taxi = """
       namespace $NAMESPACE {
          [[

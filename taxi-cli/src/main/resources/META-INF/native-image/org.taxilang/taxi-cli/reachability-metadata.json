@@ -1956,6 +1956,15 @@
       "allDeclaredFields": true
     },
     {
+      "type": "lang.taxi.generators.rdf.RdfTranspiler",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "lang.taxi.generators.rdf.ReportEntryDocument",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
@@ -5548,6 +5557,9 @@
     },
     {
       "glob": "META-INF/services/kotlin.reflect.jvm.internal.impl.util.ModuleVisibilityHelper"
+    },
+    {
+      "glob": "META-INF/services/lang.taxi.packages.SourceTranspiler"
     },
     {
       "glob": "META-INF/services/org.eclipse.jgit.transport.Transport"
