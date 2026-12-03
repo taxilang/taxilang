@@ -77,11 +77,18 @@ class RdfSource private constructor(
        * `.owl` files are read as RDF/XML.
        */
       fun fromFile(path: Path): RdfSource {
-         val format = Rio.getParserFormatForFileName(path.name)
+         return RdfSource(path.name, Content.Bytes(path.readBytes()), formatOf(path.name), path.toUri().toString())
+      }
+
+      /**
+       * The RDF syntax of a file, from the extension of its name (eg: `.ttl`, `.rdf`, `.owl`, `.nt`).
+       * `.owl` files are read as RDF/XML.
+       */
+      fun formatOf(fileName: String): RDFFormat {
+         return Rio.getParserFormatForFileName(fileName)
             .orElseGet {
-               if (path.name.endsWith(".owl")) RDFFormat.RDFXML else error("Can't tell the RDF syntax of ${path.name} from its extension")
+               if (fileName.endsWith(".owl")) RDFFormat.RDFXML else error("Can't tell the RDF syntax of $fileName from its extension")
             }
-         return RdfSource(path.name, Content.Bytes(path.readBytes()), format, path.toUri().toString())
       }
    }
 }

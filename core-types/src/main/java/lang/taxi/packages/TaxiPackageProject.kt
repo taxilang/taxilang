@@ -17,6 +17,12 @@ object SourcesTypes {
    val ORIGINAL_SOURCE: SourcesType = "@taxi/originalSources"
    val ORBITAL_CONFIG = "@orbital/config"
    val SOURCE_MAP = "@taxi/sourcemaps"
+
+   /**
+    * RDF / OWL ontology files, converted to Taxi when the project loads.
+    * An optional `ontology-import.conf` import profile sits beside them.
+    */
+   val RDF: SourcesType = "@taxi/rdf"
 }
 
 data class TaxiPackageProject(
