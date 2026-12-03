@@ -2,6 +2,7 @@ package lang.taxi.policies
 
 import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.expressions.Expression
+import lang.taxi.ontology.Intent
 import lang.taxi.services.OperationScope
 import lang.taxi.services.Service
 import lang.taxi.services.ServiceMember
@@ -19,9 +20,9 @@ data class Policy(
 ) : Annotatable, Named, Compiled, Documented {
 
    /**
-    * The type this policy applies to, or null if the policy applies to a service or a service member.
+    * The type this policy applies to, or null if the policy applies to a service, a service member or an intent.
     */
-   @Deprecated("Policies can target services and service members as well as types. Use target instead.")
+   @Deprecated("Policies can target services, service members and intents as well as types. Use target instead.")
    val targetType: Type?
       get() = (target as? PolicyTarget.TypeTarget)?.type
 
@@ -29,7 +30,7 @@ data class Policy(
     * True if this policy has a rule that applies when data is read.
     *
     * That's a `read` rule, or a rule with no `read` or `write` keyword.
-    * (On a type policy, a rule with no keyword is a read rule. On a service or member policy,
+    * (On a type policy, a rule with no keyword is a read rule. On a service, member or intent policy,
     * a rule with no keyword applies to both reads and writes.)
     */
    val appliesToReads: Boolean
@@ -38,7 +39,7 @@ data class Policy(
    /**
     * True if this policy has a rule that applies when data is written.
     *
-    * That's a `write` rule, or - on a service or member policy only - a rule with no
+    * That's a `write` rule, or - on a service, member or intent policy only - a rule with no
     * `read` or `write` keyword, as those apply to both reads and writes.
     */
    val appliesToWrites: Boolean
@@ -52,8 +53,8 @@ data class Policy(
 }
 
 /**
- * What a policy applies to: a type, a whole service, or a single member of a service
- * (an operation, query operation, table or stream).
+ * What a policy applies to: a type, a whole service, a single member of a service
+ * (an operation, query operation, table or stream), or an intent.
  */
 sealed interface PolicyTarget {
    data class TypeTarget(val type: Type) : PolicyTarget
@@ -64,6 +65,17 @@ sealed interface PolicyTarget {
     * The service is held alongside the member, as a member does not know which service declares it.
     */
    data class MemberTarget(val service: Service, val member: ServiceMember) : PolicyTarget
+
+   /**
+    * An intent. The policy decides whether an operation that satisfies the intent may be called,
+    * and applies to every such operation, in any service.
+    *
+    * An operation satisfies an intent by declaring it, eg:
+    * `write operation transfer(...): Payment satisfies MoveMoney`.
+    * So the intents a policy like this applies to are an operation's [lang.taxi.services.Operation.satisfiedIntents],
+    * and the operations it applies to are [lang.taxi.ontology.Satisfaction.providers].
+    */
+   data class IntentTarget(val intent: Intent) : PolicyTarget
 }
 
 data class PolicyRule(
@@ -71,7 +83,7 @@ data class PolicyRule(
     * Whether the rule applies to reads or writes.
     *
     * On a type policy, a rule with no read or write keyword applies to reads.
-    * On a service or member policy, null means the rule applies to every member, whether it reads or writes.
+    * On a service, member or intent policy, null means the rule applies whether the call reads or writes.
     */
    val operationScope: OperationScope?,
    @Deprecated("The internal and external keywords on policy rules have no effect and will be removed in a future release.")

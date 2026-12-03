@@ -72,7 +72,7 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
    }
 
    /**
-    * Where the service or member named in a policy target is declared. For example, in
+    * Where the service, member or intent named in a policy target is declared. For example, in
     * `against PaymentService::transfer`, `PaymentService` goes to the service, and `transfer` to the operation.
     *
     * Returns null for a type target (which the type lookups handle), or when the policy did not compile.
@@ -89,6 +89,7 @@ class GotoDefinitionService(private val typeCompletionBuilder: TypeCompletionBui
             target.service.compilationUnits.firstOrNull()
          }
 
+         is PolicyTarget.IntentTarget -> target.intent.compilationUnits.firstOrNull()
          is PolicyTarget.TypeTarget, null -> null
       }
    }

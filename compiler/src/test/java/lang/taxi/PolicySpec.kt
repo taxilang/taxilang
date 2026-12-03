@@ -277,7 +277,7 @@ class PolicySpec : DescribeSpec({
             Film
          }
          """.validated()
-            .shouldContainMessage("Film is a type, so its rules must be declared in read { } or write { } blocks. A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation)")
+            .shouldContainMessage("Film is a type, so its rules must be declared in read { } or write { } blocks. A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation) or an intent")
       }
    }
 
@@ -431,16 +431,16 @@ class PolicySpec : DescribeSpec({
             true
          }
          """.validated()
-            .shouldContainMessage("CustomerService is a service, so its rules must be declared in read { } or write { } blocks. A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation)")
+            .shouldContainMessage("CustomerService is a service, so its rules must be declared in read { } or write { } blocks. A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation) or an intent")
       }
 
-      it("is an error if the target is neither a type nor a service") {
+      it("is an error if the target is not a type, intent or service") {
          """
          policy Foo against Unknown {
             read { true }
          }
          """.validated()
-            .shouldContainMessage("Unknown is not a type or service")
+            .shouldContainMessage("Unknown is not a type, intent or service")
       }
    }
 
@@ -611,6 +611,245 @@ class PolicySpec : DescribeSpec({
          }
          """.validated()
             .shouldContainMessage("Service PaymentService does not have a member called refund")
+      }
+   }
+
+   describe("policies against intents") {
+      val schema = """
+         type UserGroup inherits String
+         model UserInfo {
+            groups : UserGroup[]
+         }
+         type TransferAmount inherits Decimal
+         type AccountId inherits String
+         model Payment {
+            amount : TransferAmount
+         }
+         write intent MoveMoney(AccountId, TransferAmount)
+         read intent CheckBalance(AccountId): TransferAmount
+         intent LookupAccount(AccountId): TransferAmount
+         service PaymentService {
+            write operation transfer(AccountId, TransferAmount):Payment satisfies MoveMoney
+            read operation getBalance(AccountId):TransferAmount satisfies CheckBalance
+         }
+      """.trimIndent()
+
+      it("compiles a single expression body as a guard, and holds the intent as the target") {
+         val policy = """
+         $schema
+         policy TransferLimit against MoveMoney (user: UserInfo, amount: TransferAmount) -> {
+            amount <= 10000 || user.groups.contains('SENIOR_TELLER')
+         }
+         """.compiled()
+            .policy("TransferLimit")
+         policy.target.shouldBeInstanceOf<PolicyTarget.IntentTarget>()
+            .intent.qualifiedName.shouldBe("MoveMoney")
+         @Suppress("DEPRECATION")
+         policy.targetType.shouldBeNull()
+
+         val rule = policy.rules.single()
+         rule.kind.shouldBe(PolicyRuleKind.GUARD)
+         rule.operationScope.shouldBeNull()
+         rule.policyScope.shouldBeNull()
+         policy.inputs.map { it.name to it.type.qualifiedName }.shouldBe(
+            listOf("user" to "UserInfo", "amount" to "TransferAmount")
+         )
+      }
+
+      it("permits a rule whose keyword matches the intent's scope") {
+         val doc = """
+         $schema
+         policy MoveMoneyAccess against MoveMoney {
+            write { true }
+         }
+         policy CheckBalanceAccess against CheckBalance {
+            read { true }
+         }
+         """.compiled()
+         doc.policy("MoveMoneyAccess").rules.single().operationScope.shouldBe(OperationScope.MUTATION)
+         doc.policy("CheckBalanceAccess").rules.single().operationScope.shouldBe(OperationScope.READ_ONLY)
+      }
+
+      it("permits either keyword, and rules without a keyword, on an intent declared without read or write") {
+         val policy = """
+         $schema
+         policy LookupAccess against LookupAccount {
+            read { true }
+            write { false }
+            { true }
+         }
+         """.compiled()
+            .policy("LookupAccess")
+         policy.rules.map { it.operationScope }.shouldBe(listOf(OperationScope.READ_ONLY, OperationScope.MUTATION, null))
+         policy.rules.forEach { it.kind.shouldBe(PolicyRuleKind.GUARD) }
+      }
+
+      it("has no inputs when none are declared") {
+         """
+         $schema
+         policy MoveMoneyAccess against MoveMoney {
+            false
+         }
+         """.compiled()
+            .policy("MoveMoneyAccess")
+            .inputs.shouldBeEmpty()
+      }
+
+      it("is an error to reference this in an intent policy") {
+         """
+         $schema
+         policy MoveMoneyAccess against MoveMoney {
+            this.amount > 0
+         }
+         """.validated()
+            .shouldNotBeEmpty()
+      }
+
+      it("is an error if a keyword contradicts the intent's scope") {
+         """
+         $schema
+         policy MoveMoneyAccess against MoveMoney {
+            read { true }
+         }
+         """.validated()
+            .shouldContainMessage("MoveMoney is an intent that writes, so it can't have a read rule")
+      }
+
+      it("is an error to use a write rule on a read intent") {
+         """
+         $schema
+         policy CheckBalanceAccess against CheckBalance {
+            write { true }
+         }
+         """.validated()
+            .shouldContainMessage("CheckBalance is an intent that reads, so it can't have a write rule")
+      }
+
+      it("is an error if a rule does not return a Boolean") {
+         """
+         $schema
+         policy TransferLimit against MoveMoney (amount: TransferAmount) -> {
+            amount
+         }
+         """.validated()
+            .shouldContainMessage("MoveMoney is an intent, so policy rules must return Boolean (true to permit, false to deny). Type mismatch. Type of TransferAmount is not assignable to type lang.taxi.Boolean")
+      }
+
+      it("is an error to use an intent as an array") {
+         """
+         $schema
+         policy MoveMoneyAccess against MoveMoney[] {
+            false
+         }
+         """.validated()
+            .shouldContainMessage("MoveMoney is an intent, so it can't be used with type arguments or as an array")
+      }
+
+      it("warns when internal or external is used") {
+         """
+         $schema
+         policy MoveMoneyAccess against MoveMoney {
+            write external { true }
+         }
+         """.validated()
+            .shouldContainMessageStartingWith("The 'external' keyword on policy rules is deprecated")
+      }
+
+      it("compiles a policy declared before the intent it targets") {
+         """
+         policy MoveMoneyAccess against MoveMoney {
+            false
+         }
+         $schema
+         """.compiled()
+            .policy("MoveMoneyAccess")
+            .target.shouldBeInstanceOf<PolicyTarget.IntentTarget>()
+      }
+
+      it("resolves an intent imported from another namespace") {
+         val policy = listOf(
+            """
+            namespace com.payments
+            $schema
+            """.trimIndent(),
+            """
+            import com.payments.MoveMoney
+            namespace com.policies
+
+            policy MoveMoneyAccess against MoveMoney {
+               false
+            }
+            """.trimIndent()
+         ).compiled()
+            .policy("com.policies.MoveMoneyAccess")
+         policy.target.shouldBeInstanceOf<PolicyTarget.IntentTarget>()
+            .intent.qualifiedName.shouldBe("com.payments.MoveMoney")
+      }
+
+      it("never finds both an intent and a type or service, as they can't share a name") {
+         listOf(
+            "type MoveMoney inherits String",
+            "service MoveMoney { operation foo(AccountId):AccountId }"
+         ).forEach { other ->
+            """
+            type AccountId inherits String
+            $other
+            write intent MoveMoney(AccountId)
+            """.validated()
+               .shouldContainMessageStartingWith("Symbol MoveMoney is already declared")
+         }
+      }
+
+      it("is an error if the target is not a type, intent or service") {
+         """
+         $schema
+         policy Foo against MoveCash {
+            false
+         }
+         """.validated()
+            .shouldContainMessage("MoveCash is not a type, intent or service")
+      }
+   }
+
+   describe("policies against concepts") {
+      val schema = """
+         type PersonName inherits String
+         concept Person { PersonName }
+         model Employee satisfies Person {
+            name : PersonName
+         }
+      """.trimIndent()
+
+      it("is an error to declare a policy against a concept") {
+         """
+         $schema
+         policy PersonPolicy against Person {
+            read { Person }
+         }
+         """.validated()
+            .shouldContainMessage("Policies can't be declared against Person yet, as Person is a concept. Declare the policy against a model that satisfies Person, or against the semantic types of its members")
+      }
+
+      it("is an error to declare a policy against an array of a concept") {
+         """
+         $schema
+         policy PeoplePolicy against Person[] {
+            write { false }
+         }
+         """.validated()
+            .shouldContainMessage("Policies can't be declared against Person[] yet, as Person is a concept. Declare the policy against a model that satisfies Person, or against the semantic types of its members")
+      }
+
+      it("permits a policy against a model that satisfies a concept") {
+         """
+         $schema
+         policy EmployeePolicy against Employee {
+            write { false }
+         }
+         """.compiled()
+            .policy("EmployeePolicy")
+            .target.shouldBeInstanceOf<PolicyTarget.TypeTarget>()
+            .type.qualifiedName.shouldBe("Employee")
       }
    }
 
