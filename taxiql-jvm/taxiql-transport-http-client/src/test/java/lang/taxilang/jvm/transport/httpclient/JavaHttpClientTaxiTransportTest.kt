@@ -1,6 +1,7 @@
 package lang.taxilang.jvm.transport.httpclient
 
 import com.sun.net.httpserver.HttpServer
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
@@ -13,8 +14,10 @@ import lang.taxilang.jvm.core.UnaryTaxiQlQuery
 import java.net.InetSocketAddress
 import org.reactivestreams.Subscriber
 import org.reactivestreams.Subscription
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 private data class Person(val name: String, val age: Int)
 
@@ -91,11 +94,11 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
    "stream POSTs QueryMessage JSON to /api/taxiql with SSE accept header" {
       val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\n"
       TestServer(sseBody, "text/event-stream").use { server ->
-         val latch = CountDownLatch(1)
+         val collector = StreamCollector<Person>()
          JavaHttpClientTaxiTransport(server.baseUrl)
             .stream(streamQuery("stream { Person[] }"))
-            .subscribe(discardingSubscriber(latch))
-         latch.await(5, TimeUnit.SECONDS)
+            .subscribe(collector)
+         collector.awaitEnd()
 
          server.capturedPath shouldBe "/api/taxiql"
          server.capturedRequestBody shouldContain """"taxiQl":"stream { Person[] }""""
@@ -106,14 +109,14 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
    "stream deserializes each SSE data event to the expected type" {
       val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\ndata: {\"name\":\"Bob\",\"age\":25}\n\n"
       TestServer(sseBody, "text/event-stream").use { server ->
-         val results = mutableListOf<Person>()
-         val latch = CountDownLatch(1)
+         val collector = StreamCollector<Person>()
 
          JavaHttpClientTaxiTransport(server.baseUrl)
             .stream(streamQuery())
-            .subscribe(collectingSubscriber(results, latch))
-         latch.await(5, TimeUnit.SECONDS)
+            .subscribe(collector)
+         collector.awaitEnd()
 
+         val results = collector.results
          results shouldHaveSize 2
          results[0].name shouldBe "Alice"
          results[0].age shouldBe 30
@@ -125,12 +128,12 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
    "stream sends auth headers" {
       val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\n"
       TestServer(sseBody, "text/event-stream").use { server ->
-         val latch = CountDownLatch(1)
+         val collector = StreamCollector<Person>()
          JavaHttpClientTaxiTransport(
             baseUrl = server.baseUrl,
             authHeaderProvider = { mapOf("Authorization" to "Bearer stream-token") },
-         ).stream(streamQuery()).subscribe(discardingSubscriber(latch))
-         latch.await(5, TimeUnit.SECONDS)
+         ).stream(streamQuery()).subscribe(collector)
+         collector.awaitEnd()
 
          server.capturedAuthorization shouldBe "Bearer stream-token"
       }
@@ -139,15 +142,14 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
    "stream signals QueryFailureException when SSE contains an error event" {
       val sseBody = "event:error\ndata:{\"message\":\"No data sources found\"}\n\n"
       TestServer(sseBody, "text/event-stream").use { server ->
-         var caughtError: Throwable? = null
-         val latch = CountDownLatch(1)
+         val collector = StreamCollector<Person>()
 
          JavaHttpClientTaxiTransport(server.baseUrl)
             .stream(streamQuery())
-            .subscribe(errorCapturingSubscriber({ caughtError = it }, latch))
-         latch.await(5, TimeUnit.SECONDS)
+            .subscribe(collector)
+         collector.awaitEnd()
 
-         caughtError.shouldBeInstanceOf<QueryFailureException>()
+         collector.error.shouldBeInstanceOf<QueryFailureException>()
             .failure.message shouldBe "No data sources found"
       }
    }
@@ -155,51 +157,36 @@ class JavaHttpClientTaxiTransportTest : StringSpec({
    "stream emits results before an error event then signals the error" {
       val sseBody = "data: {\"name\":\"Alice\",\"age\":30}\n\nevent:error\ndata:{\"message\":\"Partial failure\"}\n\n"
       TestServer(sseBody, "text/event-stream").use { server ->
-         val results = mutableListOf<Person>()
-         var caughtError: Throwable? = null
-         val latch = CountDownLatch(1)
+         val collector = StreamCollector<Person>()
 
          JavaHttpClientTaxiTransport(server.baseUrl)
             .stream(streamQuery())
-            .subscribe(collectingAndErrorSubscriber(results, { caughtError = it }, latch))
-         latch.await(5, TimeUnit.SECONDS)
+            .subscribe(collector)
+         collector.awaitEnd()
 
-         results shouldHaveSize 1
-         results[0].name shouldBe "Alice"
-         caughtError.shouldBeInstanceOf<QueryFailureException>()
+         collector.results shouldHaveSize 1
+         collector.results[0].name shouldBe "Alice"
+         collector.error.shouldBeInstanceOf<QueryFailureException>()
             .failure.message shouldBe "Partial failure"
       }
    }
 })
 
-private fun <T> discardingSubscriber(latch: CountDownLatch) = object : Subscriber<T> {
-   override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-   override fun onNext(item: T) {}
-   override fun onError(t: Throwable) = latch.countDown()
-   override fun onComplete() = latch.countDown()
-}
+/** Subscribes, records every result and the error, and waits for the stream to end. */
+private class StreamCollector<T> : Subscriber<T> {
+   val results: MutableList<T> = Collections.synchronizedList(mutableListOf())
+   private val errorRef = AtomicReference<Throwable?>()
+   val error: Throwable? get() = errorRef.get()
+   private val finished = CountDownLatch(1)
 
-private fun <T> collectingSubscriber(target: MutableList<T>, latch: CountDownLatch) = object : Subscriber<T> {
    override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-   override fun onNext(item: T) = target.add(item).let {}
-   override fun onError(t: Throwable) = latch.countDown()
-   override fun onComplete() = latch.countDown()
-}
+   override fun onNext(item: T) { results.add(item) }
+   override fun onError(t: Throwable) { errorRef.set(t); finished.countDown() }
+   override fun onComplete() = finished.countDown()
 
-private fun <T> errorCapturingSubscriber(onError: (Throwable) -> Unit, latch: CountDownLatch) = object : Subscriber<T> {
-   override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-   override fun onNext(item: T) {}
-   override fun onError(t: Throwable) { onError(t); latch.countDown() }
-   override fun onComplete() = latch.countDown()
-}
-
-private fun <T> collectingAndErrorSubscriber(
-   target: MutableList<T>,
-   onError: (Throwable) -> Unit,
-   latch: CountDownLatch,
-) = object : Subscriber<T> {
-   override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-   override fun onNext(item: T) = target.add(item).let {}
-   override fun onError(t: Throwable) { onError(t); latch.countDown() }
-   override fun onComplete() = latch.countDown()
+   fun awaitEnd() {
+      withClue("stream did not complete or fail within 5 seconds") {
+         finished.await(5, TimeUnit.SECONDS) shouldBe true
+      }
+   }
 }
