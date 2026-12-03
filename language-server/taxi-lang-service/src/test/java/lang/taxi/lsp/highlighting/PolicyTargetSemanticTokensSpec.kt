@@ -15,7 +15,7 @@ class PolicyTargetSemanticTokensSpec : DescribeSpec({
    """.trimIndent()
 
    /**
-    * The type, service and operation tokens in [source], in order.
+    * The type, service, operation and intent tokens in [source], in order.
     * Other identifiers are highlighted as plain names, so are left out.
     */
    fun targetTokenTypes(source: String): List<TaxiSemanticTokenType> {
@@ -25,7 +25,12 @@ class PolicyTargetSemanticTokensSpec : DescribeSpec({
          .highlightTokens(compilationResult, null, workspaceRoot.document("source.taxi").uri)
          .map { it.tokenType }
          .filter {
-            it in setOf(TaxiSemanticTokenType.TYPE, TaxiSemanticTokenType.SERVICE, TaxiSemanticTokenType.OPERATION)
+            it in setOf(
+               TaxiSemanticTokenType.TYPE,
+               TaxiSemanticTokenType.SERVICE,
+               TaxiSemanticTokenType.OPERATION,
+               TaxiSemanticTokenType.INTENT
+            )
          }
    }
 
@@ -46,6 +51,17 @@ class PolicyTargetSemanticTokensSpec : DescribeSpec({
             policy PaymentAccess against PaymentService { read { true } }
             """.trimIndent()
          ).shouldBe(listOf(TaxiSemanticTokenType.SERVICE))
+      }
+
+      it("highlights an intent target as an intent") {
+         targetTokenTypes(
+            """
+            $schema
+            write intent MoveMoney()
+            policy MoveMoneyAccess against MoveMoney { true }
+            """.trimIndent()
+         // The first is the intent's declaration, the second the policy's target
+         ).shouldBe(listOf(TaxiSemanticTokenType.INTENT, TaxiSemanticTokenType.INTENT))
       }
 
       it("highlights a member target as a service and an operation") {

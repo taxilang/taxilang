@@ -11,6 +11,7 @@ import lang.taxi.accessors.ProjectionFunctionScope
 import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.expressions.Expression
 import lang.taxi.messages.Severity
+import lang.taxi.ontology.Intent
 import lang.taxi.policies.Policy
 import lang.taxi.policies.PolicyOperationScope
 import lang.taxi.policies.PolicyRule
@@ -24,6 +25,7 @@ import lang.taxi.text
 import lang.taxi.toCompilationUnit
 import lang.taxi.toCompilationUnits
 import lang.taxi.types.ArrayType
+import lang.taxi.types.Concept
 import lang.taxi.types.PrimitiveType
 import lang.taxi.types.Type
 import lang.taxi.utils.flattenErrors
@@ -39,6 +41,11 @@ import org.antlr.v4.runtime.ParserRuleContext
  *  - a service (eg: `against CustomerService`). Every rule decides whether a member of the service may be called.
  *  - a single service member (eg: `against PaymentService::transfer`). Every rule decides
  *    whether that member may be called.
+ *  - an intent (eg: `against MoveMoney`). Every rule decides whether an operation that satisfies
+ *    the intent may be called. Rules are written and checked as they are on a service member.
+ *
+ * A concept can't be targeted yet. A model that satisfies a concept isn't assignable to it, so the policy
+ * would never be applied, and read rules couldn't be mapped onto each model's own fields.
  *
  * Rules that decide whether something may happen ("guards") must return a Boolean.
  */
@@ -63,7 +70,7 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
    ): Either<List<CompilationError>, Policy> {
       return compilePolicyInputs(token.expressionInputs(), target).flatMap { declaredInputs ->
          // On a type policy, "this" refers to the instance the policy is enforced against.
-         // Service and member policies have no "this".
+         // Service, member and intent policies have no "this".
          val scopedInputs = when (target) {
             is PolicyTarget.TypeTarget -> declaredInputs + ProjectionFunctionScope.implicitThis(target.type)
             else -> declaredInputs
@@ -92,16 +99,16 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
    ): Either<List<CompilationError>, PolicyTarget> {
       val typeReference = token.typeReference()
       return if (typeReference != null) {
-         resolveTypeOrServiceTarget(namespace, typeReference)
+         resolveNamedTarget(namespace, typeReference)
       } else {
          resolveMemberTarget(token.qualifiedName(), token.identifier(), token)
       }
    }
 
    /**
-    * Resolves a bare name as a type first, then as a service.
+    * Resolves a bare name as a type first, then as an intent, then as a service.
     */
-   private fun resolveTypeOrServiceTarget(
+   private fun resolveNamedTarget(
       namespace: String,
       typeReference: TaxiParser.TypeReferenceContext
    ): Either<List<CompilationError>, PolicyTarget> {
@@ -110,36 +117,43 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
          is Either.Left -> typeResult.value
       }
       val name = typeReference.qualifiedName().identifier().text()
-      val service = tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, SymbolKind.SERVICE)
-         .getOrNull() as? Service
-         ?: return if (typeErrors.all { it.errorCode == ErrorCodes.UNRESOLVED_TYPE.errorCode }) {
-            listOf(
-               CompilationError(
-                  typeReference.toCompilationUnit(),
-                  "$name is not a type or service",
-                  errorCode = ErrorCodes.UNRESOLVED_TYPE.errorCode
-               )
-            ).left()
-         } else {
-            // The name matched a type, but something else is wrong with it.
-            typeErrors.left()
+      val target = listOf(SymbolKind.INTENT, SymbolKind.SERVICE).firstNotNullOfOrNull { kind ->
+         when (val token = tokenProcessor.resolveImportableToken(typeReference.qualifiedName(), typeReference, kind).getOrNull()) {
+            is Intent -> PolicyTarget.IntentTarget(token)
+            is Service -> PolicyTarget.ServiceTarget(token)
+            else -> null
          }
+      } ?: return if (typeErrors.all { it.errorCode == ErrorCodes.UNRESOLVED_TYPE.errorCode }) {
+         listOf(
+            CompilationError(
+               typeReference.toCompilationUnit(),
+               "$name is not a type, intent or service",
+               errorCode = ErrorCodes.UNRESOLVED_TYPE.errorCode
+            )
+         ).left()
+      } else {
+         // The name matched a type, but something else is wrong with it.
+         typeErrors.left()
+      }
 
       if (typeReference.typeArguments() != null || typeReference.arrayMarker() != null) {
          return listOf(
             CompilationError(
                typeReference.start,
-               "${service.qualifiedName} is a service, so it can't be used with type arguments or as an array"
+               "${describe(target)}, so it can't be used with type arguments or as an array"
             )
          ).left()
       }
-      return PolicyTarget.ServiceTarget(service).right()
+      return target.right()
    }
 
    /**
     * A policy against a primitive type (such as String, or String[]) is not allowed.
     * Every value of that kind would match it, so it can't be applied in a meaningful way.
     * Authors should declare a semantic type (eg: `type Title inherits String`) and target that instead.
+    *
+    * A policy against a concept (such as Person, or Person[]) is not allowed yet.
+    * A model that satisfies a concept isn't assignable to it, so the policy would never be applied.
     */
    private fun typeTarget(
       type: Type,
@@ -156,6 +170,16 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
                typeReference.start,
                "Policies can't be declared against ${typeReference.text}, as $name is a primitive type. " +
                   "Declare a semantic type (eg: type CustomerName inherits $name), use it in your models, and declare the policy against that type instead"
+            )
+         ).left()
+      }
+      if (memberType is Concept) {
+         val name = memberType.toQualifiedName().typeName
+         return listOf(
+            CompilationError(
+               typeReference.start,
+               "Policies can't be declared against ${typeReference.text} yet, as $name is a concept. " +
+                  "Declare the policy against a model that satisfies $name, or against the semantic types of its members"
             )
          ).left()
       }
@@ -204,7 +228,7 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
             emptyList()
          )
 
-         // Service and member policies have no implicit "this", so with no declared inputs there are no inputs at all.
+         // Service, member and intent policies have no implicit "this", so with no declared inputs there are no inputs at all.
          expressionInputs == null || expressionInputs.expressionInput().isEmpty() -> emptyList<ProjectionFunctionScope>().right()
          else -> tokenProcessor.parseProjectionScope(expressionInputs, FieldTypeSpec.forType(PrimitiveType.ANY), emptyList())
       }
@@ -277,19 +301,19 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
 
    /**
     * A policy body with a single expression, and no read { } or write { } block.
-    * Only allowed when the policy targets a service member, as the member is already either a read or a write.
+    * Only allowed when the policy targets a service member or an intent, as the call is already either a read or a write.
     */
    private fun compileBareExpressionRule(
       expressionGroup: TaxiParser.ExpressionGroupContext,
       target: PolicyTarget,
       expressionCompiler: ExpressionCompiler
    ): Either<List<CompilationError>, PolicyRule> {
-      if (target !is PolicyTarget.MemberTarget) {
+      if (target !is PolicyTarget.MemberTarget && target !is PolicyTarget.IntentTarget) {
          return listOf(
             CompilationError(
                expressionGroup.start,
                "${describe(target)}, so its rules must be declared in read { } or write { } blocks. " +
-                  "A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation)"
+                  "A single expression without a block is only allowed on a policy against a service member (eg: MyService::myOperation) or an intent"
             )
          ).left()
       }
@@ -328,22 +352,15 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
             }
          }
 
-         is PolicyTarget.ServiceTarget, is PolicyTarget.MemberTarget -> {
-            if (target is PolicyTarget.MemberTarget && declaredOperationScope != null) {
-               // Tables and streams can be read from and written to, so they accept either keyword
-               val memberScope = when (val member = target.member) {
-                  is Operation -> member.scope
-                  is QueryOperation -> OperationScope.READ_ONLY
-                  else -> null
-               }
-               if (memberScope != null && memberScope != declaredOperationScope) {
-                  return listOf(
-                     CompilationError(
-                        policyRule.operationScope().start,
-                        "${describe(target)} that ${describeScope(memberScope)}, so it can't have a ${declaredOperationScope.token} rule"
-                     )
-                  ).left()
-               }
+         is PolicyTarget.ServiceTarget, is PolicyTarget.MemberTarget, is PolicyTarget.IntentTarget -> {
+            val targetScope = fixedScope(target)
+            if (declaredOperationScope != null && targetScope != null && targetScope != declaredOperationScope) {
+               return listOf(
+                  CompilationError(
+                     policyRule.operationScope().start,
+                     "${describe(target)} that ${describeScope(targetScope)}, so it can't have a ${declaredOperationScope.token} rule"
+                  )
+               ).left()
             }
             compileGuard(expressionGroup, target, expressionCompiler).map { expression ->
                PolicyRule(declaredOperationScope, null, expression, PolicyRuleKind.GUARD)
@@ -387,6 +404,23 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
          }
    }
 
+   /**
+    * Whether the target only ever reads or only ever writes, or null if it can do either.
+    * Tables and streams can be read from and written to, and so can an intent declared without read or write.
+    */
+   private fun fixedScope(target: PolicyTarget): OperationScope? {
+      return when (target) {
+         is PolicyTarget.MemberTarget -> when (val member = target.member) {
+            is Operation -> member.scope
+            is QueryOperation -> OperationScope.READ_ONLY
+            else -> null
+         }
+
+         is PolicyTarget.IntentTarget -> target.intent.scope
+         is PolicyTarget.TypeTarget, is PolicyTarget.ServiceTarget -> null
+      }
+   }
+
    private fun isBooleanTypeMismatch(error: CompilationError): Boolean {
       return error.detailMessage.startsWith("Type mismatch.") &&
          error.detailMessage.endsWith("to type ${PrimitiveType.BOOLEAN.qualifiedName}")
@@ -397,6 +431,7 @@ class PolicyCompiler(private val tokenProcessor: TokenProcessor) {
          is PolicyTarget.TypeTarget -> "${target.type.toQualifiedName().shortDisplayName} is a type"
          is PolicyTarget.ServiceTarget -> "${target.service.toQualifiedName().typeName} is a service"
          is PolicyTarget.MemberTarget -> "${target.service.toQualifiedName().typeName}::${target.member.name} is a service member"
+         is PolicyTarget.IntentTarget -> "${target.intent.toQualifiedName().typeName} is an intent"
       }
    }
 

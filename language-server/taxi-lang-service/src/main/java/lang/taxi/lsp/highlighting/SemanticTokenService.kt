@@ -253,6 +253,7 @@ class SemanticTokenService {
     * The token type for a name in a policy's target, according to what it refers to:
     *  - `against Trade`                     -> Trade is a type
     *  - `against PaymentService`            -> PaymentService is a service
+    *  - `against MoveMoney`                 -> MoveMoney is an intent
     *  - `against PaymentService::transfer`  -> PaymentService is a service, transfer is an operation
     *
     * Names elsewhere in the target (eg: type arguments) return null, and get the default token type.
@@ -268,13 +269,14 @@ class SemanticTokenService {
          policyTarget -> TaxiSemanticTokenType.OPERATION
          // The service, in Service::member
          policyTarget.qualifiedName() -> TaxiSemanticTokenType.SERVICE
-         // A bare name, which is either a type or a service
+         // A bare name, which is a type, an intent or a service
          policyTarget.typeReference()?.qualifiedName() -> {
             val declaration = policyTarget.parent as? TaxiParser.PolicyDeclarationContext
             val compiledTarget = declaration?.let { compiledPolicyTarget(it, documents) }
             when {
                compiledTarget is PolicyTarget.ServiceTarget -> TaxiSemanticTokenType.SERVICE
                compiledTarget is PolicyTarget.TypeTarget -> TaxiSemanticTokenType.TYPE
+               compiledTarget is PolicyTarget.IntentTarget -> TaxiSemanticTokenType.INTENT
                // The policy didn't compile, so fall back to looking for a service with this name
                isServiceName(policyTarget.typeReference().qualifiedName().text, documents) -> TaxiSemanticTokenType.SERVICE
                else -> TaxiSemanticTokenType.TYPE

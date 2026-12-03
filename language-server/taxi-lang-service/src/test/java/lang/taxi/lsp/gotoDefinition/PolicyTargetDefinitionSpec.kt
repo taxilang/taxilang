@@ -49,6 +49,12 @@ service PaymentService {
          location.range.start.line.shouldBe(source.positionOf("service PaymentService").first)
       }
 
+      it("goes to the intent") {
+         val source = "$schema\nwrite intent MoveMoney()\npolicy MoveMoneyAccess against MoveMoney { true }"
+         val location = definitionAt(source, "against Mov").shouldHaveSize(1).single()
+         location.range.start.line.shouldBe(source.positionOf("write intent MoveMoney").first)
+      }
+
       it("goes to the service in Service::member") {
          val source = "$schema\npolicy TransferAccess against PaymentService::transfer { true }"
          val location = definitionAt(source, "against Pay").shouldHaveSize(1).single()
