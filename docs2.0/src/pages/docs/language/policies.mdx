@@ -1,6 +1,6 @@
 ---
 title: Policies
-description: Control who can read and write data, and who can call services and operations, using Taxi policies
+description: Control who can read and write data, and who can call services, operations and intents, using Taxi policies
 ---
 
 import { Callout } from '@/components/docs/Callout';
@@ -14,6 +14,7 @@ A policy can apply to:
 * **A type** - to shape the data that is read, and to decide whether an instance may be written
 * **A service** - to decide whether its operations may be called
 * **A single member of a service** - an operation, query operation, table or stream
+* **An [intent](/docs/language/intents)** - to decide whether any operation that satisfies the intent may be called
 
 Here's a policy that lets a user read trades from any desk, but hides the counterparty unless the trade belongs to
 the user's own desk. Only traders on the same desk can write a trade:
@@ -64,7 +65,7 @@ policy TradePolicy against Trade (user: UserInfo) -> {
 | Part | Example | Meaning |
 |---|---|---|
 | Name | `TradePolicy` | The name of the policy |
-| Target | `against Trade` | What the policy applies to: a type, a service, or `Service::member` |
+| Target | `against Trade` | What the policy applies to: a type, a service, `Service::member`, or an intent |
 | Inputs | `(user: UserInfo) ->` | Values the rules can use. Optional |
 | Rules | `read { ... }` | Expressions that decide the outcome. A rule can start with `read` or `write` |
 
@@ -200,6 +201,36 @@ policy CustomerNamePolicy against CustomerName {
 }
 ```
 
+### Policies against concepts are not allowed yet
+
+A policy can't be declared against a [concept](/docs/language/concepts), or an array of one (eg: `Person[]`).
+This is a compile error.
+
+A model that satisfies a concept doesn't inherit from it, so a policy against the concept would never match the
+model's data. Each model can also name its fields differently, so a `read` rule written against the concept
+couldn't say which of the model's fields to hide.
+
+Instead, declare the policy against a model that satisfies the concept, or against the semantic types of its members:
+
+```taxi
+type PersonName inherits String
+concept Person { PersonName }
+
+model Employee satisfies Person {
+   name : PersonName
+}
+
+// Not allowed: policy PersonPolicy against Person { ... }
+
+policy EmployeePolicy against Employee {
+   write { false }
+}
+
+policy PersonNamePolicy against PersonName {
+   write { false }
+}
+```
+
 ## Policies against a service
 
 A policy against a service decides whether the service's operations may be called.
@@ -289,6 +320,47 @@ so it can't have a `read` rule:
 PaymentService::transfer is a service member that writes, so it can't have a read rule
 ```
 
+## Policies against an intent
+
+A policy against an [intent](/docs/language/intents) decides whether an operation that satisfies the intent may be
+called. It applies to every operation that declares `satisfies` for the intent, in any service.
+This lets you write the rule once, for the action, rather than once for each operation that performs it.
+
+```taxi
+type TransferAmount inherits Decimal
+type AccountId inherits String
+
+write intent MoveMoney(AccountId, TransferAmount)
+
+service PaymentService {
+   write operation transfer(AccountId, TransferAmount):TransferAmount satisfies MoveMoney
+}
+
+service LegacyPayments {
+   write operation sendFunds(AccountId, TransferAmount):TransferAmount satisfies MoveMoney
+}
+
+// Applies to both PaymentService::transfer and LegacyPayments::sendFunds
+policy MoveMoneyLimit against MoveMoney (user: UserInfo, amount: TransferAmount) -> {
+   amount <= 10000 || user.groups.contains('SENIOR_TELLER')
+}
+```
+
+A policy against an intent is written the same way as a policy against a single member:
+
+* The body can be a single expression, or `read { }` and `write { }` blocks.
+* Every rule must return a `Boolean`. There is no `this`.
+* Inputs work the same way, and the arguments of the call are available by their type.
+
+If the intent is declared `read` or `write`, a rule's keyword must agree with it. A `write intent` can't have a
+`read` rule:
+
+```
+MoveMoney is an intent that writes, so it can't have a read rule
+```
+
+An intent declared without `read` or `write` accepts either keyword.
+
 ## Inputs
 
 Inputs are the values a policy's rules can use, such as details about the user making the request.
@@ -297,7 +369,7 @@ Each input has a name and a type: `(user: UserInfo)`.
 Inputs are found by their type, not their name. When the policy runs, the runtime looks for a value of type
 `UserInfo` and passes it in as `user`.
 
-On service and member policies, the arguments of the call are available the same way. In the `TransferLimit`
+On service, member and intent policies, the arguments of the call are available the same way. In the `TransferLimit`
 policy above, `amount: TransferAmount` is the `TransferAmount` passed to `transfer`:
 
 ```taxi
@@ -308,7 +380,7 @@ policy TransferLimit against PaymentService::transfer (user: UserInfo, amount: T
 
 ## Rules that return a Boolean
 
-`write` rules on a type, and every rule on a service or member policy, return a `Boolean`.
+`write` rules on a type, and every rule on a service, member or intent policy, return a `Boolean`.
 These rules have three possible outcomes:
 
 | Result | Meaning |
@@ -331,8 +403,8 @@ policy CustomerServiceAccess against CustomerService (user: UserInfo) -> {
 ## How policies combine
 
 When more than one rule applies to a call, every one of them must permit it. For example, a call to
-`PaymentService::transfer` must be permitted by any policy against `PaymentService`, and by any policy against
-`PaymentService::transfer`.
+`PaymentService::transfer` must be permitted by any policy against `PaymentService`, by any policy against
+`PaymentService::transfer`, and by any policy against an intent that `transfer` satisfies (such as `MoveMoney`).
 
 When no rule applies, the call is permitted. A service policy with only `read` rules does not restrict writes.
 To block writes, say so:
