@@ -83,6 +83,28 @@ class PolicyTargetSemanticTokensSpec : DescribeSpec({
          ).shouldBe(listOf(TaxiSemanticTokenType.SERVICE))
       }
 
+      it("highlights an intent target as an intent when the policy does not compile") {
+         // A write intent can't have a read rule, so this policy has a compile error
+         targetTokenTypes(
+            """
+            $schema
+            write intent MoveMoney()
+            policy MoveMoneyAccess against MoveMoney { read { true } }
+            """.trimIndent()
+         // The first is the intent's declaration, the second the policy's target
+         ).shouldBe(listOf(TaxiSemanticTokenType.INTENT, TaxiSemanticTokenType.INTENT))
+      }
+
+      it("highlights a type target as a type when the policy does not compile") {
+         // A policy against a type must declare its rules in read { } or write { } blocks, so this policy has a compile error
+         targetTokenTypes(
+            """
+            $schema
+            policy TradePolicy against Trade { true }
+            """.trimIndent()
+         ).shouldBe(listOf(TaxiSemanticTokenType.TYPE))
+      }
+
       it("does not fail while a member target is being typed") {
          targetTokenTypes(
             """

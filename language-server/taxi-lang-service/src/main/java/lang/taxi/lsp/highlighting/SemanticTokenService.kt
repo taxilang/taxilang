@@ -12,6 +12,7 @@ import lang.taxi.TaxiParser.RelationshipDeclarationContext
 import lang.taxi.TaxiParser.TypeKindContext
 import lang.taxi.findNamespace
 import lang.taxi.types.Concept
+import lang.taxi.types.Named
 import lang.taxi.types.QualifiedName
 import lang.taxi.lsp.CompilationResult
 import lang.taxi.lsp.utils.compiledPolicyTarget
@@ -277,9 +278,17 @@ class SemanticTokenService {
                compiledTarget is PolicyTarget.ServiceTarget -> TaxiSemanticTokenType.SERVICE
                compiledTarget is PolicyTarget.TypeTarget -> TaxiSemanticTokenType.TYPE
                compiledTarget is PolicyTarget.IntentTarget -> TaxiSemanticTokenType.INTENT
-               // The policy didn't compile, so fall back to looking for a service with this name
-               isServiceName(policyTarget.typeReference().qualifiedName().text, documents) -> TaxiSemanticTokenType.SERVICE
-               else -> TaxiSemanticTokenType.TYPE
+               // The policy didn't compile, so look the name up in the same order as the compiler:
+               // a type, then an intent, then a service
+               else -> {
+                  val name = policyTarget.typeReference().qualifiedName().text
+                  when {
+                     documents.any { document -> hasName(document.types, name) } -> TaxiSemanticTokenType.TYPE
+                     documents.any { document -> hasName(document.intents, name) } -> TaxiSemanticTokenType.INTENT
+                     documents.any { document -> hasName(document.services, name) } -> TaxiSemanticTokenType.SERVICE
+                     else -> TaxiSemanticTokenType.TYPE
+                  }
+               }
             }
          }
 
@@ -287,10 +296,9 @@ class SemanticTokenService {
       }
    }
 
-   private fun isServiceName(name: String, documents: List<TaxiDocument>): Boolean =
-      documents.any { document ->
-         document.services.any { it.qualifiedName == name || it.toQualifiedName().typeName == name }
-      }
+   /** True if one of [tokens] is called [name], either by its full name or its short name. */
+   private fun hasName(tokens: Collection<Named>, name: String): Boolean =
+      tokens.any { it.qualifiedName == name || it.toQualifiedName().typeName == name }
 
    private fun buildModifiers(
       context: RuleContext?,
