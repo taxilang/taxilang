@@ -334,7 +334,10 @@ so that other projects on the machine can depend on it.
 taxi package
 ```
 
-Creates a zip of the project in the project's directory. It contains `taxi.conf` and the `.taxi` files in `sourceRoot`.
+Creates a zip of the project in the project's directory. It contains every file in the project's directory that git tracks,
+such as the README and files named in `additionalSources`. Untracked and ignored files are left out.
+If the project isn't in a git repository, the zip contains every file in the project's directory except `.git`, the `output` directory, and zips left there by `taxi package`.
+Symbolic links are never included.
 
 ### import
 

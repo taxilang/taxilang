@@ -9,6 +9,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import lang.taxi.packages.ProjectName
+import org.eclipse.jgit.api.Git
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.taxilang.packagemanager.DependencyProblem
@@ -211,6 +212,8 @@ class WorkspaceDependencyResolutionTest {
          remoteRepoDir.toPath(), "acme/broken/1.0.0", createBundle = false
       )
       brokenConf.writeText("name: [")
+      // Outside git, the bundler reads taxi.conf to find the output directory. In git, it packages what's tracked.
+      Git.init().setDirectory(brokenConf.parent.toFile()).call().use { it.add().addFilepattern(".").call() }
       TaxiPackageBundler.createBundle(brokenConf.parent, brokenIdentifier).copyTo(brokenConf.parent)
 
       val resolution = buildPackageManager(remoteRepoDir, cacheDir).resolve(listOf(loadProject(ordersConf)))

@@ -57,7 +57,7 @@ data class GitCheckout(
 
       private fun read(repository: Repository, projectRoot: Path, version: String, tag: String?, repositoryUrl: String?): GitCheckout {
          val workTree = repository.workTree.toPath().toRealPath()
-         val path = workTree.relativize(projectRoot.toRealPath()).joinToString("/").ifEmpty { "." }
+         val path = repository.relativePath(projectRoot).ifEmpty { "." }
          val url = repositoryUrl ?: repository.config.getString("remote", "origin", "url") ?: throw PublishException(
             "The git repository at $workTree has no 'origin' remote, so there's no URL to clone it from.",
             "Add one with 'git remote add origin <url>', or give the URL with --repository <url>."
@@ -117,3 +117,10 @@ data class GitCheckout(
       }
    }
 }
+
+/**
+ * The path of [directory] from the root of this repository's work tree, as git writes paths (separated by `/`).
+ * Empty when [directory] is the root.
+ */
+internal fun Repository.relativePath(directory: Path): String =
+   workTree.toPath().toRealPath().relativize(directory.toRealPath()).joinToString("/")
