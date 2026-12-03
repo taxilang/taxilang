@@ -65,7 +65,7 @@ No grammar or language changes were needed. Tests are named after the spec IDs.
 | S-02 | First version | Domain unions split with an `Of` suffix; the shared `@Iri` is reported by the importer (`IRI_DUPLICATE`), not the compiler. A range union isn't emitted (`UNION_RANGE_DROPPED`, needs a decision) unless `missingRange` is set. |
 | S-03 | Yes | One count per kind of axiom. Every statement no rule used is counted as `UNHANDLED_STATEMENT`. |
 | N-01 | Yes | Primitive type names are reserved too (`String_`). `Type` isn't a Taxi keyword, so `fi:type` as a datatype property stays `Type`. |
-| N-02 | Yes | When the namespace suffix still clashes, names are numbered. |
+| N-02 | Yes | Terms from different modules that clash move into a namespace named after their module (`fibo.contracts.hasCounterparty`), instead of taking a suffix. Terms from the same module are numbered. |
 | N-03 | Yes | Settings added beyond the sketch: `packages`, `version`, `missingDomain`, `missingRange`, `lockFile`, `allowBreakingChanges`. |
 | N-04 | Yes | Text and JSON. A baseline report makes CI fail when the needs-a-decision count rises. |
 | N-05 | Yes | The lock file is JSON (`ontology-import.lock.json`). An explicit name in the profile still beats the lock. Enum constants aren't locked: they keep their local names. Replacements are read from `dcterms:isReplacedBy` and OBO's `IAO_0100001`. |

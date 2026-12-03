@@ -894,12 +894,13 @@ type IsinValue inherits String
 #### Rules
 
 1. When a class and a datatype property derive the same name, the class keeps it and the type gets a `Value` suffix.
-2. When two terms of the same kind clash, both get a suffix taken from their namespace, and both are reported.
-3. The clash stays in the report until the profile resolves it. The usual fix here is to pin `fi:Isin` as a collapse ([V-05](#v-05)), which removes the concept and leaves one type.
+2. When two terms from different modules clash, each moves into a namespace named after its module, the last part of its namespace IRI, and keeps the name. FIBO's Contracts and private label MBS issuance modules both declare `hasCounterparty`, so they become `fibo.contracts.hasCounterparty` and `fibo.privatelabelmbsissuance.hasCounterparty`. Both are reported.
+3. When the terms come from the same module, they're numbered: the first keeps the name, the next gets `2`.
+4. The clash stays in the report until the profile resolves it. The usual fix here is to pin `fi:Isin` as a collapse ([V-05](#v-05)), which removes the concept and leaves one type.
 
 #### Reported
 
-`NAME_COLLISION` with both IRIs and the names chosen.
+`NAME_COLLISION` with both IRIs and the qualified names chosen.
 
 ### N-03 · The profile file holds every opinion
 
@@ -980,7 +981,7 @@ DROPPED AND COUNTED
   INDIVIDUALS_DROPPED         940     in 12 classes
 
 NEEDS A DECISION
-  NAME_COLLISION         fi:Isin  /  fi:hasIsin           -> Isin, IsinValue
+  NAME_COLLISION         fi:Isin  /  fi:hasIsin           -> acme.fi.Isin, acme.fi.IsinValue
   NAME_OPAQUE            fi:FI_0000900                    -> FI_0000900
   COLLAPSE_CANDIDATE     fi:MonetaryAmountValue           (same shape as fi:Identifier)
   UNDECLARED_TERM        fi:EquityLinkedInstrument

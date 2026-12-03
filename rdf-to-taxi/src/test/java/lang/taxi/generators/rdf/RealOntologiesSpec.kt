@@ -2,6 +2,7 @@ package lang.taxi.generators.rdf
 
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
@@ -76,6 +77,17 @@ class RealOntologiesSpec : DescribeSpec({
          typeNames.shouldContainAll("shared.mvf.VocabularyEntry", "shared.wgs84_pos.Lat")
          typeNames.filter { QualifiedName.from(it).namespace.isEmpty() }.shouldBeEmpty()
       }
+      it("writes terms from different modules that want the same name in namespaces named after their modules") {
+         // FIBO's Contracts and private label MBS issuance modules both declare hasCounterparty
+         result.document.relationship("fibo.contracts.hasCounterparty").shouldNotBeNull()
+         result.document.relationship("fibo.privatelabelmbsissuance.hasCounterparty").shouldNotBeNull()
+         // Two CDO modules each declare isCash
+         result.document.type("fibo.collateralizeddebtobligations.IsCash").shouldNotBeNull()
+         result.document.type("fibo.syntheticcdos.IsCash").shouldNotBeNull()
+         (result.document.types.map { it.qualifiedName } + result.document.relationships.map { it.qualifiedName })
+            .filter { it.endsWith("Ontology") || it.endsWith("Ontology2") }.shouldBeEmpty()
+      }
+
       it("produces the same report counts as last time") {
          result.report shouldMatchCountsIn "/ontologies/fibo.report-counts.txt"
       }

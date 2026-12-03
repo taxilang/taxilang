@@ -272,12 +272,6 @@ data class RdfImportProfile(
     */
    fun namespaceFor(iri: String): String? = namespaceEntryFor(iri)?.value
 
-   /**
-    * The ontology namespace IRI a term belongs to: the longest entry in [namespaces] that its IRI starts with,
-    * or null if none does.
-    */
-   fun namespaceIriFor(iri: String): String? = namespaceEntryFor(iri)?.key
-
    private fun namespaceEntryFor(iri: String): Map.Entry<String, String>? {
       return namespaces.entries
          .filter { (namespaceIri, _) -> iri.startsWith(namespaceIri) }

@@ -306,6 +306,24 @@ For example, importing QUDT with `defaultNamespace: "qudt"`, and only `http://qu
 The report lists each of these namespaces as `NAMESPACE_DERIVED`. The lock file records each term's full name, so later imports keep it.
 To choose a different namespace, map the vocabulary in `namespaces`.
 
+### Terms that want the same name
+
+Large ontologies declare the same local name in more than one module. FIBO's Contracts module and its private label MBS issuance
+module both declare `hasCounterparty`, for example. When that happens, each term moves into a namespace named after its module
+(the last part of its namespace IRI) and keeps its name:
+
+| Term | Taxi name |
+|---|---|
+| `…/FND/Agreements/Contracts/hasCounterparty` | `fibo.contracts.hasCounterparty` |
+| `…/BP/SecuritiesIssuance/PrivateLabelMBSIssuance/hasCounterparty` | `fibo.privatelabelmbsissuance.hasCounterparty` |
+
+Two other cases are handled differently:
+
+- A datatype property that wants the same name as a class gets a `Value` suffix (`IsinValue`), and the class keeps the name.
+- Terms from the same module are numbered: the first keeps the name, the next gets `2`.
+
+Each of these is reported as `NAME_COLLISION`. To choose a name yourself, set it in the profile's `names`.
+
 ## The import report
 
 The report says where every term and statement ended up. Each line is in one of five groups:

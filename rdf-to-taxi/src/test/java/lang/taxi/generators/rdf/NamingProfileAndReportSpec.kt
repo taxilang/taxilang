@@ -131,11 +131,11 @@ class NamingProfileAndReportSpec : DescribeSpec({
          """
          result.report.entries(ReportCode.NAME_COLLISION).single().let { entry ->
             entry.iris shouldBe listOf(fi("Isin"), fi("hasIsin"))
-            entry.taxiNames shouldBe listOf("Isin", "IsinValue")
+            entry.taxiNames shouldBe listOf("acme.fi.Isin", "acme.fi.IsinValue")
          }
       }
 
-      it("N-02 two terms of the same kind that want the same name both get a suffix from their namespace, and are reported") {
+      it("N-02 two terms from different modules that want the same name each move into a namespace named after their module, and are reported") {
          val result = importTurtle(
             """
             fi:Bond a owl:Class .
@@ -145,23 +145,20 @@ class NamingProfileAndReportSpec : DescribeSpec({
             """,
             acmeProfile.copy(namespaces = acmeProfile.namespaces + ("https://ontology.acme.example/party/" to "acme.fi"))
          )
-         result shouldGenerate """
-            @Iri("https://ontology.acme.example/fi/Bond")
-            concept BondFi {}
-            @Iri("https://ontology.acme.example/party/Bond")
-            concept BondParty {}
-            @Iri("https://ontology.acme.example/fi/hasIssuer")
-            relationship hasIssuerFi: BondFi -> BondParty[]
-            @Iri("https://ontology.acme.example/party/hasIssuer")
-            relationship hasIssuerParty: BondParty -> BondFi[]
-         """
+         result.shouldCompileWithoutErrors()
+         result.document.types.map { it.qualifiedName }.toSet() shouldBe setOf("acme.fi.fi.Bond", "acme.fi.party.Bond")
+         result.document.relationships.map { "${it.qualifiedName}: ${it.source?.qualifiedName} -> ${it.declaredTarget?.type?.qualifiedName}" }
+            .toSet() shouldBe setOf(
+               "acme.fi.fi.hasIssuer: acme.fi.fi.Bond -> acme.fi.party.Bond",
+               "acme.fi.party.hasIssuer: acme.fi.party.Bond -> acme.fi.fi.Bond"
+            )
          result.report.entries(ReportCode.NAME_COLLISION).map { it.iris to it.taxiNames }.shouldContainExactly(
-            listOf(fi("Bond"), "https://ontology.acme.example/party/Bond") to listOf("BondFi", "BondParty"),
-            listOf(fi("hasIssuer"), "https://ontology.acme.example/party/hasIssuer") to listOf("hasIssuerFi", "hasIssuerParty")
+            listOf(fi("Bond"), "https://ontology.acme.example/party/Bond") to listOf("acme.fi.fi.Bond", "acme.fi.party.Bond"),
+            listOf(fi("hasIssuer"), "https://ontology.acme.example/party/hasIssuer") to listOf("acme.fi.fi.hasIssuer", "acme.fi.party.hasIssuer")
          )
       }
 
-      it("N-02 when the namespace suffix still clashes, the names are numbered") {
+      it("N-02 two terms from the same module that want the same name are numbered") {
          val result = importTurtle(
             """
             fi:Bond a owl:Class .
@@ -170,11 +167,11 @@ class NamingProfileAndReportSpec : DescribeSpec({
             acmeProfile.copy(names = mapOf(fi("bond") to "Bond"))
          )
          result.shouldCompileWithoutErrors()
-         result.document.types.map { it.qualifiedName }.toSet() shouldBe setOf("acme.fi.BondFi", "acme.fi.BondFi2")
-         result.report.entries(ReportCode.NAME_COLLISION).first().taxiNames shouldBe listOf("BondFi", "BondFi2")
+         result.document.types.map { it.qualifiedName }.toSet() shouldBe setOf("acme.fi.Bond", "acme.fi.Bond2")
+         result.report.entries(ReportCode.NAME_COLLISION).first().taxiNames shouldBe listOf("acme.fi.Bond", "acme.fi.Bond2")
       }
 
-      it("N-02 a relationship that clashes with a type gets a suffix from its namespace") {
+      it("N-02 a relationship that clashes with a type from the same module is numbered") {
          val result = importTurtle(
             """
             fi:Bond a owl:Class .
@@ -183,7 +180,7 @@ class NamingProfileAndReportSpec : DescribeSpec({
             acmeProfile.copy(names = mapOf(fi("Bond_") to "Bond"))
          )
          result.shouldCompileWithoutErrors()
-         result.document.relationships.single().qualifiedName shouldBe "acme.fi.BondFi"
+         result.document.relationships.single().qualifiedName shouldBe "acme.fi.Bond2"
       }
 
       // Found importing QUDT, whose qudt:EnumeratedValue inherits dtype:EnumeratedValue
