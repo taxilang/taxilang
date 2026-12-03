@@ -124,16 +124,16 @@ class GitCheckoutTest {
    }
 
    @Test
-   fun `a linked worktree, which JGit can't read, is reported`() {
-      taggedProject()
+   fun `reads a linked worktree`() {
+      val commit = taggedProject()
       val worktree = folder.resolve("worktree")
       val git = ProcessBuilder("git", "-C", repo.root.toString(), "worktree", "add", worktree.toString(), "v1.2.0")
          .redirectErrorStream(true).start()
       git.waitFor(30, TimeUnit.SECONDS).shouldBe(true)
       git.exitValue().shouldBe(0)
 
-      shouldThrow<PublishException> { GitCheckout.read(worktree, "1.2.0", null, null) }
-         .message.shouldContain("linked git worktree")
+      GitCheckout.read(worktree, "1.2.0", null, null)
+         .shouldBe(GitCheckout("https://github.com/acme/orders.git", ".", "v1.2.0", commit.name, commit.tree.name))
    }
 
    @Test
