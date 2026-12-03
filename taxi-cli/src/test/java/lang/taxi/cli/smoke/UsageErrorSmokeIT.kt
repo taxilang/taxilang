@@ -36,14 +36,6 @@ class UsageErrorSmokeIT {
    }
 
    @Test
-   fun `missing required options are named`(cli: TaxiCli) {
-      cli.taxi("import", "rdf").shouldBeUsageError(
-         "Missing required options for 'taxi import': --output, --profile.",
-         "Run 'taxi import --help' for usage."
-      )
-   }
-
-   @Test
    fun `a missing argument is described`(cli: TaxiCli) {
       cli.taxi("set-version", dir = cli.project { taxiConf(name = "demo/versions") }).shouldBeUsageError(
          "Missing argument for 'taxi set-version': the new version of the project.",

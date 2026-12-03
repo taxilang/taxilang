@@ -44,7 +44,7 @@ class RdfProjectSettingsSpec : DescribeSpec({
          settings.lockFile shouldBe rdfDirectory.resolve(NameLock.DEFAULT_FILE_NAME)
       }
 
-      it("doesn't look above the project root for a profile") {
+      it("doesn't look above the project root for a profile, and without one, puts the lock file beside the RDF files") {
          val outside = Files.createTempDirectory("rdf-project")
          outside.resolve(RdfProjectSettings.PROFILE_FILE_NAME).writeText("""defaultNamespace: "outside"""")
          val projectRoot = outside.resolve("project").createDirectories()
@@ -55,13 +55,7 @@ class RdfProjectSettingsSpec : DescribeSpec({
          settings.profileFile.shouldBeNull()
          settings.profile shouldBe RdfImportProfile()
          settings.lock.shouldBeNull()
-         settings.lockFile.shouldBeNull()
-      }
-
-      it("uses the default profile when the files have no location on disk") {
-         val settings = RdfProjectSettings.find(emptyList())
-
-         settings shouldBe RdfProjectSettings(RdfImportProfile(), null, null, null)
+         settings.lockFile shouldBe projectRoot.resolve("rdf").resolve(NameLock.DEFAULT_FILE_NAME)
       }
    }
 

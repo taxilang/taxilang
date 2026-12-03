@@ -8,7 +8,7 @@ import java.nio.file.Path
 import kotlin.io.path.readText
 
 /**
- * Checks the examples on the docs page for importing an ontology, so the page stays true to what the importer does.
+ * Checks the examples on the docs page for using an ontology, so the page stays true to what the conversion does.
  */
 class DocsExampleSpec : DescribeSpec({
    val page = Path.of("../docs2.0/src/pages/docs/other-api-specs/rdf-owl.mdx").readText()
@@ -26,8 +26,8 @@ class DocsExampleSpec : DescribeSpec({
    }
 
    it("the profile example on the page is a valid profile") {
-      val profile = RdfImportProfile.parse(codeBlocks("hocon").first())
-      profile.packages.keys shouldBe setOf("acme/ontology-fi", "acme/ontology-party")
+      val profile = RdfImportProfile.parse(codeBlocks("hocon").single { "namespaces" in it })
+      profile.namespaces.keys shouldBe setOf("https://ontology.acme.example/fi/", "https://ontology.acme.example/party/")
       profile.missingDomain shouldBe "https://ontology.acme.example/party/Party"
    }
 })

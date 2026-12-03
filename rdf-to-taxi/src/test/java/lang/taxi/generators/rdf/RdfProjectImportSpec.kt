@@ -1,6 +1,8 @@
 package lang.taxi.generators.rdf
 
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
@@ -58,28 +60,19 @@ class RdfProjectImportSpec : DescribeSpec({
    it("converts the files the project names under @taxi/rdf, using the profile beside them") {
       val projectRoot = project("""additionalSources: { "@taxi/rdf" = "rdf/**/*.{ttl,owl,rdf,nt}" }""")
 
-      val import = RdfProjectImport.of(load(projectRoot))
+      val import = RdfProjectImport.of(load(projectRoot)).shouldNotBeNull()
 
+      import.settings.profileFile shouldBe projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}")
       import.files shouldBe listOf(projectRoot.resolve("rdf/fi.ttl"), projectRoot.resolve("rdf/party/party.owl"))
       import.result.shouldCompileWithoutErrors()
       import.result.document.concept("acme.fi.Bond").inheritsFrom.map { it.qualifiedName } shouldBe listOf("acme.party.LegalEntity")
    }
 
    it("has nothing to convert when taxi.conf doesn't name any RDF files") {
-      val projectRoot = project("")
-
-      val import = RdfProjectImport.of(load(projectRoot))
-
-      import.files shouldBe emptyList()
-      import.result.taxi shouldBe emptyList()
+      RdfProjectImport.of(load(project(""))).shouldBeNull()
    }
 
    it("has nothing to convert when the glob matches no files") {
-      val projectRoot = project("""additionalSources: { "@taxi/rdf" = "ontologies/*.ttl" }""")
-
-      val import = RdfProjectImport.of(load(projectRoot))
-
-      import.files shouldBe emptyList()
-      import.result.taxi shouldBe emptyList()
+      RdfProjectImport.of(load(project("""additionalSources: { "@taxi/rdf" = "ontologies/*.ttl" }"""))).shouldBeNull()
    }
 })

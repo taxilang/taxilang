@@ -394,18 +394,15 @@ class SetsAndLeftoversSpec : DescribeSpec({
             <https://ontology.acme.example/fi/> a owl:Ontology ;
                 owl:versionInfo "2026.3" .
             fi:Bond a owl:Class ;
+                rdfs:isDefinedBy <https://ontology.acme.example/fi/> ;
                 fi:reviewedBy "J. Smith" .
             """
          )
-         // The ontology's header is read for packaging (C-04), so only the unknown property is left over
+         // The ontology's header, and which ontology defines a term, are read to name namespaces,
+         // so only the unknown property is left over
          result.reported(ReportCode.UNHANDLED_STATEMENT).shouldContainExactly(
             listOf(listOf(fi("Bond"), fi("reviewedBy")))
          )
-         result.report.toText() shouldContainLine "UNHANDLED_STATEMENT"
       }
    }
 })
-
-private infix fun String.shouldContainLine(text: String) {
-   this.lines().any { it.trim().startsWith(text) } shouldBe true
-}

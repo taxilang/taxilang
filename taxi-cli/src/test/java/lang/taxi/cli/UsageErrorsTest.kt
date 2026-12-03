@@ -4,7 +4,6 @@ import com.beust.jcommander.JCommander
 import com.beust.jcommander.ParameterException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
-import lang.taxi.cli.commands.ImportCommand
 import lang.taxi.cli.commands.InitCommand
 import lang.taxi.cli.commands.SetVersionCommand
 import lang.taxi.cli.utils.VersionUpdater
@@ -45,12 +44,6 @@ class UsageErrorsTest {
    }
 
    @Test
-   fun `missing required options are named`() {
-      usageError("import", "rdf").message shouldBe "Missing required options for 'taxi import': --output, --profile."
-      usageError("import", "rdf", "--output", "out").message shouldBe "Missing required option for 'taxi import': --profile."
-   }
-
-   @Test
    fun `a missing argument is described`() {
       usageError("set-version").message shouldBe "Missing argument for 'taxi set-version': the new version of the project."
    }
@@ -65,7 +58,6 @@ class UsageErrorsTest {
       mapOf(
          "build" to Any(),
          "init" to InitCommand(mock { }, CliOptions()),
-         "import" to ImportCommand(),
          "set-version" to SetVersionCommand(VersionUpdater()),
       ).forEach { (name, command) -> commander.addCommand(name, listOf(command, CliOptions())) }
       val error = shouldThrow<ParameterException> { commander.parse(*args) }

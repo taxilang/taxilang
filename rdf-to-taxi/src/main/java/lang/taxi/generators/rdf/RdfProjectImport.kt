@@ -17,20 +17,20 @@ import kotlin.io.path.isRegularFile
  */
 data class RdfProjectImport(
    /**
-    * The RDF files that were read, in path order. Empty when the project has no RDF files.
+    * The RDF files that were read, in path order.
     */
    val files: List<Path>,
+   val settings: RdfProjectSettings,
    val result: RdfImportResult
 ) {
    companion object {
       /**
        * Converts the RDF files the project names under [SourcesTypes.RDF].
        *
-       * When the project has no RDF files (`taxi.conf` has no `@taxi/rdf` entry, or its glob matches no files),
-       * [files] is empty and [result] holds no Taxi.
+       * Null when the project has no RDF files: `taxi.conf` has no `@taxi/rdf` entry, or its glob matches no files.
        */
-      fun of(project: TaxiPackageProject): RdfProjectImport {
-         val glob = project.additionalSources[SourcesTypes.RDF] ?: return noRdfFiles()
+      fun of(project: TaxiPackageProject): RdfProjectImport? {
+         val glob = project.additionalSources[SourcesTypes.RDF] ?: return null
          val projectRoot = requireNotNull(project.packageRootPath) {
             "The project ${project.name} names RDF files, but wasn't loaded from a taxi.conf file, so they can't be found"
          }
@@ -39,14 +39,12 @@ data class RdfProjectImport(
             .filter { it.isRegularFile() }
             .sorted()
          if (files.isEmpty()) {
-            return noRdfFiles()
+            return null
          }
          val settings = RdfProjectSettings.find(files)
          val result = RdfTaxiGenerator(settings.profile, previousLock = settings.lock)
             .generate(files.map { RdfSource.fromFile(it) })
-         return RdfProjectImport(files, result)
+         return RdfProjectImport(files, settings, result)
       }
-
-      private fun noRdfFiles() = RdfProjectImport(emptyList(), RdfTaxiGenerator().generate(emptyList<RdfSource>()))
    }
 }

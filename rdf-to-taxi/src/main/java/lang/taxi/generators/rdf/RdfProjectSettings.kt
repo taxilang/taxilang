@@ -12,10 +12,9 @@ import kotlin.io.path.isRegularFile
  * When the files are all under `rdf/`, that's usually `rdf/ontology-import.conf`.
  * When there's no profile, the default profile is used.
  *
- * The RDF files to import are the project's own, so the files the profile lists as its sources aren't used.
- *
- * The lock file keeps names stable between imports. It's the one the profile names (by default
- * `ontology-import.lock.json`, beside the profile). It's only ever read: `taxi import rdf` writes it.
+ * The lock file keeps names stable between versions of the ontology. It's the one the profile names (by default
+ * `ontology-import.lock.json`, beside the profile). With no profile, it's `ontology-import.lock.json` in the
+ * directory that holds all the RDF files. `taxi build` writes it. Loading a project only reads it.
  *
  * Import the files with `RdfTaxiGenerator(settings.profile, previousLock = settings.lock)`.
  */
@@ -26,26 +25,23 @@ data class RdfProjectSettings(
     */
    val profileFile: Path?,
    /**
-    * The names from the previous import. Null when there's no lock file.
+    * The names from the previous import. Null when there's no lock file yet.
     */
    val lock: NameLock?,
    /**
-    * The lock file that was read. Null when there's no lock file.
+    * Where the lock file is, or will be written.
     */
-   val lockFile: Path?
+   val lockFile: Path
 ) {
    companion object {
       const val PROFILE_FILE_NAME = "ontology-import.conf"
       private const val TAXI_CONF_FILE_NAME = "taxi.conf"
 
       /**
-       * Finds the profile and lock file for RDF files at these paths.
-       * With no paths (eg: the files were only given as content), the default profile is used, with no lock file.
+       * Finds the profile and lock file for RDF files at these paths. There must be at least one.
        */
       fun find(rdfFiles: List<Path>): RdfProjectSettings {
-         if (rdfFiles.isEmpty()) {
-            return RdfProjectSettings(RdfImportProfile(), null, null, null)
-         }
+         require(rdfFiles.isNotEmpty()) { "There are no RDF files to find the import profile for" }
          val sharedDirectory = rdfFiles
             .map { it.toAbsolutePath().normalize().parent }
             .reduce { a, b -> sharedParent(a, b) }
@@ -53,8 +49,7 @@ data class RdfProjectSettings(
          val profile = profileFile?.let { RdfImportProfile.load(it) } ?: RdfImportProfile()
          // Without a profile to name it, the lock file is looked for beside the RDF files
          val lockFile = if (profileFile != null) profile.lockFilePath else sharedDirectory.resolve(NameLock.DEFAULT_FILE_NAME)
-         val lock = NameLock.readIfPresent(lockFile)
-         return RdfProjectSettings(profile, profileFile, lock, lockFile.takeIf { lock != null })
+         return RdfProjectSettings(profile, profileFile, NameLock.readIfPresent(lockFile), lockFile)
       }
 
       private fun sharedParent(a: Path, b: Path): Path {
