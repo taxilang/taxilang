@@ -16,7 +16,7 @@
            ServerFilters.GZip), resolved in 5.42.0.0 -->
       <http4k.version>5.47.0.0</http4k.version>
       <maven-resolver.version>2.0.16</maven-resolver.version>
-      <jgit.version>6.8.0.202311291450-r</jgit.version>
+      <jgit.version>7.8.1.202611041320-r</jgit.version>
    </properties>
 
    <dependencies>

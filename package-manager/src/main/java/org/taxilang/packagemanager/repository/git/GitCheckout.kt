@@ -13,7 +13,6 @@ import org.eclipse.jgit.treewalk.TreeWalk
 import org.taxilang.packagemanager.repository.taxihub.PublishException
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
 import java.nio.file.Path
 
 /**
@@ -45,13 +44,6 @@ data class GitCheckout(
             "${projectRoot.toAbsolutePath().normalize()} isn't in a git repository. A package is published from a tagged commit in git.",
             "Commit the project to a git repository, push it, and tag the version, eg: git tag v1.2.0 && git push origin v1.2.0"
          )
-         // JGit can't open a worktree made with `git worktree add`: its git directory points to the main one, in a commondir file
-         if (Files.exists(gitDir.toPath().resolve("commondir"))) {
-            throw PublishException(
-               "${projectRoot.toAbsolutePath().normalize()} is in a linked git worktree (made with 'git worktree add'), which taxi can't read.",
-               "Publish from the repository's main checkout, or a clone of it."
-            )
-         }
          try {
             builder.setMustExist(true).build().use { return read(it, projectRoot, version, tag, repositoryUrl) }
          } catch (e: NoWorkTreeException) {

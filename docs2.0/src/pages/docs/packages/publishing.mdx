@@ -226,8 +226,6 @@ Before it calls taxihub, `taxi publish`:
 
 It doesn't check the tag has been pushed: taxihub clones the tag, and says so if it isn't there, or is on a different commit.
 
-`taxi publish` reads the checkout with JGit, which can't read a linked worktree (one made with `git worktree add`). Publish from the repository's main checkout, or a clone.
-
 Then it waits for taxihub to finish, and prints each step as taxihub finishes it.
 The project can be in a subdirectory of the repository (`path` is the directory holding `taxi.conf`).
 

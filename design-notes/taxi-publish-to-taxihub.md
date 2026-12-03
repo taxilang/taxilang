@@ -2,7 +2,7 @@
 title: taxi publish for taxihub
 description: How taxi publish publishes a tagged git commit to a taxihub instance, now that Nexus support is removed.
 status: proposed
-updated: 2026-12-01
+updated: 2026-12-03
 tags: [cli, taxihub, packages]
 ---
 
@@ -180,9 +180,8 @@ The hub's request needs six values. The CLI works all of them out:
 
 These are read with JGit, which `package-manager` already uses, so the CLI does not need `git` on
 the path and makes no network call here. A JGit error (a bare repository, a file it can't read) is
-reported as an ordinary failure. JGit 6.8 can't open a linked worktree (one made with
-`git worktree add`), so publishing from one fails, saying to publish from the main checkout or a
-clone.
+reported as an ordinary failure. JGit 7 reads a linked worktree (one made with `git worktree add`)
+like any other checkout, so publishing from one works.
 
 The hub checks `commit` and `treeHash` against what it clones and refuses on a difference. That is
 what stops a tag that was moved after publishing started from being recorded.
