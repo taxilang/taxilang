@@ -8,14 +8,13 @@ import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
 import lang.taxilang.jvm.core.SseParser
 import lang.taxilang.jvm.core.responseOrError
-import org.reactivestreams.FlowAdapters
+import lang.taxilang.jvm.core.streamPublisher
 import org.reactivestreams.Publisher
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.SubmissionPublisher
 
 /**
  * A [TaxiTransport] implementation backed by Java's native [HttpClient] (Java 11+).
@@ -60,18 +59,18 @@ class JavaHttpClientTaxiTransport(
     * The response is read as a Server-Sent Events stream using [HttpResponse.BodyHandlers.ofLines].
     * Each `data:` line is expected to contain a JSON payload deserialized to [T].
     *
-    * The returned [JvmFlow.Publisher] completes when the SSE stream closes, or signals
-    * an error if the connection fails.
+    * The request is sent when a subscriber subscribes. The returned [Publisher] completes
+    * when the SSE stream closes, or signals an error if the connection fails or the server
+    * sends an error event. Results that arrived before the error are delivered first.
     */
-   override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> {
-      val publisher = SubmissionPublisher<T>()
+   override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> = streamPublisher { sink ->
       val request = buildRequest(query, sseAccept = true)
       val parser = SseParser(objectMapper, query.streamType)
 
       httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofLines())
          .whenComplete { response, networkError ->
             if (networkError != null) {
-               publisher.closeExceptionally(networkError)
+               sink.fail(networkError)
                return@whenComplete
             }
             try {
@@ -79,19 +78,17 @@ class JavaHttpClientTaxiTransport(
                   for (line in lines) {
                      val result = parser.parseLine(line) ?: continue
                      if (result.isFailure) {
-                        publisher.closeExceptionally(result.exceptionOrNull()!!)
+                        sink.fail(result.exceptionOrNull()!!)
                         return@whenComplete
                      }
-                     publisher.submit(result.getOrThrow())
+                     sink.submit(result.getOrThrow())
                   }
                }
-               publisher.close()
+               sink.complete()
             } catch (e: Exception) {
-               publisher.closeExceptionally(e)
+               sink.fail(e)
             }
          }
-
-      return FlowAdapters.toPublisher(publisher)
    }
 
    private fun buildRequest(query: lang.taxilang.jvm.core.TaxiQlQuery, sseAccept: Boolean): HttpRequest {
