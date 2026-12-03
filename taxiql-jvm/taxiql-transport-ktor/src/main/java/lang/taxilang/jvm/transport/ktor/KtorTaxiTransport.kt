@@ -17,10 +17,9 @@ import lang.taxilang.jvm.core.TaxiTransport
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
 import lang.taxilang.jvm.core.SseParser
 import lang.taxilang.jvm.core.responseOrError
-import org.reactivestreams.FlowAdapters
+import lang.taxilang.jvm.core.streamPublisher
 import org.reactivestreams.Publisher
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.SubmissionPublisher
 
 /**
  * A [TaxiTransport] implementation backed by a Ktor HTTP client.
@@ -87,12 +86,11 @@ class KtorTaxiTransport(
     * The response is read as a Server-Sent Events stream. Each `data:` line is
     * expected to contain a JSON payload that is deserialized to [T].
     *
-    * The returned [Publisher] completes when the SSE stream closes, or signals
-    * an error if the connection fails.
+    * The request is sent when a subscriber subscribes. The returned [Publisher] completes
+    * when the SSE stream closes, or signals an error if the connection fails or the server
+    * sends an error event. Results that arrived before the error are delivered first.
     */
-   override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> {
-      val publisher = SubmissionPublisher<T>()
-
+   override fun <T> stream(query: StreamableTaxiQlQuery<T>): Publisher<T> = streamPublisher { sink ->
       val parser = SseParser(objectMapper, query.streamType)
       CoroutineScope(Dispatchers.IO).launch {
          try {
@@ -107,19 +105,17 @@ class KtorTaxiTransport(
                   val line = channel.readUTF8Line() ?: break
                   val result = parser.parseLine(line) ?: continue
                   if (result.isFailure) {
-                     publisher.closeExceptionally(result.exceptionOrNull()!!)
+                     sink.fail(result.exceptionOrNull()!!)
                      return@execute
                   }
-                  publisher.submit(result.getOrThrow())
+                  sink.submit(result.getOrThrow())
                }
             }
-            publisher.close()
+            sink.complete()
          } catch (e: Exception) {
-            publisher.closeExceptionally(e)
+            sink.fail(e)
          }
       }
-
-      return FlowAdapters.toPublisher(publisher)
    }
 
    /**

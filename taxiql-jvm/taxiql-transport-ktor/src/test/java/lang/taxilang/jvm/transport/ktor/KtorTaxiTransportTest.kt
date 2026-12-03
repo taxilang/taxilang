@@ -1,6 +1,7 @@
 package lang.taxilang.jvm.transport.ktor
 
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
@@ -18,9 +19,11 @@ import lang.taxilang.jvm.core.StreamableTaxiQlQuery
 import lang.taxilang.jvm.core.UnaryTaxiQlQuery
 import org.reactivestreams.Subscriber
 import org.reactivestreams.Subscription
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 private data class Person(val name: String, val age: Int)
 
@@ -174,15 +177,10 @@ class KtorTaxiTransportTest : StringSpec({
          )
       }
 
-      val latch = CountDownLatch(1)
+      val collector = StreamCollector<Person>()
       KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
-         transport.stream(streamQuery("stream { Person[] }")).subscribe(object : Subscriber<Person> {
-            override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-            override fun onNext(item: Person) {}
-            override fun onError(t: Throwable) = latch.countDown()
-            override fun onComplete() = latch.countDown()
-         })
-         latch.await(5, TimeUnit.SECONDS)
+         transport.stream(streamQuery("stream { Person[] }")).subscribe(collector)
+         collector.awaitEnd()
       }
 
       capturedPath shouldBe "/api/taxiql"
@@ -206,19 +204,14 @@ class KtorTaxiTransportTest : StringSpec({
          )
       }
 
-      val results = mutableListOf<Person>()
-      val latch = CountDownLatch(1)
+      val collector = StreamCollector<Person>()
 
       KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
-         transport.stream(streamQuery()).subscribe(object : Subscriber<Person> {
-            override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-            override fun onNext(item: Person) = results.add(item).let {}
-            override fun onError(t: Throwable) = latch.countDown()
-            override fun onComplete() = latch.countDown()
-         })
-         latch.await(5, TimeUnit.SECONDS)
+         transport.stream(streamQuery()).subscribe(collector)
+         collector.awaitEnd()
       }
 
+      val results = collector.results
       results shouldHaveSize 2
       results[0].name shouldBe "Alice"
       results[0].age shouldBe 30
@@ -288,19 +281,14 @@ class KtorTaxiTransportTest : StringSpec({
          )
       }
 
-      val latch = CountDownLatch(1)
+      val collector = StreamCollector<Person>()
       KtorTaxiTransport(
          baseUrl = "http://localhost",
          authHeaderProvider = { mapOf("Authorization" to "Bearer stream-token") },
          httpClient = client,
       ).use { transport ->
-         transport.stream(streamQuery()).subscribe(object : Subscriber<Person> {
-            override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-            override fun onNext(item: Person) {}
-            override fun onError(t: Throwable) = latch.countDown()
-            override fun onComplete() = latch.countDown()
-         })
-         latch.await(5, TimeUnit.SECONDS)
+         transport.stream(streamQuery()).subscribe(collector)
+         collector.awaitEnd()
       }
 
       capturedAuth shouldBe "Bearer stream-token"
@@ -316,20 +304,14 @@ class KtorTaxiTransportTest : StringSpec({
          )
       }
 
-      var caughtError: Throwable? = null
-      val latch = CountDownLatch(1)
+      val collector = StreamCollector<Person>()
 
       KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
-         transport.stream(streamQuery()).subscribe(object : Subscriber<Person> {
-            override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-            override fun onNext(item: Person) {}
-            override fun onError(t: Throwable) { caughtError = t; latch.countDown() }
-            override fun onComplete() = latch.countDown()
-         })
-         latch.await(5, TimeUnit.SECONDS)
+         transport.stream(streamQuery()).subscribe(collector)
+         collector.awaitEnd()
       }
 
-      caughtError.shouldBeInstanceOf<QueryFailureException>()
+      collector.error.shouldBeInstanceOf<QueryFailureException>()
          .failure.message shouldBe "No data sources found"
    }
 
@@ -349,23 +331,16 @@ class KtorTaxiTransportTest : StringSpec({
          )
       }
 
-      val results = mutableListOf<Person>()
-      var caughtError: Throwable? = null
-      val latch = CountDownLatch(1)
+      val collector = StreamCollector<Person>()
 
       KtorTaxiTransport("http://localhost", httpClient = client).use { transport ->
-         transport.stream(streamQuery()).subscribe(object : Subscriber<Person> {
-            override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
-            override fun onNext(item: Person) = results.add(item).let {}
-            override fun onError(t: Throwable) { caughtError = t; latch.countDown() }
-            override fun onComplete() = latch.countDown()
-         })
-         latch.await(5, TimeUnit.SECONDS)
+         transport.stream(streamQuery()).subscribe(collector)
+         collector.awaitEnd()
       }
 
-      results shouldHaveSize 1
-      results[0].name shouldBe "Alice"
-      caughtError.shouldBeInstanceOf<QueryFailureException>()
+      collector.results shouldHaveSize 1
+      collector.results[0].name shouldBe "Alice"
+      collector.error.shouldBeInstanceOf<QueryFailureException>()
          .failure.message shouldBe "Partial failure"
    }
 
@@ -418,3 +393,22 @@ class KtorTaxiTransportTest : StringSpec({
       ex.failure.message shouldBe "Partial failure"
    }
 })
+
+/** Subscribes, records every result and the error, and waits for the stream to end. */
+private class StreamCollector<T> : Subscriber<T> {
+   val results: MutableList<T> = Collections.synchronizedList(mutableListOf())
+   private val errorRef = AtomicReference<Throwable?>()
+   val error: Throwable? get() = errorRef.get()
+   private val finished = CountDownLatch(1)
+
+   override fun onSubscribe(s: Subscription) = s.request(Long.MAX_VALUE)
+   override fun onNext(item: T) { results.add(item) }
+   override fun onError(t: Throwable) { errorRef.set(t); finished.countDown() }
+   override fun onComplete() = finished.countDown()
+
+   fun awaitEnd() {
+      withClue("stream did not complete or fail within 5 seconds") {
+         finished.await(5, TimeUnit.SECONDS) shouldBe true
+      }
+   }
+}
