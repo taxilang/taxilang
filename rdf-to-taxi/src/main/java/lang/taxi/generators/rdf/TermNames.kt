@@ -5,6 +5,7 @@ import lang.taxi.generators.NamingUtils
 import lang.taxi.types.PrimitiveType
 import lang.taxi.types.QualifiedName
 import org.eclipse.rdf4j.model.IRI
+import org.eclipse.rdf4j.model.util.Values
 
 /**
  * The kinds of declaration that get a Taxi name.  Each is named slightly differently.
@@ -32,7 +33,8 @@ internal enum class TermKind {
  *
  * [key] identifies the declaration: the term's IRI, or for a declaration the importer creates, a key made from the IRIs it comes from.
  * [iris] are the ontology terms it comes from, used in the report.
- * [name] is the name it wants.  [namespaceSuffix] is added to the name if it clashes with a declaration of the same kind.
+ * [name] is the name it wants.  [module] is the namespace part it moves into if its name clashes with a declaration
+ * from another module: the last part of its ontology namespace IRI, eg: `contracts` for `…/FND/Agreements/Contracts/`.
  */
 internal data class NameRequest(
    val key: String,
@@ -40,7 +42,7 @@ internal data class NameRequest(
    val namespace: String,
    val name: String,
    val kind: TermKind,
-   val namespaceSuffix: String,
+   val module: String?,
    val declarationKind: DeclarationKind
 )
 
@@ -59,8 +61,9 @@ internal data class NameRequest(
  * A name taken in an earlier batch is kept.  A name kept from the lock file is held for its declaration from the start,
  * so nothing new in an earlier batch can take it.  When names clash:
  * - a datatype property that clashes with a class gets a `Value` suffix (eg: `IsinValue`)
- * - otherwise, every declaration that wants the name gets a suffix from its namespace (eg: `BondFi` and `BondParty`)
- * - if that still clashes, they're numbered
+ * - otherwise, each declaration that wants the name moves into a namespace named after its module, and keeps the name
+ *   (eg: `fibo.contracts.hasCounterparty` and `fibo.privatelabelmbsissuance.hasCounterparty`)
+ * - if that doesn't separate them (they come from the same module), they're numbered
  *
  * Each term is written in the namespace the profile's `namespaces` maps it to.  Any other term goes in
  * `<base>.<vocabulary>`, eg: `qudt.dcterms.Description`:
@@ -166,9 +169,17 @@ internal class TermNames(
       namespace = namespaceFor(iri),
       name = deriveName(iri, kind),
       kind = kind,
-      namespaceSuffix = namespaceSuffixFor(iri),
+      module = moduleOf(iri.stringValue()),
       declarationKind = declarationKind
    )
+
+   /**
+    * The namespace part a declaration moves into when its name clashes with one from another module: the last part of
+    * its ontology namespace IRI, eg: `contracts` for `…/FND/Agreements/Contracts/hasCounterparty`.
+    * Null for a key that isn't an IRI.
+    */
+   private fun moduleOf(key: String): String? =
+      runCatching { Values.iri(key) }.getOrNull()?.let { namespacePart(lastSegmentOf(it.namespace)) }
 
    /**
     * Every declaration named so far, with the name it was given, in the order they were named.
@@ -189,8 +200,13 @@ internal class TermNames(
       val lockedNamespace = QualifiedName.from(locked.name).namespace
       // A name in no namespace comes from an import made before every term was given a namespace, so isn't kept
       if (lockedNamespace.isEmpty()) return null
-      // A namespace the profile now maps the term to wins over the lock, as an explicit name does
-      profile.namespaceFor(key)?.let { mapped -> if (mapped != lockedNamespace) return null }
+      // A namespace the profile now maps the term to wins over the lock, as an explicit name does.  The lock may also
+      // have the term in its module's namespace under the mapped one, where a clash moved it: it stays there, even
+      // once the clash is gone.
+      profile.namespaceFor(key)?.let { mapped ->
+         val moduleNamespace = moduleOf(key)?.let { qualify(mapped, it) }
+         if (lockedNamespace != mapped && lockedNamespace != moduleNamespace) return null
+      }
       return locked.name.takeIf { locked.kind == declarationKind }
    }
 
@@ -244,11 +260,12 @@ internal class TermNames(
          }
       }
       val current = pending.associateTo(LinkedHashMap()) { it.key to it.name }
+      val currentNamespace = pending.associateTo(LinkedHashMap()) { it.key to it.namespace }
       val valueSuffixed = mutableSetOf<String>()
-      val namespaceSuffixed = mutableSetOf<String>()
+      val moved = mutableSetOf<String>()
       val clashes = LinkedHashMap<Set<String>, Pair<String, List<NameRequest>>>()
 
-      fun qualifiedNameOf(request: NameRequest) = qualify(request.namespace, current.getValue(request.key))
+      fun qualifiedNameOf(request: NameRequest) = qualify(currentNamespace.getValue(request.key), current.getValue(request.key))
       fun isTaken(qualifiedName: String, exceptKey: String) =
          qualifiedName in requestsByQualifiedName || isReservedForAnother(qualifiedName, listOf(exceptKey)) ||
             pending.any { it.key != exceptKey && qualifiedNameOf(it) == qualifiedName }
@@ -268,26 +285,33 @@ internal class TermNames(
             fun canTakeValueSuffix(request: NameRequest) =
                holder?.kind == TermKind.CLASS && request.kind == TermKind.DATATYPE_PROPERTY && request.key !in valueSuffixed
 
-            val movable = requests.filter { canTakeValueSuffix(it) || it.key !in namespaceSuffixed }
+            // Moving into a module's namespace only separates declarations from different modules, including one the
+            // lock file holds the name for
+            val otherModules = participants.map { it.key to it.module } +
+               listOfNotNull(heldNames[qualifiedName]?.let { key -> key to moduleOf(key) })
+            fun canMove(request: NameRequest) = request.module != null && request.key !in moved &&
+               otherModules.none { (key, module) -> key != request.key && module == request.module }
+
+            val movable = requests.filter { canTakeValueSuffix(it) || canMove(it) }
             if (movable.isNotEmpty()) {
                movable.forEach { request ->
                   if (canTakeValueSuffix(request)) {
                      current[request.key] = current.getValue(request.key) + "Value"
                      valueSuffixed.add(request.key)
                   } else {
-                     current[request.key] = current.getValue(request.key) + request.namespaceSuffix
-                     namespaceSuffixed.add(request.key)
+                     currentNamespace[request.key] = qualify(currentNamespace.getValue(request.key), request.module!!)
+                     moved.add(request.key)
                   }
                }
             } else {
-               // Suffixes haven't separated them, so number them.  The first keeps its name, unless an earlier batch has it,
+               // Neither a suffix nor a module's namespace has separated them, so number them.  The first keeps its name, unless an earlier batch has it,
                // or the lock file holds it for something else.
                val nameIsHeld = holder != null || isReservedForAnother(qualifiedName, requests.map { it.key })
                val toNumber = if (nameIsHeld) requests else requests.drop(1)
                toNumber.forEach { request ->
                   val base = current.getValue(request.key)
                   val number = generateSequence(2) { it + 1 }
-                     .first { !isTaken(qualify(request.namespace, "$base$it"), request.key) }
+                     .first { !isTaken(qualify(currentNamespace.getValue(request.key), "$base$it"), request.key) }
                   current[request.key] = "$base$number"
                }
             }
@@ -303,7 +327,7 @@ internal class TermNames(
          report.addWithNames(
             ReportCode.NAME_COLLISION,
             participants.map { it.iris.first() },
-            participants.map { typeName(it.key) },
+            participants.map { qualifiedName(it.key) },
             detail = "all wanted $wanted"
          )
       }
@@ -353,15 +377,6 @@ internal class TermNames(
       return iri.localName.ifEmpty {
          iri.stringValue().trimEnd('/', '#').substringAfterLast('/').substringAfterLast('#')
       }
-   }
-
-   /**
-    * The suffix that separates a term from one of the same kind in another namespace: the last part of
-    * its ontology namespace IRI, in upper camel case.  eg: `https://ontology.acme.example/fi/` gives `Fi`.
-    */
-   fun namespaceSuffixFor(iri: IRI): String {
-      val namespaceIri = profile.namespaceIriFor(iri.stringValue()) ?: iri.namespace
-      return words(lastSegmentOf(namespaceIri)).joinToString("") { it.capitalised() }
    }
 
    private fun nameFromLocalName(localName: String, kind: TermKind): String = when (kind) {

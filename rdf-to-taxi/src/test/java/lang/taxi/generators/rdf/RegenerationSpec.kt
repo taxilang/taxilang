@@ -158,9 +158,77 @@ class RegenerationSpec : DescribeSpec({
          val outcome = run(directory)
          outcome.succeeded shouldBe true
          outcome.result.lock.lookup(fi("hasCode"))!!.name shouldBe "acme.fi.Code"
-         outcome.result.lock.lookup(fi("Code"))!!.name shouldBe "acme.fi.CodeFi"
+         // Both come from the same module, so the new class is numbered
+         outcome.result.lock.lookup(fi("Code"))!!.name shouldBe "acme.fi.Code2"
          outcome.result.changes!!.changes.map { it.change to it.key }.shouldContainExactly(ChangeKind.ADDED to fi("Code"))
          outcome.result.shouldCompileWithoutErrors()
+      }
+
+      describe("N-05 a term a clash moved into its module's namespace") {
+         val contracts = "https://ontology.acme.example/fi/contracts/"
+         val loans = "https://ontology.acme.example/fi/loans/"
+         val contractsParty = contracts + "Party"
+         val loansParty = loans + "Party"
+         val bothParties = "$PREFIXES\n<${contractsParty}> a owl:Class .\n<${loansParty}> a owl:Class ."
+
+         /**
+          * Imports both `Party` classes, which clash, so each moves into its module's namespace under `acme.fi`.
+          */
+         fun importedClash(): Path {
+            val directory = project(
+               bothParties,
+               """
+               namespaces { "$contracts": "acme.fi", "$loans": "acme.fi" }
+               packages { "acme/ontology-fi": ["https://ontology.acme.example/fi/", "$contracts", "$loans"] }
+               """.trimIndent()
+            )
+            val outcome = run(directory)
+            outcome.succeeded shouldBe true
+            outcome.result.lock.lookup(contractsParty)!!.name shouldBe "acme.fi.contracts.Party"
+            outcome.result.lock.lookup(loansParty)!!.name shouldBe "acme.fi.loans.Party"
+            return directory
+         }
+
+         it("N-05 keeps its name once the term it clashed with is removed") {
+            val directory = importedClash()
+            directory.resolve("fi.ttl").writeText("$PREFIXES\n<${contractsParty}> a owl:Class .")
+            val outcome = run(directory, allowBreaking = true)
+            outcome.succeeded shouldBe true
+            outcome.result.lock.lookup(contractsParty)!!.name shouldBe "acme.fi.contracts.Party"
+            outcome.result.shouldCompileWithoutErrors()
+         }
+
+         it("N-05 keeps its name while the clash remains") {
+            val directory = importedClash()
+            val outcome = run(directory)
+            outcome.succeeded shouldBe true
+            outcome.result.lock.lookup(contractsParty)!!.name shouldBe "acme.fi.contracts.Party"
+            outcome.result.lock.lookup(loansParty)!!.name shouldBe "acme.fi.loans.Party"
+            outcome.result.changes!!.changes.shouldBeEmpty()
+         }
+
+         it("N-05 follows the profile when it maps the term to a different namespace") {
+            val directory = importedClash()
+            directory.resolve("ontology-import.conf").writeText(
+               directory.resolve("ontology-import.conf").readText() + "\nnamespaces { \"$loans\": \"acme.loans\" }"
+            )
+            val outcome = run(directory, allowBreaking = true)
+            outcome.succeeded shouldBe true
+            outcome.result.lock.lookup(loansParty)!!.name shouldBe "acme.loans.Party"
+            // The other term no longer clashes, but keeps its name
+            outcome.result.lock.lookup(contractsParty)!!.name shouldBe "acme.fi.contracts.Party"
+            outcome.result.shouldCompileWithoutErrors()
+         }
+
+         it("N-05 doesn't stop a new term taking the name it would have had without the clash") {
+            val directory = importedClash()
+            directory.resolve("fi.ttl").writeText("$PREFIXES\n<${contractsParty}> a owl:Class .\nfi:Party a owl:Class .")
+            val outcome = run(directory, allowBreaking = true)
+            outcome.succeeded shouldBe true
+            outcome.result.lock.lookup(contractsParty)!!.name shouldBe "acme.fi.contracts.Party"
+            outcome.result.lock.lookup(fi("Party"))!!.name shouldBe "acme.fi.Party"
+            outcome.result.shouldCompileWithoutErrors()
+         }
       }
 
       it("N-05 the same ontology, profile and lock file give byte-identical output") {
