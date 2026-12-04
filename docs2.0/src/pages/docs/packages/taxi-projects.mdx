@@ -63,6 +63,7 @@ which provides the complete documentation of how projects can be configured.
 | repositories        | A list of taxi repositories to fetch content from                                             |
 | publishToRepository | Defines where this project should be published to, should other projects wish to depend on it |
 | credentials         | Tokens for publishing to a taxihub                                                            |
+| additionalSources   | Files in other formats, such as OpenAPI or Avro, to convert to Taxi. See [Files in other formats](#files-in-other-formats) |
 
 ### Dependencies
 
@@ -134,6 +135,48 @@ more detail on merging configuration files. The `TAXIHUB_TOKEN` environment vari
 
 Each entry needs a `token`. Older versions of Taxi used a `username` and `password` here, which are no longer read.
 See [Publishing to a taxihub](/docs/packages/publishing#publishing-to-a-taxihub).
+
+### Files in other formats
+A project can keep files in other formats, such as an OpenAPI spec or an Avro schema, alongside its `.taxi` files.
+List them under `additionalSources`. Each entry is a key for the format, and a glob that finds the files.
+The glob is relative to the directory holding `taxi.conf`.
+
+```hocon
+name: acme/customers
+version: 0.1.0
+sourceRoot: src/
+additionalSources: {
+   "@taxi/openapi": "specs/*.yaml"
+   "@taxi/avro": "schemas/**/*.avsc"
+}
+```
+
+The files are converted to Taxi whenever the project loads, and compile with the project's `.taxi` files.
+That happens in `taxi build`, in the editor (VS Code and IntelliJ), and in anything else that loads the project.
+Nothing is written to disk, so there's no generated Taxi to keep up to date.
+
+| Format                                            | Key              | Older key          | Settings file                                                       |
+|:--------------------------------------------------|:-----------------|:-------------------|:--------------------------------------------------------------------|
+| [Avro](/docs/other-api-specs/avro) (`.avsc`)      | `@taxi/avro`     | `@orbital/avro`    | None                                                                |
+| [OpenAPI](/docs/other-api-specs/open-api)         | `@taxi/openapi`  | `@orbital/openapi` | Required: `<spec name>.taxi.conf` beside each spec                  |
+| [Protobuf](/docs/other-api-specs/protobuf) (`.proto`) | `@taxi/protobuf` | `@orbital/protobuf` | None                                                           |
+| [XSD](/docs/other-api-specs/xml#in-a-taxi-project) | `@taxi/xsd`     | `@orbital/xsd`     | Optional: `xsd.taxi.conf` in the same directory as the XSDs         |
+| [WSDL](/docs/other-api-specs/soap)                | `@taxi/wsdl`     | `@orbital/wsdl`    | None                                                                |
+| [RDF / OWL](/docs/other-api-specs/rdf-owl)        | `@taxi/rdf`      |                    | Optional: `ontology-import.conf`                                    |
+
+Each format's page describes its settings file, under "In a Taxi project".
+
+The older `@orbital/…` keys still work. Use the `@taxi/…` keys in new projects.
+
+A problem converting a file is reported like any other compiler error or warning, against the original file
+(such as `petstore.yaml` or `person.avsc`). You see it in the output of `taxi build`, and in the editor once the
+file is saved. The editor converts files again when they're saved, not as you type.
+
+A `@taxi/…` key for a format Taxi can't convert is an error, rather than being ignored.
+A key whose glob matches no files is a warning.
+Other keys, such as `@orbital/config`, aren't converted. They're left for the tools that read them, such as Orbital.
+
+The files, and their settings files, must be UTF-8. A settings file can't `include` other files.
 
 ### Linter config
 

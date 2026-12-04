@@ -91,3 +91,31 @@ model Customer {
     duplicating the schema definition as a Taxi model.</p>
 </Callout>
 
+
+## In a Taxi project
+
+Keep your `.proto` files in your Taxi project, and list them under `additionalSources` in `taxi.conf`:
+
+```hocon
+additionalSources: {
+   "@taxi/protobuf": "src/proto/**/*.proto"
+}
+```
+
+All the project's `.proto` files are converted to Taxi together whenever the project loads, so they can import each other.
+The Taxi compiles with the project's `.taxi` files. There's no settings file.
+
+An `import` path is relative to the directory the glob starts from: the part before the first wildcard.
+With the glob above, `src/proto/acme/names.proto` is imported as:
+
+```protobuf
+import "acme/names.proto";
+```
+
+With the older key, `@orbital/protobuf`, an `import` path is relative to the project root instead, so the same file is
+imported as `src/proto/acme/names.proto`.
+
+A problem converting the files is reported as an error against the file it's about. You see it in the output of
+`taxi build`, and in the editor.
+
+See [Files in other formats](/docs/packages/taxi-projects#files-in-other-formats).

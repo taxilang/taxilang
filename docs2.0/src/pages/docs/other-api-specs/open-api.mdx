@@ -265,3 +265,35 @@ Add semantic meaning to model fields:
 >              create: true
 ```
 
+
+## In a Taxi project
+
+Keep your OpenAPI specs in your Taxi project, and list them under `additionalSources` in `taxi.conf`:
+
+```hocon
+additionalSources: {
+   "@taxi/openapi": "specs/*.yaml"
+}
+```
+
+Each spec needs a settings file beside it, named for the spec. For `specs/petstore.yaml`, that's `specs/petstore.taxi.conf`:
+
+```hocon
+defaultNamespace: "acme.petstore"
+serviceBasePath: "https://petstore.acme.com/v1"
+```
+
+| Setting            | What it does                                                                                                                                                              |
+|:-------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `defaultNamespace` | The namespace for the generated Taxi. Required.                                                                                                                           |
+| `serviceBasePath`  | The url the operations call. Optional. Without it, the first of the spec's `servers` is used.                                                                             |
+| `untypedScalars`   | What to do with a property that has no `x-taxi-type`. `SemanticType` (the default) declares a type for it, such as `DebtorCode inherits String`. `Primitive` uses `String`, `Int` and so on. |
+
+Each spec is converted to Taxi whenever the project loads, and compiles with the project's `.taxi` files.
+
+A spec with no settings file, or one that can't be converted, is reported as an error against the spec, such as
+`specs/petstore.yaml`. A settings file that can't be read, or has a setting that isn't valid, is reported against
+the settings file, such as `specs/petstore.taxi.conf`. You see these in the output of `taxi build`, and in the editor
+once the file is saved. The other specs are still converted.
+
+The older key, `@orbital/openapi`, still works. See [Files in other formats](/docs/packages/taxi-projects#files-in-other-formats).
