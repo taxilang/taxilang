@@ -219,6 +219,32 @@ It writes:
 The command exits with an error when there are breaking changes you haven't allowed, or when the baseline check fails.
 That makes it safe to run in CI.
 
+## In a Taxi project
+
+Instead of running the import, you can keep the ontology files in your Taxi project, and list them under
+`additionalSources` in `taxi.conf`:
+
+```hocon
+additionalSources: {
+   "@taxi/rdf": "rdf/*.ttl"
+}
+```
+
+The files are converted to Taxi together whenever the project loads, and compile with the project's `.taxi` files.
+Nothing is written to disk.
+
+A [profile file](#the-profile-file) is optional. The one used is the `ontology-import.conf` nearest the RDF files:
+in the directory that holds them all, or the closest directory above it, up to the project root.
+Without one, the defaults are used. The files the profile lists in `source.files` aren't used: the project's
+own RDF files are converted instead.
+
+A lock file is read too, to [keep names stable](#keeping-names-stable), but never written. Run `taxi import rdf` to update it.
+
+A file that can't be read is reported as an error against that file. When terms need a decision in the profile,
+there's one warning, against the profile (or the first RDF file, without one). Run `taxi import rdf` to see the full report.
+
+See [Files in other formats](/docs/packages/taxi-projects#files-in-other-formats).
+
 ## The profile file
 
 Everything the importer can't work out from the ontology goes in a profile file. It's a HOCON file, like `taxi.conf`.

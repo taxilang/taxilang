@@ -40,3 +40,30 @@ Add semantic types to WSDL elements using the `taxi:type` attribute:
       </xs:sequence>
    </xs:complexType>
 ```
+
+## In a Taxi project
+
+Keep your WSDL files in your Taxi project, and list them under `additionalSources` in `taxi.conf`:
+
+```hocon
+additionalSources: {
+   "@taxi/wsdl": "wsdl/*.{wsdl,xsd}"
+}
+```
+
+Each WSDL is converted to Taxi whenever the project loads, and compiles with the project's `.taxi` files.
+There's no settings file.
+
+Only files ending `.wsdl` are converted. Keep the XSD files a WSDL imports beside it: they're read from there when
+the WSDL is converted. Including them in the glob, as above, means a change to one of them is picked up too.
+
+A WSDL that can't be converted is reported as an error against that file. You see it in the output of `taxi build`,
+and in the editor. The other WSDLs are still converted.
+
+<Callout type="warning" title="Needs a JDK, and a project on disk">
+  Java classes are generated from the WSDL and compiled while it's converted, so it needs a JDK, not just a JRE.
+  For the same reason, it doesn't work in the native `taxi` binary: use the Java version of the `taxi` CLI.
+  A WSDL can only be converted from a project on disk, not one held in memory (such as a project sent to a server).
+</Callout>
+
+The older key, `@orbital/wsdl`, still works. See [Files in other formats](/docs/packages/taxi-projects#files-in-other-formats).
