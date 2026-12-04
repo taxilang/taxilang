@@ -1,11 +1,11 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-12-03
+releaseDate: 2026-12-04
 title: next release notes
 ---
 ## next
-2026-12-03
+2026-12-04
 
 * feat(cli)!: publish to taxihub, and remove Nexus support ([a9ff438](https://gitlab.com/taxi-lang/taxi-lang/commit/a9ff43881e67539263c04cc503bf11b9efe42b39))
 
@@ -16,6 +16,7 @@ title: next release notes
 * **compiler:** apply @Format declared in a type extension (ORBI-109) ([7be5286](https://gitlab.com/taxi-lang/taxi-lang/commit/7be528603eb56aedb7340632774fc42505e5554c))
 * **compiler:** apply synonyms declared in enum extensions (ORBI-54) ([00fbaf3](https://gitlab.com/taxi-lang/taxi-lang/commit/00fbaf30890256cd0b5af6ce114867366f182afd))
 * **core:** don't render a trailing dot for an argument reference with no path ([95fb219](https://gitlab.com/taxi-lang/taxi-lang/commit/95fb2192a6976440a40ad5d322e5d989839d4bf2))
+* **core:** write a negated expression with its ! when generating taxi ([b64e613](https://gitlab.com/taxi-lang/taxi-lang/commit/b64e613b229d296f0a786f575b3a76b25cbf663e))
 * **rdf-to-taxi:** name clashing terms after their module, not with a suffix (ORBI-73) ([fba543e](https://gitlab.com/taxi-lang/taxi-lang/commit/fba543e8059abe47105fbad192da520759c1107a))
 * **taxiql-jvm:** deliver streamed results before a stream error ([11e2d0f](https://gitlab.com/taxi-lang/taxi-lang/commit/11e2d0f8235b0d9b4b8232ca6bbbfe8fd6d58253))
 
