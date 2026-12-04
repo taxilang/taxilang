@@ -207,6 +207,12 @@ data class CastExpression(
 data class NegatedExpression(val expression: Expression, override val compilationUnits: List<CompilationUnit>) :
    Expression() {
    override val returnType: Type = expression.returnType
+
+   // Built from the negated expression, as the compilation units hold its source without the `!`.
+   // An operator expression is written without its brackets, so they're put back: `!(a && b)` isn't `!a && b`
+   override fun asTaxi(): String {
+      return if (expression is OperatorExpression) "!(${expression.asTaxi()})" else "!${expression.asTaxi()}"
+   }
 }
 
 data class FunctionExpression(val function: FunctionAccessor, override val compilationUnits: List<CompilationUnit>) :
