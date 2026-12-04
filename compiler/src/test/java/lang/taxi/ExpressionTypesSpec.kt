@@ -188,6 +188,30 @@ class ExpressionTypesSpec : DescribeSpec({
          lambdaExpression.asTaxi().should.equal("ProductCalories > MinimumAcceptableCalories && ProductCalories < MaximumAcceptableCalories")
          lambdaExpression.operator.should.equal(FormulaOperator.LogicalAnd)
       }
+      it("writes a negated expression with its ! when generating taxi") {
+         val expressionType = """
+            type IsServiceable inherits Boolean
+            type HasKnownHazard inherits Boolean
+            type IsSafeToVisit by (IsServiceable, HasKnownHazard) -> IsServiceable && !HasKnownHazard
+         """.trimIndent()
+            .compiled()
+            .objectType("IsSafeToVisit")
+            .expression!! as LambdaExpression
+
+         expressionType.expression.asTaxi().should.equal("IsServiceable && !HasKnownHazard")
+      }
+      it("keeps the brackets around a negated operator expression when generating taxi") {
+         val expressionType = """
+            type IsServiceable inherits Boolean
+            type HasKnownHazard inherits Boolean
+            type IsUnsafeToVisit by (IsServiceable, HasKnownHazard) -> !(IsServiceable && !HasKnownHazard)
+         """.trimIndent()
+            .compiled()
+            .objectType("IsUnsafeToVisit")
+            .expression!! as LambdaExpression
+
+         expressionType.expression.asTaxi().should.equal("!(IsServiceable && !HasKnownHazard)")
+      }
       it("is valid to use a when clause in an expression type - passing a function") {
          """
       type CustomerType inherits String
