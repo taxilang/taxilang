@@ -9,6 +9,7 @@ import org.taxilang.packagemanager.TaxiWorkspaceReader
 import java.io.FileNotFoundException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.ServiceLoader
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
 
@@ -17,6 +18,21 @@ typealias TaxiConfFilePath = Path
 
 class TaxiSourcesLoader(private val sourceRoot: Path) {
    companion object {
+      private val transpilers: List<SourceTranspiler> by lazy {
+         ServiceLoader.load(SourceTranspiler::class.java, SourceTranspiler::class.java.classLoader).toList()
+      }
+
+      /**
+       * The project's `.taxi` files under [sourceRoot], and the Taxi transpiled from its other files
+       * (see [SourceTranspiler]).
+       */
+      private fun projectSources(project: TaxiPackageProject, sourceRoot: Path): List<SourceCode> {
+         val sources = TaxiSourcesLoader(sourceRoot).load() + transpilers.flatMap { it.transpile(project) }
+         if (sources.isEmpty()) {
+            log().warn("No sources were found at $sourceRoot.")
+         }
+         return sources
+      }
 
       private fun packageRootAndTaxiConfAtPath(path: Path): Pair<PackageRootDirectory, TaxiConfFilePath> {
          return if (path.isDirectory()) {
@@ -33,7 +49,7 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          builtInSourcesToInclude: List<SourceCode> = emptyList()
       ): TaxiPackageSources {
          val dependencySources = packageManager.fetchDependencies(project)
-            .flatMap { packageSource -> TaxiSourcesLoader(packageSource.packageRootPath!!).load() }
+            .flatMap { dependency -> projectSources(dependency, dependency.packageRootPath!!) }
 
          val allDependencies = dependencySources + builtInSourcesToInclude
          return loadPackage(packageRootPath, project, allDependencies)
@@ -76,10 +92,11 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          if (project.taxiConfFile == null) {
             error("No taxi.conf file - how did this happen?")
          }
-         val sources = TaxiSourcesLoader(sourceRoot).load()
+         val sources = projectSources(project, sourceRoot)
          val readme = findReadme(path)
 
-         return TaxiPackageSources(project, sources + dependencySources, readme)
+         // A transpiler can give the project and its dependencies the same source (see SourceTranspiler)
+         return TaxiPackageSources(project, (sources + dependencySources).distinct(), readme)
       }
 
       fun findReadme(packageRootPath: Path): SourceCode? {
@@ -112,17 +129,11 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
    }
 
    fun load(): List<SourceCode> {
-      val sources = sourceRoot.toFile().walkBottomUp()
+      return sourceRoot.toFile().walkBottomUp()
          .filter { it.isFile && it.extension == "taxi" }
          .map { file ->
             SourceCode.from(file)
          }
          .toList()
-
-      if (sources.isEmpty()) {
-         log().warn("No sources were found at $sourceRoot.")
-      }
-
-      return sources
    }
 }
