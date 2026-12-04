@@ -1,52 +1,70 @@
 package lang.taxi.generators.rdf
 
-import lang.taxi.packages.SourcesTypes
-import lang.taxi.packages.TaxiPackageProject
-import lang.taxi.utils.PathGlob
-import java.nio.file.Path
-import kotlin.io.path.isRegularFile
+import lang.taxi.packages.fileName
+import lang.taxi.sources.SourceCode
 
 /**
  * The RDF files stored in a Taxi project, converted to Taxi.
  *
  * A project names its RDF files in `taxi.conf`: the `@taxi/rdf` entry of `additionalSources` is a glob,
- * relative to the directory holding `taxi.conf`. Each file's RDF syntax comes from its extension
+ * relative to the directory holding `taxi.conf`. Each file's RDF syntax comes from the extension of its name
  * (see [RdfSource.formatOf]).
  * All the files are converted in one run, because ontologies refer to each other across files.
- * The import profile and lock file are found as [RdfProjectSettings] describes.
+ * The import profile and lock file are found among the files given, as [RdfProjectSettings] describes.
+ * The files must be UTF-8: an RDF/XML file whose XML declaration names another encoding is an error.
  */
 data class RdfProjectImport(
    /**
-    * The RDF files that were read, in path order. Empty when the project has no RDF files.
+    * The RDF files that were read, in the order given. Empty when there are no RDF files.
     */
-   val files: List<Path>,
+   val files: List<SourceCode>,
+   val settings: RdfProjectSettings,
    val result: RdfImportResult
 ) {
    companion object {
       /**
-       * Converts the RDF files the project names under [SourcesTypes.RDF].
+       * Converts the RDF files among [files], which also holds the profile and lock file if there are any
+       * (see [RdfProjectSettings.isSettingsFile]). Works only from the content given: nothing is read from disk.
        *
-       * When the project has no RDF files (`taxi.conf` has no `@taxi/rdf` entry, or its glob matches no files),
-       * [files] is empty and [result] holds no Taxi.
+       * Throws [RdfImportException], naming the file, when a file can't be read. When the problem isn't in one
+       * file (eg: the profile doesn't match the ontology), it names the profile, or the first RDF file when there's
+       * no profile.
        */
-      fun of(project: TaxiPackageProject): RdfProjectImport {
-         val glob = project.additionalSources[SourcesTypes.RDF] ?: return noRdfFiles()
-         val projectRoot = requireNotNull(project.packageRootPath) {
-            "The project ${project.name} names RDF files, but wasn't loaded from a taxi.conf file, so they can't be found"
+      fun of(files: List<SourceCode>): RdfProjectImport {
+         val (settingsFiles, rdfFiles) = files.partition { RdfProjectSettings.isSettingsFile(it.fileName) }
+         val settings = RdfProjectSettings.find(rdfFiles, settingsFiles)
+         if (rdfFiles.isEmpty()) {
+            return RdfProjectImport(emptyList(), settings, RdfTaxiGenerator().generate(emptyList<RdfSource>()))
          }
-         // A recursive glob also matches directories, which aren't RDF files
-         val files = PathGlob(projectRoot, glob).mapEachDirectoryEntry { it }.keys
-            .filter { it.isRegularFile() }
-            .sorted()
-         if (files.isEmpty()) {
-            return noRdfFiles()
+         val sources = rdfFiles.map { file ->
+            val format = try {
+               RdfSource.formatOf(file.sourceName)
+            } catch (e: IllegalStateException) {
+               throw RdfImportException(e.message.orEmpty(), file.sourceName)
+            }
+            val encoding = xmlEncoding.find(file.content)?.groupValues?.get(1)
+            if (encoding != null && !encoding.equals("UTF-8", ignoreCase = true)) {
+               throw RdfImportException(
+                  "${file.fileName} says it's encoded as $encoding, but files in a Taxi project must be UTF-8. " +
+                     "Save it as UTF-8, and change the encoding in its first line.",
+                  file.sourceName
+               )
+            }
+            // The file's own address resolves relative IRIs in it
+            RdfSource(file.sourceName, file.content, format, file.path?.toUri()?.toString() ?: file.sourceName)
          }
-         val settings = RdfProjectSettings.find(files)
-         val result = RdfTaxiGenerator(settings.profile, previousLock = settings.lock)
-            .generate(files.map { RdfSource.fromFile(it) })
-         return RdfProjectImport(files, result)
+         val result = try {
+            RdfTaxiGenerator(settings.profile, previousLock = settings.lock).generate(sources)
+         } catch (e: RdfImportException) {
+            if (e.fileName != null) throw e
+            throw RdfImportException(e.message.orEmpty(), (settings.profileFile ?: rdfFiles.first()).sourceName)
+         }
+         return RdfProjectImport(rdfFiles, settings, result)
       }
 
-      private fun noRdfFiles() = RdfProjectImport(emptyList(), RdfTaxiGenerator().generate(emptyList<RdfSource>()))
+      /**
+       * The encoding an XML declaration names, such as `<?xml version="1.0" encoding="ISO-8859-1"?>`.
+       */
+      private val xmlEncoding = Regex("""^\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)["']""")
    }
 }

@@ -2,7 +2,6 @@ package lang.taxi.packages
 
 import com.typesafe.config.Config
 import lang.taxi.linter.TaxiConfLinterRuleConfig
-import lang.taxi.sources.SourceCode
 import org.apache.commons.lang3.SystemUtils
 import java.nio.file.Path
 import kotlin.math.log
@@ -23,6 +22,19 @@ object SourcesTypes {
     * An optional `ontology-import.conf` import profile sits beside them.
     */
    val RDF: SourcesType = "@taxi/rdf"
+
+   // Files in other formats, converted to Taxi when the project loads.
+   // Each format also has an older `@orbital/` name, which still works.
+   val AVRO: SourcesType = "@taxi/avro"
+   val AVRO_LEGACY: SourcesType = "@orbital/avro"
+   val OPENAPI: SourcesType = "@taxi/openapi"
+   val OPENAPI_LEGACY: SourcesType = "@orbital/openapi"
+   val PROTOBUF: SourcesType = "@taxi/protobuf"
+   val PROTOBUF_LEGACY: SourcesType = "@orbital/protobuf"
+   val XSD: SourcesType = "@taxi/xsd"
+   val XSD_LEGACY: SourcesType = "@orbital/xsd"
+   val WSDL: SourcesType = "@taxi/wsdl"
+   val WSDL_LEGACY: SourcesType = "@orbital/wsdl"
 }
 
 data class TaxiPackageProject(
@@ -65,5 +77,3 @@ interface TaxiPackageSummary {
    val version: String
    val dependencies: Map<String, String>
 }
-
-data class TaxiPackageSources(val project: TaxiPackageProject, val sources: List<SourceCode>, val readme: SourceCode?)

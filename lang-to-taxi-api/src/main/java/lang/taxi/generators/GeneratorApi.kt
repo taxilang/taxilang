@@ -1,5 +1,11 @@
 package lang.taxi.generators
 
+import lang.taxi.CompilationError
+import lang.taxi.CompilationMessage
+import lang.taxi.messages.Severity
+import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.packages.TranspileResult
+import lang.taxi.packages.generatedSourceName
 import lang.taxi.services.Service
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.CompilationUnit
@@ -151,6 +157,39 @@ enum class Level {
    WARN,
    ERROR;
 }
+
+/**
+ * The messages a generator reported, as compiler messages about the file that was converted.
+ * A generator's messages don't say where in the file they apply, so each is placed at its start.
+ */
+fun GeneratedTaxiCode.compilationMessages(sourceName: String): List<CompilationMessage> = messages.map { message ->
+   val severity = when (message.level) {
+      Level.INFO -> Severity.INFO
+      Level.WARN -> Severity.WARNING
+      Level.ERROR -> Severity.ERROR
+   }
+   CompilationMessage(1, 0, message.message, sourceName, severity)
+}
+
+/**
+ * The Taxi generated from [file], as a transpiler returns it: sources named `<fileNameSeed>_<n>.taxi` in the
+ * project's source directory, and the generator's messages placed on [file].
+ */
+fun GeneratedTaxiCode.toTranspileResult(project: TaxiPackageProject, fileNameSeed: String, file: SourceCode): TranspileResult {
+   val sources = taxi.mapIndexed { index, taxi -> SourceCode(project.generatedSourceName("${fileNameSeed}_$index.taxi"), taxi) }
+   return TranspileResult(sources, compilationMessages(file.sourceName))
+}
+
+/**
+ * A transpiler's result when [file] couldn't be converted: no Taxi, and an error at the start of [file].
+ */
+fun transpileError(file: SourceCode, message: String, cause: Throwable? = null): TranspileResult =
+   TranspileResult(emptyList(), listOf(CompilationError(1, 0, message, file.sourceName, throwable = cause)))
+
+/**
+ * These results as one, with all their sources and messages.
+ */
+fun List<TranspileResult>.combined(): TranspileResult = fold(TranspileResult.EMPTY, TranspileResult::plus)
 
 class Logger(val logName: String = "lang.taxi.CodeGenerationLogger") {
    constructor(logClass: Class<*>) : this(logClass.simpleName)

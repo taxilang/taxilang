@@ -26,7 +26,8 @@ class DocsExampleSpec : DescribeSpec({
    }
 
    it("the profile example on the page is a valid profile") {
-      val profile = RdfImportProfile.parse(codeBlocks("hocon").first())
+      // The page has other hocon examples, such as a taxi.conf
+      val profile = RdfImportProfile.parse(codeBlocks("hocon").first { "packages" in it })
       profile.packages.keys shouldBe setOf("acme/ontology-fi", "acme/ontology-party")
       profile.missingDomain shouldBe "https://ontology.acme.example/party/Party"
    }

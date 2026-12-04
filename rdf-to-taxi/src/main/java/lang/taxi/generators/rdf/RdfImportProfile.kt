@@ -5,6 +5,7 @@ import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
 import lang.taxi.generators.TypeFilters
 import lang.taxi.ontology.Cardinality
+import lang.taxi.sources.SourceLocation
 import java.nio.file.Path
 
 /**
@@ -312,6 +313,14 @@ enum class UnstatedCardinality(val cardinality: Cardinality) {
 }
 
 /**
- * The profile and the ontology don't agree, eg: the profile names a class the ontology doesn't contain.
+ * The profile and the ontology don't agree (eg: the profile names a class the ontology doesn't contain),
+ * or a file can't be read.
+ *
+ * When the problem is in one file, [fileName] is its name, as given to the importer, and [location] is where in
+ * the file it is (line 1, column 0 when that isn't known). Otherwise [fileName] is null.
  */
-class RdfImportException(message: String) : RuntimeException(message)
+class RdfImportException(
+   message: String,
+   val fileName: String? = null,
+   val location: SourceLocation = SourceLocation(1, 0)
+) : RuntimeException(message)

@@ -1,5 +1,6 @@
 package lang.taxi.generators.rdf
 
+import lang.taxi.sources.SourceLocation
 import org.eclipse.rdf4j.common.xml.XMLReaderFactory
 import org.eclipse.rdf4j.model.BNode
 import org.eclipse.rdf4j.model.IRI
@@ -134,7 +135,11 @@ internal class OntologyGraph(
             try {
                source.parseWith(parser)
             } catch (e: RDFParseException) {
-               throw RdfImportException("Can't read ${source.name}: ${e.message}")
+               throw RdfImportException(
+                  "Can't read ${source.name}: ${e.message}",
+                  source.name,
+                  SourceLocation(e.lineNumber.coerceAtLeast(1).toInt(), (e.columnNumber - 1).coerceAtLeast(0).toInt())
+               )
             }
          }
          return OntologyGraph(model, prefixes)
