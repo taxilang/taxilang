@@ -36,6 +36,10 @@ additionalSources: {
 The value is a glob, relative to the directory holding `taxi.conf`. All the files it matches are converted together,
 because ontologies refer to each other across files.
 
+The directory at the start of the glob, before any wildcard, is the RDF directory. For `rdf/**/*.ttl` it's `rdf/`.
+For a glob naming a single file, such as `ontology/fi.ttl`, it's that file's directory. The profile and lock file
+are found from it, so they stay put as you add or remove RDF files.
+
 ```text
 project/
 ├── rdf/
@@ -243,8 +247,8 @@ declares its own subtype.
 Everything Taxi can't work out from the ontology goes in a profile file, `ontology-import.conf`. It's a HOCON file,
 like `taxi.conf`. The ontology and the profile together decide the Taxi.
 
-Taxi uses the `ontology-import.conf` nearest the RDF files: in the directory that holds them all, or in a parent
-directory, up to the one holding `taxi.conf`. Without one, the defaults below are used.
+Taxi uses the `ontology-import.conf` in the RDF directory, or the nearest one in a parent directory, up to the one
+holding `taxi.conf`. Without one, the defaults below are used.
 
 ```hocon
 source {
@@ -355,7 +359,7 @@ The build still succeeds. Most are settled with a setting in the profile, such a
 The ontology will keep changing. Other projects depend on the Taxi names, so a new release mustn't rename things by accident.
 
 The lock file, `ontology-import.lock.json`, records the Taxi name of every term. It sits beside the profile, or, with no
-profile, in the directory that holds all the RDF files. Each build takes names from the lock file before applying any
+profile, in the RDF directory. Each build takes names from the lock file before applying any
 naming rule. So if a label is reworded, the name stays the same. An entry in the profile's `names` still wins.
 
 A term marked `owl:deprecated true` is still converted, with `@Deprecated` and a line in its docs.
@@ -365,6 +369,9 @@ When a new release of the ontology removes a term, renames one, or makes one a d
 concept becoming a semantic type, say), anything using the old name breaks. `taxi build` fails, lists those changes,
 and leaves the lock file as it was. Once you've dealt with them, set `allowBreakingChanges: true` in the profile, and
 build again to record the new names. Then set it back.
+
+Deleting all the RDF files removes every term, so it's checked the same way. Once allowed, the build leaves an empty
+lock file.
 
 The same ontology, profile and lock file always give exactly the same Taxi.
 

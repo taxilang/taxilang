@@ -16,7 +16,10 @@ import lang.taxi.types.SourceNames
  */
 class RdfTranspiler : SourceTranspiler {
    override fun transpile(project: TaxiPackageProject): List<SourceCode> {
-      val import = RdfProjectImport.of(project) ?: return emptyList()
+      val import = RdfProjectImport.of(project)
+      if (import == null || import.files.isEmpty()) {
+         return emptyList()
+      }
       // Set when the project names RDF files, as they're found relative to it
       val sourceRoot = project.sourceRootPath!!
       return import.result.taxi.mapIndexed { index, taxi ->

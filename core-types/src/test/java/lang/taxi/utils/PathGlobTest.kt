@@ -28,6 +28,17 @@ class PathGlobTest {
    }
 
    @Test
+   fun `fixed base directory is the leading path segments without a wildcard`() {
+      val root = folder!!.toPath().toAbsolutePath().normalize()
+      PathGlob(root, "rdf/**/*.ttl").fixedBaseDirectory.shouldBe(root.resolve("rdf"))
+      PathGlob(root, "rdf/fi/*.{ttl,owl}").fixedBaseDirectory.shouldBe(root.resolve("rdf/fi"))
+      PathGlob(root, "rdf/{fi,party}/*.ttl").fixedBaseDirectory.shouldBe(root.resolve("rdf"))
+      PathGlob(root, "ontology/fi.ttl").fixedBaseDirectory.shouldBe(root.resolve("ontology"))
+      PathGlob(root, "*.ttl").fixedBaseDirectory.shouldBe(root)
+      PathGlob(root, "**/*.ttl").fixedBaseDirectory.shouldBe(root)
+   }
+
+   @Test
    fun `glob returns correct matches when starting with double-star`() {
       folder!!.deployProject("glob-test")
       val glob = PathGlob(folder!!.toPath(), "**/*.txt")

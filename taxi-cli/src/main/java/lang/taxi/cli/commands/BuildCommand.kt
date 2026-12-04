@@ -25,8 +25,11 @@ import org.springframework.stereotype.Component
 import org.taxilang.packagemanager.TaxiConfigurationException
 import org.taxilang.packagemanager.TaxiDependencyResolutionException
 import java.nio.charset.Charset
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
@@ -63,7 +66,8 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
    /**
     * Compiles the project. When it has RDF files (named under `@taxi/rdf` in taxi.conf), also:
     * - warns about each term that needs a decision in the import profile
-    * - fails when the RDF files break names the lock file records, unless the profile allows breaking changes
+    * - fails when the RDF files break names the lock file records, unless the profile allows breaking changes.
+    *   This includes deleting all the RDF files, which removes every name the lock file records.
     * - writes the lock file with the names this build gave, once the project compiles
     *
     * Only `taxi build` writes the lock file. Loading the project anywhere else only reads it.
@@ -102,7 +106,7 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
       val doc = compileProject(environment)
       val lock = import.result.lock.toJson()
       if (!settings.lockFile.exists() || settings.lockFile.readText() != lock) {
-         settings.lockFile.createParentDirectories().writeText(lock)
+         writeAtomically(settings.lockFile, lock)
          log().info("Wrote the names given to the RDF terms to ${describe(settings.lockFile)}")
       }
       return doc
@@ -193,5 +197,25 @@ private fun describeProblems(e: Exception): String {
    return e.problems.joinToString("") { problem ->
       val line = problem.line?.let { " (taxi.conf line $it)" } ?: ""
       "\n  ${problem.message}$line"
+   }
+}
+
+/**
+ * Writes [content] to [target] in one step, so anything reading the file at the same time (an editor, or Orbital
+ * loading the project) sees either the old content or the new, never part of it.
+ */
+internal fun writeAtomically(target: Path, content: String) {
+   target.createParentDirectories()
+   // Not Files.createTempFile, which would make the file readable only by its owner
+   val tempFile = target.resolveSibling(".${target.fileName}.${UUID.randomUUID()}.tmp")
+   try {
+      tempFile.writeText(content)
+      try {
+         Files.move(tempFile, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+      } catch (e: AtomicMoveNotSupportedException) {
+         Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING)
+      }
+   } finally {
+      Files.deleteIfExists(tempFile)
    }
 }

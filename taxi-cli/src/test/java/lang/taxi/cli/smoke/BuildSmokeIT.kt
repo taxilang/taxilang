@@ -1,5 +1,6 @@
 package lang.taxi.cli.smoke
 
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.paths.shouldExist
 import io.kotest.matchers.paths.shouldNotExist
 import io.kotest.matchers.shouldBe
@@ -7,6 +8,8 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteExisting
+import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.writeText
 
 @SmokeTest("build")
@@ -113,7 +116,7 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `writes the names given to RDF terms to the lock file beside the RDF files`(cli: TaxiCli) {
+   fun `writes the names given to RDF terms to the lock file in the RDF directory`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .\nfi:hasIsin a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:domain fi:Bond .")
       cli.taxi("build", dir = project).shouldSucceed()
 
@@ -164,6 +167,48 @@ class BuildSmokeIT {
       project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nallowBreakingChanges: true")
       cli.taxi("build", dir = project).shouldSucceed()
       project.resolve("rdf/ontology-import.lock.json").text().shouldNotContain("acme.fi.Loan")
+   }
+
+   @Test
+   fun `fails when every RDF file is deleted while the lock file records names, unless the profile allows it`(cli: TaxiCli) {
+      val project = rdfProject(cli, "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
+      project.resolve("src").createDirectories()
+      project.resolve("src/own.taxi").writeText("type Note inherits String")
+      cli.taxi("build", dir = project).shouldSucceed()
+      val lockBefore = project.resolve("rdf/ontology-import.lock.json").text()
+
+      project.resolve("rdf/fi.ttl").deleteExisting()
+      val result = cli.taxi("build", dir = project).shouldFail(1)
+      result.stderr.shouldContain("REMOVED https://ontology.acme.example/fi/Bond acme.fi.Bond")
+      result.stderr.shouldContain("REMOVED https://ontology.acme.example/fi/Loan acme.fi.Loan")
+      project.resolve("rdf/ontology-import.lock.json").text().shouldBe(lockBefore)
+
+      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nallowBreakingChanges: true")
+      cli.taxi("build", dir = project).shouldSucceed()
+      project.resolve("rdf/ontology-import.lock.json").text().shouldNotContain("acme.fi.")
+   }
+
+   @Test
+   fun `keeps the lock file in the RDF directory when files are added in another directory`(cli: TaxiCli) {
+      val project = cli.project {
+         file(
+            "taxi.conf", """
+            name: demo/ontology
+            version: 0.1.0
+            additionalSources: { "@taxi/rdf" = "rdf/**/*.ttl" }
+         """
+         )
+         file("rdf/fi/fi.ttl", PREFIXES + "fi:Bond a owl:Class .")
+      }
+      cli.taxi("build", dir = project).shouldSucceed()
+      project.resolve("rdf/ontology-import.lock.json").shouldExist()
+
+      project.resolve("rdf/party").createDirectories()
+      project.resolve("rdf/party/party.ttl").writeText(PREFIXES + "fi:Loan a owl:Class .")
+      cli.taxi("build", dir = project).shouldSucceed()
+      project.resolve("rdf/fi/ontology-import.lock.json").shouldNotExist()
+      project.resolve("rdf/ontology-import.lock.json").text().shouldContain("Loan")
+      project.resolve("rdf").listDirectoryEntries("*.tmp").shouldBeEmpty()
    }
 
    @Test
