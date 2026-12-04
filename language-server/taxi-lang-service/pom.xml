@@ -56,6 +56,22 @@
          <artifactId>kotest-assertions-core-jvm</artifactId>
          <scope>test</scope>
       </dependency>
+      <!--
+      Converters for files in other formats, to test loading a project that has them.
+      Only for tests: hosts such as taxi-lang-server-standalone choose which converters they carry.
+      -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>avro-to-taxi</artifactId>
+         <version>${project.version}</version>
+         <scope>test</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>swagger2taxi</artifactId>
+         <version>${project.version}</version>
+         <scope>test</scope>
+      </dependency>
    </dependencies>
 
    <dependencyManagement>

@@ -8,6 +8,7 @@ import org.eclipse.lsp4j.DidChangeConfigurationParams
 import org.eclipse.lsp4j.DidChangeWatchedFilesParams
 import org.eclipse.lsp4j.DidChangeWorkspaceFoldersParams
 import org.eclipse.lsp4j.FileChangeType
+import org.eclipse.lsp4j.FileEvent
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.SymbolInformation
 import org.eclipse.lsp4j.SymbolKind
@@ -15,6 +16,8 @@ import org.eclipse.lsp4j.WorkspaceSymbol
 import org.eclipse.lsp4j.WorkspaceSymbolParams
 import org.eclipse.lsp4j.jsonrpc.messages.Either
 import org.eclipse.lsp4j.services.WorkspaceService
+import java.net.URI
+import java.nio.file.Paths
 import java.util.concurrent.CompletableFuture
 
 class TaxiWorkspaceService(private val compilerService: TaxiCompilerService) : WorkspaceService {
@@ -68,14 +71,31 @@ class TaxiWorkspaceService(private val compilerService: TaxiCompilerService) : W
       children?.filterIsInstance<TaxiParser.TypeDocContext>()?.firstOrNull()
 
    override fun didChangeWatchedFiles(params: DidChangeWatchedFilesParams) {
-      // Reload sources if a new file was added or deleted.  Changes are handled in the compiler service
-      val reloadSources = params.changes.any { fileEvent ->
-         fileEvent.type == FileChangeType.Created || fileEvent.type == FileChangeType.Deleted
-      }
+      val reloadSources = params.changes.any { fileEvent -> needsReload(fileEvent) }
       if (reloadSources) {
          compilerService.reloadSourcesAndTriggerCompilation()
       }
       receivedEvents.add(params)
+   }
+
+   /**
+    * Adding or removing a `.taxi` file or a taxi.conf reloads the sources. Edits to them don't, as they reach
+    * the compiler through the editor (didChange, and didSave for taxi.conf).
+    * So does adding or removing a directory (a path without a file extension, or one holding known sources),
+    * as a client may report only the directory when one is deleted or renamed.
+    * Any change to a file on disk that a project converts from another format (such as an OpenAPI spec),
+    * or to its settings, reloads the sources, so that it's converted again.
+    */
+   private fun needsReload(fileEvent: FileEvent): Boolean {
+      val addedOrRemoved = fileEvent.type == FileChangeType.Created || fileEvent.type == FileChangeType.Deleted
+      val uri = URI.create(fileEvent.uri)
+      val fileName = uri.path.orEmpty().substringAfterLast('/')
+      return when {
+         fileName.endsWith(".taxi") || fileName == "taxi.conf" -> addedOrRemoved
+         addedOrRemoved && (!fileName.contains('.') || compilerService.hasSourcesUnder(uri)) -> true
+         uri.scheme == "file" -> compilerService.isProjectInputFile(Paths.get(uri))
+         else -> addedOrRemoved
+      }
    }
 
    override fun didChangeConfiguration(params: DidChangeConfigurationParams) {

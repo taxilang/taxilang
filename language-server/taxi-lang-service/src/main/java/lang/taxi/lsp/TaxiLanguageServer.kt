@@ -9,6 +9,11 @@ import lang.taxi.lsp.sourceService.FileBasedWorkspaceSourceService
 import lang.taxi.lsp.sourceService.WorkspaceSourceServiceFactory
 import lang.taxi.utils.log
 import org.eclipse.lsp4j.CompletionOptions
+import org.eclipse.lsp4j.DidChangeWatchedFilesRegistrationOptions
+import org.eclipse.lsp4j.FileSystemWatcher
+import org.eclipse.lsp4j.InitializedParams
+import org.eclipse.lsp4j.Registration
+import org.eclipse.lsp4j.RegistrationParams
 import org.eclipse.lsp4j.ConfigurationItem
 import org.eclipse.lsp4j.ConfigurationParams
 import org.eclipse.lsp4j.InitializeParams
@@ -49,6 +54,11 @@ class TaxiLanguageServer(
 
    private lateinit var client: LanguageClient
 
+   /**
+    * Whether the client lets us say which files to tell us about (see [initialized]).
+    */
+   private var clientWatchesFilesOnRequest = false
+
    override fun shutdown(): CompletableFuture<Any>? {
       // shutdown request from the client, so exit gracefully
       terminate(0)
@@ -77,6 +87,7 @@ class TaxiLanguageServer(
          val initializeResult = InitializeResult(ServerCapabilities())
          try {
             workspaceService.initialize(params)
+            clientWatchesFilesOnRequest = params.capabilities?.workspace?.didChangeWatchedFiles?.dynamicRegistration == true
             val workspaceSourceService = workspaceSourceServiceFactory.build(params, client)
             textDocumentService.initialize(params, workspaceSourceService)
             // Copied from:
@@ -127,6 +138,28 @@ class TaxiLanguageServer(
 
       }.toFuture()
 
+   }
+
+   /**
+    * Asks the client to tell us about changes to any file in the workspace, not just `.taxi` files.
+    * A project can convert files in other formats (such as OpenAPI specs) to Taxi, so a change to one of those,
+    * or to its settings, needs the sources reloading. [TaxiWorkspaceService] decides which changes matter.
+    */
+   override fun initialized(params: InitializedParams) {
+      if (!clientWatchesFilesOnRequest) {
+         client.logMessage(
+            MessageParams(
+               MessageType.Info,
+               "This editor can't tell the Taxi language server about changes to files other than Taxi files, " +
+                  "so changes to files converted to Taxi (such as OpenAPI specs) are picked up when taxi.conf is saved."
+            )
+         )
+         return
+      }
+      val watchAllFiles = DidChangeWatchedFilesRegistrationOptions(listOf(FileSystemWatcher(Either.forLeft("**/*"))))
+      client.registerCapability(
+         RegistrationParams(listOf(Registration("taxi-workspace-files", "workspace/didChangeWatchedFiles", watchAllFiles)))
+      )
    }
 
    override fun getWorkspaceService(): WorkspaceService {

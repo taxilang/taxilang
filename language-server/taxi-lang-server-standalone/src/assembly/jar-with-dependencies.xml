@@ -1,0 +1,40 @@
+<assembly xmlns="http://maven.apache.org/ASSEMBLY/2.1.1"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/ASSEMBLY/2.1.1 https://maven.apache.org/xsd/assembly-2.1.1.xsd">
+   <!--
+   The built-in jar-with-dependencies, except that files several dependencies each have a copy of are merged,
+   where they're lists that can be joined. The built-in one keeps only the first jar's copy of each.
+    - META-INF/services: so that every converter (found with ServiceLoader) is found
+    - META-INF/cxf/bus-extensions.txt: Apache CXF's extensions, needed to convert WSDL
+    - META-INF/spring.handlers and spring.schemas (also from CXF)
+   CXF's META-INF/wsdl.plugin.xml is an XML file, so it can't be joined: the first jar's copy is kept.
+   -->
+   <id>jar-with-dependencies</id>
+   <formats>
+      <format>jar</format>
+   </formats>
+   <includeBaseDirectory>false</includeBaseDirectory>
+   <containerDescriptorHandlers>
+      <containerDescriptorHandler>
+         <handlerName>metaInf-services</handlerName>
+      </containerDescriptorHandler>
+      <containerDescriptorHandler>
+         <handlerName>metaInf-spring</handlerName>
+      </containerDescriptorHandler>
+      <containerDescriptorHandler>
+         <handlerName>file-aggregator</handlerName>
+         <configuration>
+            <filePattern>.*META-INF/cxf/bus-extensions\.txt</filePattern>
+            <outputPath>META-INF/cxf/bus-extensions.txt</outputPath>
+         </configuration>
+      </containerDescriptorHandler>
+   </containerDescriptorHandlers>
+   <dependencySets>
+      <dependencySet>
+         <outputDirectory>/</outputDirectory>
+         <useProjectArtifact>true</useProjectArtifact>
+         <unpack>true</unpack>
+         <scope>runtime</scope>
+      </dependencySet>
+   </dependencySets>
+</assembly>
