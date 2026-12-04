@@ -202,6 +202,9 @@ taxi build
 This command invokes the taxi compiler to validate your taxi code, and invokes any language generators configured.  (See [Plugins](/docs/taxi-cli/plugins).)
 If no plugins are configured, no code will be emitted, but the project is still compiled, ensuring no syntactic errors exist.
 
+If the project keeps RDF / OWL files, `taxi build` also updates their lock file, and fails if the files would
+rename or remove a name the lock file records. See [Using an RDF / OWL ontology](/docs/other-api-specs/rdf-owl#building-the-project).
+
 ### version-bump
 
 ```bash
@@ -338,15 +341,6 @@ Creates a zip of the project in the project's directory. It contains every file 
 such as the README and files named in `additionalSources`. Untracked and ignored files are left out.
 If the project isn't in a git repository, the zip contains every file in the project's directory except `.git`, the `output` directory, and zips left there by `taxi package`.
 Symbolic links are never included.
-
-### import
-
-```bash
-taxi import rdf --profile ontology-import.conf --output generated/
-```
-
-Imports an ontology written in another format as Taxi packages. RDF / OWL is the format that's supported.
-See [Importing an RDF / OWL ontology](/docs/other-api-specs/rdf-owl#running-the-import).
 
 ### version
 

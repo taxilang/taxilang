@@ -6,7 +6,6 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldNotContain
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -192,19 +191,17 @@ class NamingProfileAndReportSpec : DescribeSpec({
             """
          )
          result.shouldCompileWithoutErrors()
-         // With no owl:Ontology, the import is written into one package, imported/ontology
+         // With no owl:Ontology, every term belongs to one ontology, called ontology
          result.document.concept("acme.fi.Instrument").inheritsFrom.map { it.qualifiedName } shouldBe listOf("ontology.dtype.Instrument")
          result.report.entries(ReportCode.NAME_COLLISION).shouldBeEmpty()
       }
    }
 
    describe("N-03 the profile file") {
-      it("N-03 reads the source, namespaces, names, opaque name pattern and cardinality switch from HOCON") {
+      it("N-03 reads the language, namespaces, names, opaque name pattern and cardinality switch from HOCON") {
          val profile = RdfImportProfile.parse(
             """
             source {
-               entry: "https://ontology.acme.example/fi/"
-               files: ["ontologies/fi.ttl", "ontologies/party.ttl"]
                language: "fr"
             }
             namespaces {
@@ -216,14 +213,11 @@ class NamingProfileAndReportSpec : DescribeSpec({
             }
             opaqueLocalName: "^FI[0-9]+$"
             unstatedCardinality: "optional"
+            lockFile: "names.lock.json"
             """.trimIndent(),
             baseDirectory = Path.of("/projects/acme")
          )
-         profile.source shouldBe SourceSettings(
-            entry = "https://ontology.acme.example/fi/",
-            files = listOf("ontologies/fi.ttl", "ontologies/party.ttl"),
-            language = "fr"
-         )
+         profile.source shouldBe SourceSettings(language = "fr")
          profile.namespaces shouldBe mapOf(
             "https://ontology.acme.example/fi/" to "acme.fi",
             "https://ontology.acme.example/party/" to "acme.party"
@@ -231,7 +225,7 @@ class NamingProfileAndReportSpec : DescribeSpec({
          profile.names shouldBe mapOf("https://ontology.acme.example/fi/FI_0000417" to "CouponRate")
          profile.opaqueLocalName shouldBe "^FI[0-9]+$"
          profile.unstatedCardinality shouldBe UnstatedCardinality.OPTIONAL
-         profile.sourcePaths shouldBe listOf(Path.of("/projects/acme/ontologies/fi.ttl"), Path.of("/projects/acme/ontologies/party.ttl"))
+         profile.lockFilePath shouldBe Path.of("/projects/acme/names.lock.json")
       }
 
       it("N-03 everything has a default") {
@@ -271,24 +265,6 @@ class NamingProfileAndReportSpec : DescribeSpec({
          profile.namespaceFor("https://example.com/Thing") shouldBe null
       }
 
-      it("N-03 the files listed in a profile file are read relative to it") {
-         val directory = Files.createTempDirectory("rdf-import")
-         Files.createDirectories(directory.resolve("ontologies"))
-         Files.writeString(directory.resolve("ontologies/fi.ttl"), PREFIXES + "fi:Bond a owl:Class .")
-         Files.writeString(
-            directory.resolve("ontology-import.conf"),
-            """
-            source { files: ["ontologies/fi.ttl"] }
-            namespaces { "https://ontology.acme.example/fi/": "acme.fi" }
-            """.trimIndent()
-         )
-         val result = RdfTaxiGenerator(RdfImportProfile.load(directory.resolve("ontology-import.conf"))).generate()
-         result shouldGenerate """
-            @Iri("https://ontology.acme.example/fi/Bond")
-            concept Bond {}
-         """
-         result.report.sources shouldBe listOf("fi.ttl")
-      }
    }
 
    describe("N-04 the import report") {
@@ -306,11 +282,11 @@ class NamingProfileAndReportSpec : DescribeSpec({
 
       it("N-04 every line sits in one bucket, and carries the IRIs behind it") {
          result.shouldCompileWithoutErrors()
-         result.report.count(ReportCode.CONCEPT) shouldBe 4
-         result.report.count(ReportCode.SEMANTIC_TYPE) shouldBe 1
+         result.report.entries(ReportCode.CONCEPT).size shouldBe 4
+         result.report.entries(ReportCode.SEMANTIC_TYPE).size shouldBe 1
          // hasParty has no domain, and no class uses it, so it's written with no source, and reported
-         result.report.count(ReportCode.RELATIONSHIP) shouldBe 3
-         result.report.count(ReportCode.CONCEPT_MEMBER) shouldBe 1
+         result.report.entries(ReportCode.RELATIONSHIP).size shouldBe 3
+         result.report.entries(ReportCode.CONCEPT_MEMBER).size shouldBe 1
          result.reported(ReportCode.OBJECT_SUBPROPERTY_DROPPED).shouldContainExactly(listOf(listOf(fi("hasIssuer"), fi("hasParty"))))
          result.reported(ReportCode.INVERSE_DROPPED).shouldContainExactly(listOf(listOf(fi("hasIssuer"), fi("isIssuerOf"))))
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasParty"))))
@@ -318,47 +294,14 @@ class NamingProfileAndReportSpec : DescribeSpec({
          result.report.entries.forEach { entry -> entry.bucket shouldBe entry.code.bucket }
       }
 
-      it("N-04 the text report counts what was emitted and dropped, and lists each line that needs a decision") {
-         val text = result.report.toText()
-         text shouldContain "EMITTED"
-         text shouldContain "CONCEPT "
-         text shouldContain "DROPPED AND COUNTED"
-         text shouldContain "OBJECT_SUBPROPERTY_DROPPED"
-         text shouldContain "NEEDS A DECISION"
-         text shouldContain "DOMAIN_MISSING   https://ontology.acme.example/fi/hasParty"
-         text shouldContain "UNDECLARED_TERM  https://ontology.acme.example/fi/EquityLinkedInstrument"
-         text shouldNotContain "https://ontology.acme.example/fi/isIssuerOf"
-         result.report.toText(expand = true) shouldContain "https://ontology.acme.example/fi/isIssuerOf"
+      it("N-04 a line reads as one line of text: its code and what it means, the IRIs behind it, and the names they got") {
+         result.report.entries(ReportCode.UNDECLARED_TERM).single().toText() shouldBe
+            "UNDECLARED_TERM: Referenced, but not declared in the loaded files. https://ontology.acme.example/fi/EquityLinkedInstrument " +
+            "(referenced by https://ontology.acme.example/fi/ConvertibleBond, emitted as an empty concept)"
       }
 
       it("N-04 lines that need a decision are also logged as warnings") {
          result.code.warningCount shouldBe result.report.entries(ReportBucket.NEEDS_DECISION).size
-      }
-
-      it("N-04 the report is also written as JSON, with counts per bucket and per code, and every line's IRIs and names") {
-         val json = RdfImportJson.mapper.readTree(result.report.toJson())
-         json["summary"]["NEEDS_DECISION"].asInt() shouldBe 2
-         json["summary"]["EMITTED"].asInt() shouldBe result.report.entries(ReportBucket.EMITTED).size
-         json["codes"]["CONCEPT"].asInt() shouldBe 4
-         val undeclared = json["entries"].first { it["code"].asText() == "UNDECLARED_TERM" }
-         undeclared["bucket"].asText() shouldBe "NEEDS_DECISION"
-         undeclared["iris"].map { it.asText() } shouldBe listOf(fi("EquityLinkedInstrument"))
-         val concept = json["entries"].first { it["code"].asText() == "CONCEPT" }
-         concept["taxiNames"].map { it.asText() } shouldBe listOf("acme.fi.ConvertibleBond")
-      }
-
-      it("N-04 a report read back from JSON is the same report") {
-         importReportFromJson(result.report.toJson()) shouldBe result.report
-      }
-
-      it("N-04 comparing with an earlier report shows when the number of lines needing a decision has gone up") {
-         val earlier = importTurtle("fi:FinancialInstrument a owl:Class .").report
-         val comparison = result.report.compareNeedsDecision(importReportFromJson(earlier.toJson()))
-         comparison.before shouldBe 0
-         comparison.after shouldBe 2
-         comparison.increased shouldBe true
-         comparison.increasedCodes shouldBe mapOf(ReportCode.DOMAIN_MISSING to (0 to 1), ReportCode.UNDECLARED_TERM to (0 to 1))
-         result.report.compareNeedsDecision(result.report).increased shouldBe false
       }
    }
 })

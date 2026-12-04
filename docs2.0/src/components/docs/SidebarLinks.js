@@ -24,7 +24,7 @@ export const SidebarLinks = [
       {title: 'Concepts', href: '/docs/language/concepts'},
       {title: 'Intents', href: '/docs/language/intents'},
       {title: 'Relationships', href: '/docs/language/relationships'},
-      {title: 'Importing an ontology', href: '/docs/other-api-specs/rdf-owl'},
+      {title: 'Using an ontology', href: '/docs/other-api-specs/rdf-owl'},
     ],
   },
   {

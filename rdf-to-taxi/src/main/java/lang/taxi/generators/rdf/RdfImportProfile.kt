@@ -11,11 +11,10 @@ import java.nio.file.Path
  * Everything the importer can't work out from the ontology on its own.
  * The ontology and the profile together decide the output.
  *
- * Usually read from a HOCON file that sits next to `taxi.conf` (see [RdfImportProfile.load]), eg:
+ * Usually read from an `ontology-import.conf` HOCON file beside a project's RDF files (see [RdfProjectSettings]), eg:
  *
  * ```
  * source {
- *    files: ["ontologies/fi.ttl"]
  *    language: "en"
  * }
  * namespaces {
@@ -28,11 +27,6 @@ import java.nio.file.Path
  * unstatedCardinality: "many"
  * enums: ["https://ontology.acme.example/fi/Currency"]
  * collapse: ["https://ontology.acme.example/fi/Identifier"]
- * packages {
- *    "acme/ontology-fi": ["https://ontology.acme.example/fi/"]
- *    "acme/ontology-party": ["https://ontology.acme.example/party/"]
- * }
- * version: "1.0.0"
  * missingDomain: "https://ontology.acme.example/fi/Party"
  * missingRange: "https://ontology.acme.example/fi/Party"
  * ```
@@ -51,7 +45,7 @@ data class RdfImportProfile(
     * The namespace that terms whose IRI doesn't match any entry in [namespaces] are written under.
     * Each such ontology namespace gets its own namespace inside it, named after the prefix the source files declare
     * for it: with `fibo`, `dct:description` is written as `fibo.dct.Description`.
-    * Empty means each term's base is the last part of the name of the package it's written into (eg: `qudt` for `taxonomies/qudt`).
+    * Empty means each term's base is the name of the ontology it belongs to (see [OntologyModules]).
     */
    val defaultNamespace: String = "",
    /**
@@ -85,35 +79,13 @@ data class RdfImportProfile(
     */
    val missingDomain: String? = null,
    /**
-    * Groups ontology modules into Taxi packages: each package name (`organisation/name`) maps to the IRIs of
-    * the ontologies it holds.  An entry can also be a namespace IRI: a term goes in the package whose entry is the
-    * longest prefix of its IRI.  When empty, there's one package per `owl:Ontology`.
-    */
-   val packages: Map<String, List<String>> = emptyMap(),
-   /**
-    * The organisation used to name packages when [packages] is empty.  eg: `imported/fi` for `https://ontology.acme.example/fi/`.
-    */
-   val packageOrganisation: String = "imported",
-   /**
-    * The package for terms that no ontology in the loaded files defines.  When not set, `<packageOrganisation>/shared` is used.
-    */
-   val defaultPackage: String? = null,
-   /**
-    * The version for packages whose ontologies don't give one in `owl:versionInfo`.
-    */
-   val version: String = "0.1.0",
-   /**
-    * The package holding the `lang.taxi.formats.rdf` annotations that every generated package uses.
-    */
-   val annotationsPackage: String = "taxi/rdf-annotations",
-   /**
     * The lock file that records the name given to every term, so later imports keep them.
     * Relative to [baseDirectory].
     */
    val lockFile: String = NameLock.DEFAULT_FILE_NAME,
    /**
-    * When false (the default), an import that would remove, rename or change the kind of a declaration
-    * since the last import writes only its report.
+    * When false (the default), `taxi build` fails when the RDF files would remove, rename or change the kind of
+    * a declaration the lock file records.
     */
    val allowBreakingChanges: Boolean = false,
    /**
@@ -122,7 +94,7 @@ data class RdfImportProfile(
     */
    val missingRange: String? = null,
    /**
-    * The directory that relative paths in [SourceSettings.files] are resolved against.
+    * The directory a relative [lockFile] is resolved against.
     * When loaded from a file, this is the file's directory.
     */
    val baseDirectory: Path? = null
@@ -184,11 +156,7 @@ data class RdfImportProfile(
          val sourceDefaults = SourceSettings()
          val source = if (config.hasPath("source")) {
             val sourceConfig = config.getConfig("source")
-            SourceSettings(
-               entry = sourceConfig.stringOrNull("entry"),
-               files = if (sourceConfig.hasPath("files")) sourceConfig.getStringList("files") else sourceDefaults.files,
-               language = sourceConfig.stringOrNull("language") ?: sourceDefaults.language
-            )
+            SourceSettings(language = sourceConfig.stringOrNull("language") ?: sourceDefaults.language)
          } else {
             sourceDefaults
          }
@@ -204,11 +172,6 @@ data class RdfImportProfile(
             enums = config.stringListOrEmpty("enums"),
             collapse = config.stringListOrEmpty("collapse"),
             missingDomain = config.stringOrNull("missingDomain"),
-            packages = config.stringListMap("packages"),
-            packageOrganisation = config.stringOrNull("packageOrganisation") ?: defaults.packageOrganisation,
-            defaultPackage = config.stringOrNull("defaultPackage"),
-            version = config.stringOrNull("version") ?: defaults.version,
-            annotationsPackage = config.stringOrNull("annotationsPackage") ?: defaults.annotationsPackage,
             lockFile = config.stringOrNull("lockFile") ?: defaults.lockFile,
             allowBreakingChanges = if (config.hasPath("allowBreakingChanges")) config.getBoolean("allowBreakingChanges") else defaults.allowBreakingChanges,
             missingRange = config.stringOrNull("missingRange"),
@@ -217,18 +180,6 @@ data class RdfImportProfile(
       }
 
       private fun Config.stringOrNull(path: String): String? = if (hasPath(path)) getString(path) else null
-
-      /**
-       * Reads an object whose keys are package names and whose values are lists of IRIs.
-       */
-      private fun Config.stringListMap(path: String): Map<String, List<String>> {
-         if (!hasPath(path)) {
-            return emptyMap()
-         }
-         return getObject(path).unwrapped()
-            .map { (key, value) -> key to (value as List<*>).map { it.toString() } }
-            .toMap()
-      }
 
       private fun Config.stringListOrEmpty(path: String): List<String> = if (hasPath(path)) getStringList(path) else emptyList()
 
@@ -258,15 +209,6 @@ data class RdfImportProfile(
       get() = Path.of(lockFile).let { path -> if (path.isAbsolute || baseDirectory == null) path else baseDirectory.resolve(path) }
 
    /**
-    * The source files, resolved against [baseDirectory].
-    */
-   val sourcePaths: List<Path>
-      get() = source.files.map { file ->
-         val path = Path.of(file)
-         if (path.isAbsolute || baseDirectory == null) path else baseDirectory.resolve(path)
-      }
-
-   /**
     * The Taxi namespace for a term, from the longest entry in [namespaces] that its IRI starts with,
     * or null if none does.
     */
@@ -280,11 +222,6 @@ data class RdfImportProfile(
 }
 
 data class SourceSettings(
-   /**
-    * The IRI of the ontology being imported.  Not used yet, as each run imports everything in [files].
-    */
-   val entry: String? = null,
-   val files: List<String> = emptyList(),
    /**
     * Labels, definitions and other text in this language are written into docs.  Text in other languages is left out.
     * Text with no language counts as this language.

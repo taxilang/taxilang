@@ -635,7 +635,7 @@ class LinksSpec : DescribeSpec({
             relationship hasGuarantor: FinancialInstrument -> LegalEntity[]
          """
          result.reported(ReportCode.DOMAIN_MISSING).shouldContainExactly(listOf(listOf(fi("hasParty"))))
-         result.report.count(ReportCode.OBJECT_SUBPROPERTY_DROPPED) shouldBe 2
+         result.report.entries(ReportCode.OBJECT_SUBPROPERTY_DROPPED).size shouldBe 2
          result.reported(ReportCode.OBJECT_SUBPROPERTY_DROPPED).shouldContainExactly(
             listOf(fi("hasGuarantor"), fi("hasParty")),
             listOf(fi("hasIssuer"), fi("hasParty"))

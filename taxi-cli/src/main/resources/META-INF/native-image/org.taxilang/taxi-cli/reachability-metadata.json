@@ -1782,12 +1782,6 @@
       "allDeclaredFields": true
     },
     {
-      "type": "lang.taxi.cli.commands.ImportCommand",
-      "allDeclaredConstructors": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
       "type": "lang.taxi.cli.commands.InitCommand",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
@@ -1926,19 +1920,7 @@
       "allDeclaredFields": true
     },
     {
-      "type": "lang.taxi.generators.rdf.ImportReportDocument",
-      "allDeclaredConstructors": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
       "type": "lang.taxi.generators.rdf.LockedName",
-      "allDeclaredConstructors": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
-    },
-    {
-      "type": "lang.taxi.generators.rdf.NameChange",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
       "allDeclaredFields": true
@@ -1963,12 +1945,6 @@
           "parameterTypes": []
         }
       ]
-    },
-    {
-      "type": "lang.taxi.generators.rdf.ReportEntryDocument",
-      "allDeclaredConstructors": true,
-      "allDeclaredMethods": true,
-      "allDeclaredFields": true
     },
     {
       "type": "lang.taxi.linter.TaxiConfLinterRuleConfig",

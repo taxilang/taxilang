@@ -67,8 +67,8 @@ internal data class NameRequest(
  *
  * Each term is written in the namespace the profile's `namespaces` maps it to.  Any other term goes in
  * `<base>.<vocabulary>`, eg: `qudt.dcterms.Description`:
- * - the base is the last part of the name of the package the term is written into (eg: `qudt` for `taxonomies/qudt`),
- *   or the profile's `defaultNamespace` when it's set
+ * - the base is the name of the ontology the term belongs to (see [OntologyModules]), eg: `qudt` for
+ *   `http://qudt.org/schema/qudt`, or the profile's `defaultNamespace` when it's set
  * - the vocabulary is the prefix the source files declare for the term's namespace IRI (eg: `@prefix dcterms:`), or else
  *   the last part of that IRI.  When two namespace IRIs would get the same one, the one named second is numbered (eg: `dcterms2`).
  *   Terms are named in IRI order, classes first, so this doesn't depend on the order of the input.
@@ -80,10 +80,10 @@ internal class TermNames(
    private val report: ImportReportBuilder,
    private val graph: OntologyGraph,
    /**
-    * Which package each term is written into.  Unless the profile sets `defaultNamespace`, a term it doesn't map is
-    * written under a namespace named after its package.
+    * Which ontology each term belongs to.  Unless the profile sets `defaultNamespace`, a term it doesn't map is
+    * written under a namespace named after its ontology.
     */
-   private val packaging: Packaging,
+   private val ontologies: OntologyModules,
    /**
     * The names given by the previous import.  A term keeps its locked name, unless the profile names it explicitly,
     * or it has become a different kind of declaration.
@@ -147,8 +147,8 @@ internal class TermNames(
       val (base, baseSource) = if (profile.defaultNamespace.isNotEmpty()) {
          profile.defaultNamespace to "defaultNamespace"
       } else {
-         val packageName = packaging.packageOfTerm(iri)
-         (namespacePart(packageName.substringAfterLast('/')) ?: "ontology") to "the name of its package, $packageName"
+         val ontology = ontologies.nameOf(iri)
+         (namespacePart(ontology) ?: "ontology") to "the name of its ontology, $ontology"
       }
       return derivedNamespaces.getOrPut(base to iri.namespace) {
          val prefix = graph.prefixFor(iri.namespace)

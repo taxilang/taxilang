@@ -36,15 +36,6 @@ data class RdfImportResult(
    val report: ImportReport,
    val document: TaxiDocument,
    /**
-    * The generated declarations, split into packages.
-    */
-   val packages: List<GeneratedPackage> = emptyList(),
-   /**
-    * The package holding the annotation declarations every generated package depends on.
-    */
-   val annotationsPackage: GeneratedPackage? = null,
-   val ontologies: List<OntologyHeader> = emptyList(),
-   /**
     * The names given in this import, to be kept by the next one.
     */
    val lock: NameLock = NameLock(),
@@ -87,14 +78,9 @@ class RdfTaxiGenerator(
     */
    private val previousLock: NameLock? = null
 ) {
-   /**
-    * Imports the files listed in the profile.
-    */
-   fun generate(): RdfImportResult = generate(profile.sourcePaths.map { RdfSource.fromFile(it) })
-
    fun generate(sources: List<RdfSource>): RdfImportResult {
       val graph = OntologyGraph.load(sources)
-      return OntologyImport(graph, profile, previousLock).run(sources.map { it.name }, schemaWriter)
+      return OntologyImport(graph, profile, previousLock).run(schemaWriter)
    }
 
    fun generate(turtle: String): RdfImportResult = generate(listOf(RdfSource("source.ttl", turtle)))
@@ -122,11 +108,10 @@ private class OntologyImport(
 
    private val report = ImportReportBuilder()
    private val text = TermText(graph, profile.source.language)
-   private val packaging = Packaging(graph, text, profile, report)
-   private val names = TermNames(profile, text, report, graph, packaging, previousLock)
+   private val names = TermNames(profile, text, report, graph, OntologyModules(graph), previousLock)
    private val unstated = profile.unstatedCardinality.cardinality
 
-   fun run(sourceNames: List<String>, schemaWriter: SchemaWriter): RdfImportResult {
+   fun run(schemaWriter: SchemaWriter): RdfImportResult {
       val terms = OntologyReading(graph, profile, report, unstated).read()
       val relationshipEnds = assignNames(terms)
 
@@ -141,12 +126,11 @@ private class OntologyImport(
       ).compute(report)
       val document = buildDocument(terms, relationshipEnds, conceptBodies)
       val taxi = schemaWriter.generateSchemas(listOf(document), SchemaWriter.ImportLocation.WriteImportsInline)
-      val packages = packaging.buildPackages(document, sourceIris, schemaWriter)
-      val lock = buildLock(packages, packaging)
+      val lock = buildLock()
       val changes = previousLock?.let { ChangeSummary.between(it, lock) }
       reportUnusedStatements()
 
-      val importReport = report.build(sourceNames, changes)
+      val importReport = report.build()
       val logger = Logger()
       importReport.entries(ReportBucket.NEEDS_DECISION).forEach { entry ->
          logger.warn("${entry.code}: ${entry.iris.joinToString(", ")}${entry.detail?.let { " ($it)" } ?: ""}")
@@ -155,24 +139,19 @@ private class OntologyImport(
          GeneratedTaxiCode(taxi, logger.messages),
          importReport,
          document,
-         packages,
-         packaging.annotationsPackage(),
-         packaging.headers,
          lock,
          changes
       )
    }
 
-   private fun buildLock(packages: List<GeneratedPackage>, packaging: Packaging): NameLock {
+   private fun buildLock(): NameLock {
       return NameLock(
-         packages = packages.associate { it.name to it.version }.toSortedMap(),
          names = names.assigned.map { (request, qualifiedName) ->
             val iri = request.iris.singleOrNull()?.let { valueFactory.createIRI(it) }
             LockedName(
                key = request.key,
                kind = request.declarationKind,
                name = qualifiedName,
-               packageName = packaging.packageOf(qualifiedName),
                label = iri?.let { text.label(it) },
                deprecated = iri?.let { deprecation(it) != null } ?: false
             )
@@ -255,11 +234,6 @@ private class OntologyImport(
       return relationshipEnds.associate { it.key to it.value }
    }
 
-   /**
-    * The IRI each generated declaration was imported from, keyed by its qualified name.  Used to choose its package.
-    */
-   private val sourceIris = mutableMapOf<String, String>()
-
    private fun buildDocument(
       terms: OntologyTerms,
       relationshipEnds: Map<IRI, RelationshipEnds>,
@@ -330,12 +304,6 @@ private class OntologyImport(
          report.add(ReportCode.CONCEPT, classIri.stringValue(), taxiName = concept.qualifiedName)
       }
       reportAxiomsWithNoDeclaration(terms, relationshipEnds.keys + semanticTypes.keys)
-
-      concepts.forEach { (iri, concept) -> sourceIris[concept.qualifiedName] = iri.stringValue() }
-      enums.forEach { (iri, enum) -> sourceIris[enum.qualifiedName] = iri.stringValue() }
-      collapsed.forEach { (iri, type) -> sourceIris[type.qualifiedName] = iri.stringValue() }
-      semanticTypes.forEach { (iri, type) -> sourceIris[type.qualifiedName] = iri.stringValue() }
-      relationships.forEach { (property, relationship) -> sourceIris[relationship.qualifiedName] = property.stringValue() }
 
       val types: Set<Type> = LinkedHashSet<Type>(
          concepts.values + enums.values + collapsed.values + semanticTypes.values.sortedBy { it.qualifiedName }

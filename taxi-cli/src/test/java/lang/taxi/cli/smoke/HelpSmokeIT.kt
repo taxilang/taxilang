@@ -65,10 +65,9 @@ class HelpSmokeIT {
    }
 
    @Test
-   fun `help for a command doesn't need its required options`(cli: TaxiCli) {
-      val help = cli.taxi("import", "--help").shouldSucceed().stdout
-      help.shouldContain("Usage: taxi import [options] <format>")
-      help.shouldContain(Regex("--profile <value> +Required. The import profile"))
+   fun `help for a command doesn't need its required argument`(cli: TaxiCli) {
+      cli.taxi("version-bump", "--help").shouldSucceed()
+         .stdout.shouldContain("Usage: taxi version-bump")
    }
 
    @Test

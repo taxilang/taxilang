@@ -3,32 +3,32 @@ package lang.taxi.generators.rdf
 /**
  * Where a term or axiom from the ontology ended up.
  */
-enum class ReportBucket(val heading: String) {
+enum class ReportBucket {
    /**
     * Written to the Taxi output.
     */
-   EMITTED("EMITTED"),
+   EMITTED,
 
    /**
     * Folded into another declaration, such as a class that only wraps a value becoming a semantic type.
     */
-   COLLAPSED("COLLAPSED"),
+   COLLAPSED,
 
    /**
     * Kept with the declaration it belongs to, as an `@OwlStatement` Taxi doesn't act on.
     */
-   PRESERVED("PRESERVED AS @OwlStatement"),
+   PRESERVED,
 
    /**
     * Has no equivalent in Taxi (yet), so was left out.  Counted, so the loss is visible.
     */
-   DROPPED("DROPPED AND COUNTED"),
+   DROPPED,
 
    /**
     * The importer made a choice a person should check, or couldn't make one.
     * Usually resolved by adding an entry to the profile.
     */
-   NEEDS_DECISION("NEEDS A DECISION")
+   NEEDS_DECISION
 }
 
 /**
@@ -41,7 +41,6 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    CONCEPT_MEMBER(ReportBucket.EMITTED, "concept members"),
    RELATIONSHIP_NARROWING(ReportBucket.EMITTED, "relationship narrowings"),
    RELATIONSHIP_PARTICIPATION(ReportBucket.EMITTED, "relationships a concept lists in its body without narrowing them"),
-   PACKAGE(ReportBucket.EMITTED, "packages"),
    ENUM(ReportBucket.EMITTED, "enums"),
    DEPRECATED(ReportBucket.EMITTED, "deprecated terms, still written with @Deprecated"),
    ENUM_CONSTANT(ReportBucket.EMITTED, "enum constants"),
@@ -74,8 +73,6 @@ enum class ReportCode(val bucket: ReportBucket, val description: String) {
    UNHANDLED_STATEMENT(ReportBucket.DROPPED, "A statement no rule used. Counted so nothing is lost silently"),
 
    UNDECLARED_TERM(ReportBucket.NEEDS_DECISION, "Referenced, but not declared in the loaded files"),
-   PACKAGE_UNASSIGNED(ReportBucket.NEEDS_DECISION, "Terms no loaded ontology defines, put in the default package"),
-   PACKAGE_CYCLE(ReportBucket.NEEDS_DECISION, "Packages that depend on each other"),
    UNION_RANGE_DROPPED(ReportBucket.NEEDS_DECISION, "An object property whose range is a union, given the profile's missingRange as its target instead"),
    RELATIONSHIP_NAME_TAKEN(ReportBucket.NEEDS_DECISION, "An object property that is also declared as a class or a datatype property. It was imported as that, and no relationship was written"),
    DOMAIN_NOT_A_CONCEPT(ReportBucket.NEEDS_DECISION, "An object property whose domain became an enum or a semantic type, so it can't take part in the relationship"),
@@ -119,65 +116,19 @@ data class ReportEntry(
     */
    val taxiName: String?
       get() = taxiNames.singleOrNull()
-}
-
-/**
- * Says where every term and axiom in the ontology ended up: emitted, collapsed, dropped, or needing a decision.
- *
- * The entries are the data.  [toText] is one way of reading them.
- */
-data class ImportReport(
-   val sources: List<String>,
-   val entries: List<ReportEntry>,
-   /**
-    * What changed since the previous import, when there was one.
-    */
-   val changes: ChangeSummary? = null
-) {
-   fun entries(code: ReportCode): List<ReportEntry> = entries.filter { it.code == code }
-
-   fun entries(bucket: ReportBucket): List<ReportEntry> = entries.filter { it.bucket == bucket }
-
-   fun count(code: ReportCode): Int = entries(code).size
 
    /**
-    * Counts for emitted, collapsed and dropped lines; each line in full for those needing a decision.
-    * With [expand], every line is listed in full, with the IRIs behind it.
+    * The line as one line of text: its code and what it means, the IRIs behind it, the Taxi names they were given,
+    * and its detail. A long detail is cut short.
     */
-   fun toText(expand: Boolean = false): String = buildString {
-      if (sources.isNotEmpty()) {
-         appendLine("from ${sources.joinToString(", ")}")
-      }
-      appendLine(ReportBucket.entries.joinToString(", ") { "${it.heading.lowercase()} ${entries(it).size}" })
-      appendLine()
-      ReportBucket.entries.forEach { bucket ->
-         val bucketEntries = entries(bucket)
-         if (bucketEntries.isEmpty()) {
-            return@forEach
-         }
-         appendLine(bucket.heading)
-         val codeWidth = bucketEntries.maxOf { it.code.name.length }
-         if (bucket == ReportBucket.NEEDS_DECISION || expand) {
-            bucketEntries.forEach { entry -> appendLine("  " + describe(entry, codeWidth)) }
-         } else {
-            bucketEntries.groupBy { it.code }.forEach { (code, codeEntries) ->
-               appendLine("  ${code.name.padEnd(codeWidth)}  ${codeEntries.size.toString().padStart(5)}")
-            }
-         }
-         appendLine()
-      }
-      changes?.let { appendLine(it.toText()) }
-   }.trimEnd()
-
-   private fun describe(entry: ReportEntry, codeWidth: Int): String {
-      val name = if (entry.taxiNames.isEmpty()) "" else "  -> ${entry.taxiNames.joinToString(", ")}"
-      val detail = entry.detail?.let { "  (${oneLine(it)})" } ?: ""
-      return "${entry.code.name.padEnd(codeWidth)}  ${entry.iris.joinToString("  /  ")}$name$detail"
+   fun toText(): String {
+      val names = if (taxiNames.isEmpty()) "" else " -> ${taxiNames.joinToString(", ")}"
+      val detail = detail?.let { " (${oneLine(it)})" } ?: ""
+      return "${code.name}: ${code.description}. ${iris.joinToString(", ")}$names$detail"
    }
 
    /**
-    * Keeps each entry on one line: details can quote an ontology's multi-paragraph notes.
-    * The JSON report keeps the detail in full.
+    * Details can quote an ontology's notes, which run to several paragraphs.
     */
    private fun oneLine(detail: String): String {
       val flattened = detail.replace(Regex("\\s+"), " ").trim()
@@ -187,6 +138,17 @@ data class ImportReport(
    private companion object {
       const val MAX_DETAIL_LENGTH = 160
    }
+}
+
+/**
+ * Says where every term and axiom in the ontology ended up: emitted, collapsed, dropped, or needing a decision.
+ */
+data class ImportReport(
+   val entries: List<ReportEntry>
+) {
+   fun entries(code: ReportCode): List<ReportEntry> = entries.filter { it.code == code }
+
+   fun entries(bucket: ReportBucket): List<ReportEntry> = entries.filter { it.bucket == bucket }
 }
 
 /**
@@ -210,5 +172,5 @@ internal class ImportReportBuilder {
       entries.addAll(other.entries)
    }
 
-   fun build(sources: List<String>, changes: ChangeSummary? = null): ImportReport = ImportReport(sources, entries.toList(), changes)
+   fun build(): ImportReport = ImportReport(entries.toList())
 }

@@ -6,7 +6,26 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 data class PathGlob(val basePath: Path, val glob: String) {
+   /**
+    * The directory every match is in, or below: [basePath] with the glob's leading path segments that have no
+    * wildcard (`*`, `?`, `[` or `{`). It doesn't change as files are added or removed.
+    *
+    * For example, `rdf/**/*.ttl` gives `<basePath>/rdf`, and `*.ttl` gives [basePath].
+    * A glob with no wildcard names one file, so it gives that file's directory: `ontology/fi.ttl` gives `<basePath>/ontology`.
+    */
+   val fixedBaseDirectory: Path
+      get() {
+         val segments = glob.split('/').filter { it.isNotEmpty() }
+         val fixedSegments = segments.takeWhile { segment -> segment.none { it in WILDCARD_CHARACTERS } }
+            // With no wildcard at all, the last segment is the file itself
+            .let { if (it.size == segments.size) it.dropLast(1) else it }
+         return fixedSegments.fold(basePath) { directory, segment -> directory.resolve(segment) }
+            .toAbsolutePath()
+            .normalize()
+      }
+
    companion object {
+      private const val WILDCARD_CHARACTERS = "*?[{"
 
       //  Expands a glob pattern containing `**` to also match files in the base directory.
       //

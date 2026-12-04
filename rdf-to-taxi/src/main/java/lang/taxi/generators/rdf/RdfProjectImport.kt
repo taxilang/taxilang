@@ -17,36 +17,37 @@ import kotlin.io.path.isRegularFile
  */
 data class RdfProjectImport(
    /**
-    * The RDF files that were read, in path order. Empty when the project has no RDF files.
+    * The RDF files that were read, in path order. Empty when the glob matches no files, but a lock file records
+    * names from an earlier build: every name it records is then reported as removed in [RdfImportResult.changes].
     */
    val files: List<Path>,
+   val settings: RdfProjectSettings,
    val result: RdfImportResult
 ) {
    companion object {
       /**
        * Converts the RDF files the project names under [SourcesTypes.RDF].
        *
-       * When the project has no RDF files (`taxi.conf` has no `@taxi/rdf` entry, or its glob matches no files),
-       * [files] is empty and [result] holds no Taxi.
+       * Null when there's nothing to convert or check: `taxi.conf` has no `@taxi/rdf` entry, or its glob matches
+       * no files and there's no lock file.
        */
-      fun of(project: TaxiPackageProject): RdfProjectImport {
-         val glob = project.additionalSources[SourcesTypes.RDF] ?: return noRdfFiles()
+      fun of(project: TaxiPackageProject): RdfProjectImport? {
+         val glob = project.additionalSources[SourcesTypes.RDF] ?: return null
          val projectRoot = requireNotNull(project.packageRootPath) {
             "The project ${project.name} names RDF files, but wasn't loaded from a taxi.conf file, so they can't be found"
          }
+         val rdfFiles = PathGlob(projectRoot, glob)
          // A recursive glob also matches directories, which aren't RDF files
-         val files = PathGlob(projectRoot, glob).mapEachDirectoryEntry { it }.keys
+         val files = rdfFiles.mapEachDirectoryEntry { it }.keys
             .filter { it.isRegularFile() }
             .sorted()
-         if (files.isEmpty()) {
-            return noRdfFiles()
+         val settings = RdfProjectSettings.find(rdfFiles)
+         if (files.isEmpty() && settings.lock == null) {
+            return null
          }
-         val settings = RdfProjectSettings.find(files)
          val result = RdfTaxiGenerator(settings.profile, previousLock = settings.lock)
             .generate(files.map { RdfSource.fromFile(it) })
-         return RdfProjectImport(files, result)
+         return RdfProjectImport(files, settings, result)
       }
-
-      private fun noRdfFiles() = RdfProjectImport(emptyList(), RdfTaxiGenerator().generate(emptyList<RdfSource>()))
    }
 }
