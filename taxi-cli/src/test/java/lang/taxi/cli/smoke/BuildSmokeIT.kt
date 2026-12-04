@@ -55,6 +55,32 @@ class BuildSmokeIT {
    }
 
    @Test
+   fun `compiles a project whose only sources are RDF files`(cli: TaxiCli) {
+      val project = cli.project {
+         file(
+            "taxi.conf", """
+            name: demo/ontology
+            version: 0.1.0
+            additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }
+         """
+         )
+         file(
+            "rdf/fi.ttl", """
+            @prefix fi:   <https://ontology.acme.example/fi/> .
+            @prefix owl:  <http://www.w3.org/2002/07/owl#> .
+            @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+            @prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+            fi:Bond a owl:Class .
+            fi:hasIsin a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:domain fi:Bond .
+         """
+         )
+      }
+      val result = cli.taxi("build", dir = project).shouldSucceed()
+      result.stdout.shouldContain("Compilation succeeded")
+      result.output.shouldNotContain("No sources were found")
+   }
+
+   @Test
    fun `a plugin setting the plugin doesn't have is warned about`(cli: TaxiCli) {
       val project = cli.project {
          taxiConf(
