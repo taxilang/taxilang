@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import lang.taxi.utils.PathGlob
 import org.eclipse.rdf4j.rio.RDFFormat
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,9 +35,10 @@ class RdfProjectSettingsSpec : DescribeSpec({
          val lock = RdfTaxiGenerator(RdfImportProfile.load(profileFile)).generate(turtle).lock
          rdfDirectory.resolve(NameLock.DEFAULT_FILE_NAME).writeText(lock.toJson())
 
-         val settings = RdfProjectSettings.find(
-            listOf(rdfFile(projectRoot, "rdf/fi/fi.ttl"), rdfFile(projectRoot, "rdf/fi/more/bonds.ttl"))
-         )
+         rdfFile(projectRoot, "rdf/fi/fi.ttl")
+         rdfFile(projectRoot, "rdf/fi/more/bonds.ttl")
+
+         val settings = RdfProjectSettings.find(PathGlob(projectRoot, "rdf/fi/**/*.ttl"))
 
          settings.profileFile shouldBe profileFile
          settings.profile.namespaceFor(fi("Bond")) shouldBe "acme.fi"
@@ -44,24 +46,52 @@ class RdfProjectSettingsSpec : DescribeSpec({
          settings.lockFile shouldBe rdfDirectory.resolve(NameLock.DEFAULT_FILE_NAME)
       }
 
-      it("doesn't look above the project root for a profile") {
+      it("doesn't look above the project root for a profile, and without one, puts the lock file in the RDF directory") {
          val outside = Files.createTempDirectory("rdf-project")
          outside.resolve(RdfProjectSettings.PROFILE_FILE_NAME).writeText("""defaultNamespace: "outside"""")
          val projectRoot = outside.resolve("project").createDirectories()
          projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
 
-         val settings = RdfProjectSettings.find(listOf(rdfFile(projectRoot, "rdf/fi.ttl")))
+         rdfFile(projectRoot, "rdf/fi.ttl")
+
+         val settings = RdfProjectSettings.find(PathGlob(projectRoot, "rdf/*.ttl"))
 
          settings.profileFile.shouldBeNull()
          settings.profile shouldBe RdfImportProfile()
          settings.lock.shouldBeNull()
-         settings.lockFile.shouldBeNull()
+         settings.lockFile shouldBe projectRoot.resolve("rdf").resolve(NameLock.DEFAULT_FILE_NAME)
       }
 
-      it("uses the default profile when the files have no location on disk") {
-         val settings = RdfProjectSettings.find(emptyList())
+      it("keeps the lock file in the RDF directory when files are added in another directory below it") {
+         val projectRoot = Files.createTempDirectory("rdf-project")
+         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
+         val rdfFiles = PathGlob(projectRoot, "rdf/**/*.ttl")
+         rdfFile(projectRoot, "rdf/fi/fi.ttl")
+         val lockFile = RdfProjectSettings.find(rdfFiles).lockFile
 
-         settings shouldBe RdfProjectSettings(RdfImportProfile(), null, null, null)
+         rdfFile(projectRoot, "rdf/party/party.ttl")
+
+         lockFile shouldBe projectRoot.resolve("rdf").resolve(NameLock.DEFAULT_FILE_NAME)
+         RdfProjectSettings.find(rdfFiles).lockFile shouldBe lockFile
+      }
+
+      it("finds the profile in the RDF directory, though the files are all in a directory below it") {
+         val projectRoot = Files.createTempDirectory("rdf-project")
+         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
+         rdfFile(projectRoot, "rdf/fi/fi.ttl")
+         val profileFile = projectRoot.resolve("rdf").resolve(RdfProjectSettings.PROFILE_FILE_NAME)
+         profileFile.writeText("""namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
+
+         RdfProjectSettings.find(PathGlob(projectRoot, "rdf/**/*.ttl")).profileFile shouldBe profileFile
+      }
+
+      it("uses the directory of a glob that names one file") {
+         val projectRoot = Files.createTempDirectory("rdf-project")
+         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
+         rdfFile(projectRoot, "ontology/fi.ttl")
+
+         RdfProjectSettings.find(PathGlob(projectRoot, "ontology/fi.ttl")).lockFile shouldBe
+            projectRoot.resolve("ontology").resolve(NameLock.DEFAULT_FILE_NAME)
       }
    }
 

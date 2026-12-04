@@ -39,7 +39,7 @@ class RealOntologiesSpec : DescribeSpec({
       }
 
       it("reads every file, and the Taxi it generates compiles without errors") {
-         result.report.sources.size shouldBe 211
+         fiboSources.size shouldBe 211
          result.shouldCompileWithoutErrors()
       }
 

@@ -327,7 +327,7 @@ class ClassesSpec : DescribeSpec({
             </rdf:RDF>
          """.trimIndent().replace("CLASSES", classes)
          val result = RdfTaxiGenerator(acmeProfile).generate(listOf(RdfSource("fi.rdf", rdfXml, RDFFormat.RDFXML)))
-         result.report.count(ReportCode.CONCEPT) shouldBe 4000
+         result.report.entries(ReportCode.CONCEPT).size shouldBe 4000
       }
 
       it("refuses RDF/XML whose entities expand without bound") {

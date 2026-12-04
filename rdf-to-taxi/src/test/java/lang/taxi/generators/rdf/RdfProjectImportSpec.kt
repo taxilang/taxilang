@@ -1,12 +1,17 @@
 package lang.taxi.generators.rdf
 
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.writeText
 
 /**
@@ -58,28 +63,37 @@ class RdfProjectImportSpec : DescribeSpec({
    it("converts the files the project names under @taxi/rdf, using the profile beside them") {
       val projectRoot = project("""additionalSources: { "@taxi/rdf" = "rdf/**/*.{ttl,owl,rdf,nt}" }""")
 
-      val import = RdfProjectImport.of(load(projectRoot))
+      val import = RdfProjectImport.of(load(projectRoot)).shouldNotBeNull()
 
+      import.settings.profileFile shouldBe projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}")
       import.files shouldBe listOf(projectRoot.resolve("rdf/fi.ttl"), projectRoot.resolve("rdf/party/party.owl"))
       import.result.shouldCompileWithoutErrors()
       import.result.document.concept("acme.fi.Bond").inheritsFrom.map { it.qualifiedName } shouldBe listOf("acme.party.LegalEntity")
    }
 
    it("has nothing to convert when taxi.conf doesn't name any RDF files") {
-      val projectRoot = project("")
-
-      val import = RdfProjectImport.of(load(projectRoot))
-
-      import.files shouldBe emptyList()
-      import.result.taxi shouldBe emptyList()
+      RdfProjectImport.of(load(project(""))).shouldBeNull()
    }
 
    it("has nothing to convert when the glob matches no files") {
-      val projectRoot = project("""additionalSources: { "@taxi/rdf" = "ontologies/*.ttl" }""")
+      RdfProjectImport.of(load(project("""additionalSources: { "@taxi/rdf" = "ontologies/*.ttl" }"""))).shouldBeNull()
+   }
 
-      val import = RdfProjectImport.of(load(projectRoot))
+   it("reports every name the lock file records as removed when the glob matches no files") {
+      val projectRoot = project("""additionalSources: { "@taxi/rdf" = "rdf/**/*.{ttl,owl,rdf,nt}" }""")
+      val lock = RdfProjectImport.of(load(projectRoot)).shouldNotBeNull().result.lock
+      projectRoot.resolve("rdf/${NameLock.DEFAULT_FILE_NAME}").writeText(lock.toJson())
+      projectRoot.resolve("rdf/fi.ttl").deleteExisting()
+      projectRoot.resolve("rdf/party/party.owl").deleteExisting()
 
-      import.files shouldBe emptyList()
-      import.result.taxi shouldBe emptyList()
+      val import = RdfProjectImport.of(load(projectRoot)).shouldNotBeNull()
+
+      import.files.shouldBeEmpty()
+      val changes = import.result.changes.shouldNotBeNull()
+      changes.breaking shouldBe true
+      changes.changes.filter { it.change == ChangeKind.REMOVED }.map { it.previousName }
+         .shouldContainExactlyInAnyOrder("acme.fi.Bond", "acme.party.LegalEntity")
+      // Loading the project gives no RDF sources at all
+      RdfTranspiler().transpile(load(projectRoot)).shouldBeEmpty()
    }
 })

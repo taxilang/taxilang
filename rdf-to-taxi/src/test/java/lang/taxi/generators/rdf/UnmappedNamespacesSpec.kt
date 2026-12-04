@@ -82,14 +82,36 @@ class UnmappedNamespacesSpec : DescribeSpec({
          result.document.concept("acme.fi.Bond").members.single().type.qualifiedName shouldBe "acme.vocab.dcterms.Description"
       }
 
-      it("is otherwise the last part of the name of the package the term is written into, and the report says so") {
-         val result = import(bondWithDescription, acmeProfile.copy(defaultPackage = "acme/shared-vocab"))
+      it("is otherwise the name of the ontology the term belongs to, and the report says so") {
+         val result = import(
+            """
+            <https://ontology.acme.example/shared-vocab/> a owl:Ontology .
+            $bondWithDescription
+            dcterms:description rdfs:isDefinedBy <https://ontology.acme.example/shared-vocab/> .
+            """,
+            acmeProfile
+         )
          val reported = result.report.entries(ReportCode.NAMESPACE_DERIVED).single()
          reported.taxiName shouldBe "sharedvocab.dcterms"
-         reported.detail!! shouldContain "acme/shared-vocab"
+         reported.detail!! shouldContain "the name of its ontology, shared-vocab"
       }
 
-      it("follows each term's package when the import writes several") {
+      it("is numbered when two ontologies would get the same name") {
+         val result = import(
+            """
+            <https://a.example/fi/> a owl:Ontology .
+            <https://b.example/fi/> a owl:Ontology .
+            <https://a.example/terms/One> a owl:Class ; rdfs:isDefinedBy <https://a.example/fi/> .
+            <https://b.example/terms/Two> a owl:Class ; rdfs:isDefinedBy <https://b.example/fi/> .
+            """,
+            acmeProfile
+         )
+         result.shouldCompileWithoutErrors()
+         result.document.concept("fi.terms.One")
+         result.document.concept("fi2.terms.Two")
+      }
+
+      it("follows each term's ontology when the files hold several") {
          val result = import(
             """
             <https://ontology.acme.example/fi/> a owl:Ontology .
@@ -100,9 +122,9 @@ class UnmappedNamespacesSpec : DescribeSpec({
             acmeProfile
          )
          result.shouldCompileWithoutErrors()
-         // Defined by the party ontology, so in the party package
+         // Defined by the party ontology
          result.document.concept("party.roles.Role")
-         // Defined by no loaded ontology, so in the shared package, imported/shared
+         // Defined by no loaded ontology
          result.document.type("shared.dcterms.Description")
       }
    }
