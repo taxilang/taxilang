@@ -5,15 +5,11 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import lang.taxi.lsp.sourceService.FileBasedWorkspaceSourceService
-import lang.taxi.packages.ImporterConfig
-import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.types.SourceNames
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.taxilang.packagemanager.PackageManager
-import org.taxilang.packagemanager.RepositorySystemProvider
 import java.nio.file.Path
 import java.time.Duration
 import kotlin.io.path.createDirectories
@@ -99,17 +95,7 @@ dependencies: {
       return projectRoot.resolve("taxi.conf").apply { writeText(taxiConf) }
    }
 
-   /**
-    * A source service with no remote repositories and its own cache, so nothing is fetched over the network.
-    */
-   private fun sourceService(): FileBasedWorkspaceSourceService {
-      return object : FileBasedWorkspaceSourceService(workspace) {
-         override fun packageManager(projects: List<TaxiPackageProject>): PackageManager {
-            val (repositorySystem, session) = RepositorySystemProvider.build()
-            return PackageManager(ImporterConfig(cache), repositorySystem, session, defaultRepositories = emptyList())
-         }
-      }
-   }
+   private fun sourceService() = offlineWorkspaceSourceService(workspace, cache)
 
    private fun taxiConfDiagnostics(sourceService: FileBasedWorkspaceSourceService): Map<String, List<Diagnostic>> {
       val compilerService = TaxiCompilerService()

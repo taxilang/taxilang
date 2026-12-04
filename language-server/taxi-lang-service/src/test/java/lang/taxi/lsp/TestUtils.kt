@@ -2,6 +2,8 @@ package lang.taxi.lsp
 
 import com.google.common.io.Resources
 import lang.taxi.lsp.sourceService.FileBasedWorkspaceSourceService
+import lang.taxi.packages.ImporterConfig
+import lang.taxi.packages.TaxiPackageProject
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.TextDocumentIdentifier
@@ -9,6 +11,8 @@ import org.eclipse.lsp4j.VersionedTextDocumentIdentifier
 import org.eclipse.lsp4j.services.LanguageClient
 import org.eclipse.lsp4j.util.Positions
 import org.mockito.kotlin.mock
+import org.taxilang.packagemanager.PackageManager
+import org.taxilang.packagemanager.RepositorySystemProvider
 import java.io.File
 import java.net.URI
 import java.net.URL
@@ -36,6 +40,19 @@ fun documentServiceFor(
    service.initialize(initializeParams, sourceServiceFactory.build(initializeParams, languageClient))
 
    return service to workspaceRoot
+}
+
+/**
+ * A source service for [workspace] with no remote repositories and its own [cache], so nothing is fetched
+ * over the network.
+ */
+fun offlineWorkspaceSourceService(workspace: Path, cache: Path): FileBasedWorkspaceSourceService {
+   return object : FileBasedWorkspaceSourceService(workspace) {
+      override fun packageManager(projects: List<TaxiPackageProject>): PackageManager {
+         val (repositorySystem, session) = RepositorySystemProvider.build()
+         return PackageManager(ImporterConfig(cache), repositorySystem, session, defaultRepositories = emptyList())
+      }
+   }
 }
 
 typealias Filename = String
