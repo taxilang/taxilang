@@ -10,12 +10,14 @@ import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.generators.rdf.RdfImportException
 import lang.taxi.generators.rdf.RdfProjectImport
 import lang.taxi.generators.rdf.RdfProjectSettings
-import lang.taxi.generators.rdf.RdfTranspiler
 import lang.taxi.generators.rdf.ReportBucket
 import lang.taxi.messages.Severity
 import lang.taxi.packages.ImporterConfig
+import lang.taxi.packages.SourceTranspilers
+import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiSourcesLoader
+import lang.taxi.packages.generatedSourceName
 import org.slf4j.LoggerFactory
 import org.taxilang.packagemanager.DependencyFetcher
 import org.taxilang.packagemanager.PackageManager
@@ -27,8 +29,6 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 import kotlin.io.path.createParentDirectories
-import kotlin.io.path.exists
-import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 /**
@@ -65,20 +65,23 @@ data class CompiledProject(val doc: TaxiDocument, val lockFile: Path?)
  */
 fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): CompiledProject {
    val import = try {
-      RdfProjectImport.of(environment.project)
+      val project = environment.project
+      RdfProjectImport.of(project, SourceTranspilers.files(project, SourcesTypes.RDF))
    } catch (e: RdfImportException) {
       throw CommandFailedException("Build failed: ${e.message}", cause = e)
    } ?: return CompiledProject(compileTaxi(environment), lockFile = null)
    val settings = import.settings
+   // Known, as the project is on disk
+   val lockFilePath = settings.lockPath ?: return CompiledProject(compileTaxi(environment), lockFile = null)
    val projectRoot = environment.projectRoot.toAbsolutePath().normalize()
    fun describe(path: Path) = projectRoot.relativize(path.toAbsolutePath().normalize())
    // A profile here would be found, and the lock file would stay where it is
-   val profileFile = describe(settings.profileFile ?: settings.lockFile.resolveSibling(RdfProjectSettings.PROFILE_FILE_NAME))
-   val lockFilePath = describe(settings.lockFile)
+   val profileFile = describe(settings.profileFile?.path ?: lockFilePath.resolveSibling(RdfProjectSettings.PROFILE_FILE_NAME))
+   val lockFileName = describe(lockFilePath)
 
    val needsDecision = import.result.report.entries(ReportBucket.NEEDS_DECISION)
    if (needsDecision.isNotEmpty()) {
-      compileLog.warn("${needsDecision.size} things in the RDF files need a decision. Most are settled with a setting in $profileFile.")
+      // The compiler's messages say how many there are, and where they're settled
       needsDecision.forEach { entry -> compileLog.warn(entry.toText()) }
    }
 
@@ -90,7 +93,7 @@ fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): 
             "in the lock file, then commit both and tag the commit."
       }
       throw CommandFailedException(
-         "Build failed: the RDF files change names that $lockFilePath records, which breaks anything that uses them:\n" +
+         "Build failed: the RDF files change names that $lockFileName records, which breaks anything that uses them:\n" +
             changes.changes.filter { it.change.breaking }.joinToString("\n") { change ->
                val names = listOfNotNull(change.previousName, change.name?.takeIf { it != change.previousName }).joinToString(" -> ")
                "  ${change.change} ${change.key} $names" + (change.detail?.let { " ($it)" } ?: "")
@@ -101,39 +104,38 @@ fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): 
 
    // The import reports each relationship that no concept takes part in as a decision (eg, DOMAIN_MISSING),
    // which says how to settle it in the profile. The compiler's warning about it would say the same thing again.
-   val sourceRoot = environment.project.sourceRootPath
-   val generatedSources = sourceRoot?.let { root ->
-      import.result.taxi.indices.mapNotNull { CompilerMessages.sourceFile(RdfTranspiler.generatedSourceName(root, it)) }.toSet()
-   }.orEmpty()
+   val generatedSources = import.result.taxi.indices
+      .mapNotNull { CompilerMessages.sourceFile(environment.project.generatedSourceName("GeneratedFromRdf_$it.taxi")) }
+      .toSet()
    val reportedAsDecision = { message: CompilationError ->
       message.errorCode == ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode && CompilerMessages.sourceFile(message) in generatedSources
    }
-   val doc = RdfProjectImport.reusing(environment.project, import) { compileTaxi(environment, reportedAsDecision) }
+   val doc = compileTaxi(environment, reportedAsDecision)
    val lock = import.result.lock.toJson()
-   val lockIsCurrent = settings.lockFile.exists() && settings.lockFile.readText() == lock
+   val lockIsCurrent = settings.lockFile?.content == lock
    if (!lockIsCurrent) {
       when (lockFile) {
          LockFileUse.WRITE -> {
-            writeAtomically(settings.lockFile, lock)
-            compileLog.info("Wrote the names given to the RDF terms to $lockFilePath")
+            writeAtomically(lockFilePath, lock)
+            compileLog.info("Wrote the names given to the RDF terms to $lockFileName")
          }
 
          LockFileUse.REQUIRE_CURRENT -> {
-            val reason = if (settings.lockFile.exists()) {
+            val reason = if (settings.lockFile != null) {
                "doesn't hold the names the RDF files give now" +
                   (changes?.changes?.size?.takeIf { it > 0 }?.let { " (${CompilerMessages.counted(it, "change")})" } ?: "")
             } else {
                "doesn't exist yet"
             }
             throw CommandFailedException(
-               "The lock file $lockFilePath $reason. It's what keeps the names of the RDF terms the same between versions, " +
+               "The lock file $lockFileName $reason. It's what keeps the names of the RDF terms the same between versions, " +
                   "so it's published with them.",
                "Run taxi build to write it, then commit it and tag the commit before publishing."
             )
          }
       }
    }
-   return CompiledProject(doc, settings.lockFile)
+   return CompiledProject(doc, lockFilePath)
 }
 
 /**

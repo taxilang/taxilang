@@ -1,21 +1,104 @@
 package lang.taxi.packages
 
+import lang.taxi.CompilationMessage
 import lang.taxi.sources.SourceCode
+import lang.taxi.types.SourceNames
 
 /**
- * Transpiles the files a project keeps in another format to Taxi, when [TaxiSourcesLoader] loads the project.
+ * Converts the files a project keeps in another format (such as OpenAPI or Avro) to Taxi.
  * A project names these files under `additionalSources` in its `taxi.conf`.
  *
  * Transpilers are found with [java.util.ServiceLoader]. The module that provides one lists its class in
  * `META-INF/services/lang.taxi.packages.SourceTranspiler`, so a transpiler is used wherever its
  * module is on the classpath. The compiler can't depend on those modules, as they depend on the compiler.
+ *
+ * A transpiler is run by [SourceTranspilers], which finds the files, and caches the result.
  */
 interface SourceTranspiler {
    /**
-    * The Taxi transpiled from the project's files. Empty when the project has none of the files this transpiler reads.
-    *
-    * A source given for several projects, with the same name and content, is kept once when [TaxiSourcesLoader] loads
-    * them together, so a transpiler can give each project the declarations its transpiled Taxi uses.
+    * The `additionalSources` keys this transpiler reads. The first is the name to use, such as `@taxi/openapi`.
+    * Any others are older names that still work, such as `@orbital/openapi`.
     */
-   fun transpile(project: TaxiPackageProject): List<SourceCode>
+   val sourcesTypes: List<SourcesType>
+
+   /**
+    * Whether a file with this name holds settings this transpiler reads, such as `petstore.taxi.conf` for an
+    * OpenAPI spec. Settings files are found in the directories holding the project's files of this format,
+    * and in each directory above them up to the project root. They're passed to [transpile] with the other files.
+    */
+   fun isSettingsFile(fileName: String): Boolean = false
+
+   /**
+    * Converts [files] to Taxi.
+    *
+    * [files] holds every file the project names under [sourcesTypes], and the settings files found for them
+    * (see [isSettingsFile]). It's never empty.
+    *
+    * A transpiler works only from the content it's given, and doesn't read the file system. A project's files
+    * aren't always on disk, and the result is cached against the content of [files].
+    * A problem converting a file is returned as a message placed in that file, not thrown.
+    *
+    * A source given for several projects, with the same name and content, is kept once when the projects are
+    * loaded together.
+    */
+   fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult
+}
+
+data class TranspileResult(
+   /**
+    * The Taxi that was generated.
+    */
+   val sources: List<SourceCode>,
+   /**
+    * Problems found converting the files. Each has the name of the file it's about as its source name.
+    */
+   val messages: List<CompilationMessage> = emptyList()
+) {
+   operator fun plus(other: TranspileResult) = TranspileResult(sources + other.sources, messages + other.messages)
+
+   companion object {
+      val EMPTY = TranspileResult(emptyList())
+   }
+}
+
+/**
+ * The name for a Taxi source generated from a project's other files: [fileName] in the project's source
+ * directory, though no such file is written. When the project wasn't loaded from disk, it's just [fileName].
+ */
+fun TaxiPackageProject.generatedSourceName(fileName: String): String {
+   val sourceRoot = sourceRootPath ?: return fileName
+   return SourceNames.normalize(sourceRoot.resolve(fileName).normalize().toUri())
+}
+
+/**
+ * Where a file given to a transpiler is: its path when it was read from disk, otherwise its name.
+ * Only for comparing files' names and directories (such as matching a file to its settings file), never for reading.
+ */
+val SourceCode.location: String
+   get() = path?.toString() ?: sourceName
+
+/**
+ * The file's name, without its directory: `petstore.yaml` for `src/openapi/petstore.yaml`.
+ */
+val SourceCode.fileName: String
+   get() = location.substring(location.lastIndexOfAny(charArrayOf('/', '\\')) + 1)
+
+/**
+ * The directory the file is in: `src/openapi` for `src/openapi/petstore.yaml`. Empty when it has none.
+ */
+val SourceCode.directory: String
+   get() = location.substring(0, location.lastIndexOfAny(charArrayOf('/', '\\')).coerceAtLeast(0))
+
+/**
+ * The name a project knows one of its files by: its path from the project root, with `/` between the parts,
+ * such as `src/openapi/petstore.yaml`. Files in different directories get different names.
+ * When the file or the project wasn't loaded from disk, or the file is outside the project, it's the file's own name.
+ */
+fun TaxiPackageProject.nameInProject(file: SourceCode): String {
+   val root = packageRootPath?.toAbsolutePath()?.normalize()
+   val path = file.path?.toAbsolutePath()?.normalize()
+   if (root == null || path == null || !path.startsWith(root)) {
+      return file.sourceName
+   }
+   return root.relativize(path).joinToString("/")
 }

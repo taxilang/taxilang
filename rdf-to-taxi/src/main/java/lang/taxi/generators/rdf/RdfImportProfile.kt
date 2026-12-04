@@ -15,7 +15,7 @@ import java.io.File
 import java.net.URL
 import lang.taxi.generators.TypeFilters
 import lang.taxi.ontology.Cardinality
-import java.nio.file.Path
+import lang.taxi.sources.SourceLocation
 
 /**
  * Everything the importer can't work out from the ontology on its own.
@@ -89,8 +89,8 @@ data class RdfImportProfile(
     */
    val missingDomain: String? = null,
    /**
-    * The lock file that records the name given to every term, so later imports keep them.
-    * Relative to [baseDirectory].
+    * The lock file that records the name given to every term, so later builds keep them.
+    * Relative to the directory holding the profile.
     */
    val lockFile: String = NameLock.DEFAULT_FILE_NAME,
    /**
@@ -102,12 +102,7 @@ data class RdfImportProfile(
     * The class to use as a relationship's target when an object property has no usable range, or its range is a union.
     * Without it, such a property is written with no target, and a union range is kept as an `@OwlStatement`.
     */
-   val missingRange: String? = null,
-   /**
-    * The directory a relative [lockFile] is resolved against.
-    * When loaded from a file, this is the file's directory.
-    */
-   val baseDirectory: Path? = null
+   val missingRange: String? = null
 ) {
    init {
       // Checked here, as a namespace Taxi can't read would only show up when the generated Taxi fails to compile
@@ -133,22 +128,9 @@ data class RdfImportProfile(
    companion object {
       const val DEFAULT_OPAQUE_LOCAL_NAME = "^[A-Za-z]+_[0-9]+$"
 
-      /**
-       * Reads a profile file.  Throws [RdfImportException] when the file doesn't exist or can't be read,
-       * rather than importing with an empty profile.
-       */
-      fun load(path: Path): RdfImportProfile {
-         if (!path.toFile().isFile) {
-            throw RdfImportException("The import profile $path doesn't exist")
-         }
-         return readingConfig("the import profile $path") {
-            fromConfig(ConfigFactory.parseFile(path.toFile(), PROFILE_PARSE_OPTIONS).resolve(PROFILE_RESOLVE_OPTIONS), path.toAbsolutePath().parent)
-         }
-      }
-
-      fun parse(hocon: String, baseDirectory: Path? = null): RdfImportProfile {
+      fun parse(hocon: String): RdfImportProfile {
          return readingConfig("the import profile") {
-            fromConfig(ConfigFactory.parseString(hocon, PROFILE_PARSE_OPTIONS).resolve(PROFILE_RESOLVE_OPTIONS), baseDirectory)
+            fromConfig(ConfigFactory.parseString(hocon, PROFILE_PARSE_OPTIONS).resolve(PROFILE_RESOLVE_OPTIONS))
          }
       }
 
@@ -183,7 +165,7 @@ data class RdfImportProfile(
          }
       }
 
-      private fun fromConfig(config: Config, baseDirectory: Path?): RdfImportProfile {
+      private fun fromConfig(config: Config): RdfImportProfile {
          val defaults = RdfImportProfile()
          val sourceDefaults = SourceSettings()
          val source = if (config.hasPath("source")) {
@@ -206,8 +188,7 @@ data class RdfImportProfile(
             missingDomain = config.stringOrNull("missingDomain"),
             lockFile = config.stringOrNull("lockFile") ?: defaults.lockFile,
             allowBreakingChanges = if (config.hasPath("allowBreakingChanges")) config.getBoolean("allowBreakingChanges") else defaults.allowBreakingChanges,
-            missingRange = config.stringOrNull("missingRange"),
-            baseDirectory = baseDirectory
+            missingRange = config.stringOrNull("missingRange")
          )
       }
 
@@ -233,12 +214,6 @@ data class RdfImportProfile(
     * [opaqueLocalName], compiled.
     */
    val opaqueLocalNamePattern: Regex = Regex(opaqueLocalName)
-
-   /**
-    * The lock file, resolved against [baseDirectory].
-    */
-   val lockFilePath: Path
-      get() = Path.of(lockFile).let { path -> if (path.isAbsolute || baseDirectory == null) path else baseDirectory.resolve(path) }
 
    /**
     * The Taxi namespace for a term, from the longest entry in [namespaces] that its IRI starts with,
@@ -281,6 +256,14 @@ enum class UnstatedCardinality(val cardinality: Cardinality) {
 }
 
 /**
- * The profile and the ontology don't agree, eg: the profile names a class the ontology doesn't contain.
+ * The profile and the ontology don't agree (eg: the profile names a class the ontology doesn't contain),
+ * or a file can't be read.
+ *
+ * When the problem is in one file, [fileName] is its name, as given to the importer, and [location] is where in
+ * the file it is (line 1, column 0 when that isn't known). Otherwise [fileName] is null.
  */
-class RdfImportException(message: String) : RuntimeException(message)
+class RdfImportException(
+   message: String,
+   val fileName: String? = null,
+   val location: SourceLocation = SourceLocation(1, 0)
+) : RuntimeException(message)

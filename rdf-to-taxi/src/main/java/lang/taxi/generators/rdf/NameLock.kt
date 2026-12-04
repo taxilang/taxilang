@@ -6,9 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
-import java.nio.file.Path
-import kotlin.io.path.exists
-import kotlin.io.path.readText
 
 /**
  * The kind of declaration a term became.  A term whose kind changes between imports is a breaking change.
@@ -56,11 +53,6 @@ data class NameLock(
          .setSerializationInclusion(JsonInclude.Include.NON_NULL)
 
       fun fromJson(json: String): NameLock = mapper.readValue(json)
-
-      /**
-       * Reads the lock file, or returns null if there isn't one yet.
-       */
-      fun readIfPresent(path: Path): NameLock? = if (path.exists()) fromJson(path.readText()) else null
    }
 
    private val byKey = names.associateBy { it.key }

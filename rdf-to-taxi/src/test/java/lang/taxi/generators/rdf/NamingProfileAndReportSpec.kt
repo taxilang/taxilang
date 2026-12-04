@@ -214,8 +214,7 @@ class NamingProfileAndReportSpec : DescribeSpec({
             opaqueLocalName: "^FI[0-9]+$"
             unstatedCardinality: "optional"
             lockFile: "names.lock.json"
-            """.trimIndent(),
-            baseDirectory = Path.of("/projects/acme")
+            """.trimIndent()
          )
          profile.source shouldBe SourceSettings(language = "fr")
          profile.namespaces shouldBe mapOf(
@@ -225,16 +224,11 @@ class NamingProfileAndReportSpec : DescribeSpec({
          profile.names shouldBe mapOf("https://ontology.acme.example/fi/FI_0000417" to "CouponRate")
          profile.opaqueLocalName shouldBe "^FI[0-9]+$"
          profile.unstatedCardinality shouldBe UnstatedCardinality.OPTIONAL
-         profile.lockFilePath shouldBe Path.of("/projects/acme/names.lock.json")
+         profile.lockFile shouldBe "names.lock.json"
       }
 
       it("N-03 everything has a default") {
          RdfImportProfile.parse("") shouldBe RdfImportProfile()
-      }
-
-      it("N-03 a profile file that doesn't exist is an error, rather than an empty profile") {
-         val missing = Files.createTempDirectory("rdf-import").resolve("ontology-imprt.conf")
-         shouldThrow<RdfImportException> { RdfImportProfile.load(missing) }.message shouldContain "doesn't exist"
       }
 
       it("N-03 a namespace reserved for Taxi's own declarations is rejected, as nothing written into it would be kept") {
