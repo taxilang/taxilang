@@ -1914,10 +1914,49 @@
       "allDeclaredFields": true
     },
     {
+      "type": "lang.taxi.generators.UntypedScalarTyping",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.avro.AvroTranspiler",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "lang.taxi.generators.openApi.OpenApiSpecSettings",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.openApi.OpenApiTranspiler",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "lang.taxi.generators.openApi.v3.TaxiExtension",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
       "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.protobuf.ProtobufTranspiler",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
     },
     {
       "type": "lang.taxi.generators.rdf.DeclarationKind",
@@ -1969,6 +2008,15 @@
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
       "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.soap.WsdlTranspiler",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
     },
     {
       "type": "lang.taxi.linter.TaxiConfLinterRuleConfig",
@@ -2029,6 +2077,27 @@
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
       "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.types.Modifier",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.xsd.XsdReaderConfig",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.xsd.XsdTranspiler",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
     },
     {
       "type": "org.apache.logging.log4j.core.impl.Log4jContextFactory"
@@ -2822,6 +2891,9 @@
   ],
   "resources": [
     {
+      "bundle": "com.sun.xml.xsom.impl.parser.Messages"
+    },
+    {
       "bundle": "org.eclipse.jgit.internal.JGitText"
     },
     {
@@ -2948,6 +3020,9 @@
       "glob": "application.yml"
     },
     {
+      "glob": "com/sun/xml/xsom/impl/parser/datatypes.xsd"
+    },
+    {
       "glob": "config/application-default.properties"
     },
     {
@@ -2973,6 +3048,9 @@
     },
     {
       "glob": "git.properties"
+    },
+    {
+      "glob": "google/protobuf/*.proto"
     },
     {
       "glob": "kotlin/annotation/annotation.kotlin_builtins"
@@ -3079,6 +3157,9 @@
     {
       "module": "java.base",
       "glob": "sun/net/idn/uidna.spp"
+    },
+    {
+      "glob": "wire/extensions.proto"
     }
   ],
   "foreign": {
