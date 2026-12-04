@@ -50,3 +50,10 @@ To attach a Java debug session, you need to configure user settings :
 Note: The debug session doesn't start until you open a *.taxi file
 
 Also, if you've configured `waitForDebuggerToAttach`, you need to launch the debug session in IntelliJ before anything will happen.
+
+## Publishing
+The extension is published to the VS Code Marketplace by a GitHub Actions workflow
+(`.github/workflows/publish-vscode.yml`) when a release tag reaches the GitHub mirror
+(github.com/taxilang/taxilang). Marketplace Trusted Publishing only accepts GitHub Actions tokens, so
+there's no publish job in GitLab CI and no token to store. To publish an existing tag, run the
+workflow manually from GitHub's Actions tab and give it the tag.
