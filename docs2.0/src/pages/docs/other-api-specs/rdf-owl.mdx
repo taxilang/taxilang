@@ -149,7 +149,15 @@ fi:hasIssuer a owl:ObjectProperty , owl:FunctionalProperty ;
     rdfs:range fi:LegalEntity .
 ```
 
-It becomes this Taxi:
+With this profile beside it, in `ontology-import.conf`, which puts the terms in the `acme.fi` namespace:
+
+```hocon
+namespaces {
+   "https://ontology.acme.example/fi/": "acme.fi"
+}
+```
+
+it becomes this Taxi:
 
 ```taxi
 import lang.taxi.formats.rdf.Iri
@@ -186,6 +194,8 @@ namespace acme.fi {
 
 A few things to notice:
 
+- The namespace comes from the profile. Without a profile, they'd be in `fi.fi`: the ontology's name, then the prefix
+  the file gives its terms. See [The profile file](#the-profile-file).
 - Names come from the IRI. A datatype property drops a leading `has`, so `hasIsin` becomes `Isin`.
   Relationships keep their name as it is, because it reads as a verb.
 - Every declaration carries the full IRI of its term in `@Iri`. The Taxi name is only a local alias.
