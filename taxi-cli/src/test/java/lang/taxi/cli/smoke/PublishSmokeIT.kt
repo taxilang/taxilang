@@ -112,6 +112,16 @@ class PublishSmokeIT {
    }
 
    @Test
+   fun `--repository can be a file URL, which the hub decides whether to accept`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, origin = null)
+         val url = project.toUri().toString().removeSuffix("/")
+         cli.taxi("publish", "--repository", url, dir = project, env = token).shouldSucceed()
+         json.readValue<PublishRequest>(hub.requests.first().body).repository.shouldBe("file://" + project.toUri().path.removeSuffix("/"))
+      }
+   }
+
+   @Test
    fun `--no-wait returns once taxihub has accepted the request`(cli: TaxiCli) {
       FakeHub().use { hub ->
          val (project, _) = cli.gitProject(hub)

@@ -114,13 +114,17 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
    }
 
    /**
-    * The request, checked with the hub's own rules. The package name is checked here too.
-    * Which git hosts a hub may clone from, and whether it accepts http, is each hub's own setting,
-    * so those are left for the hub to decide.
+    * The request, checked with the hub's own rules, so a request every hub would refuse fails before it's sent.
+    * The package name is checked here too.
+    *
+    * What a hub may clone from is each hub's own setting: whether it accepts http, private hosts and `file://`
+    * repositories, and which hosts it refuses. Those are all left for the hub to decide, and it says why when it
+    * refuses one.
     */
    private fun validated(target: Target, request: PublishRequest): PublishRequest {
+      val urlRules = RepositoryUrlRules(allowPrivateHosts = true, allowFileRepositories = true, deniedHosts = emptyList())
       val validated = try {
-         PublishRequestRules.validate(target.name.organisation, target.name.name, request, RepositoryUrlRules(allowPrivateHosts = true))
+         PublishRequestRules.validate(target.name.organisation, target.name.name, request, urlRules)
       } catch (e: HubProblemException) {
          val hint = when (e.problem.properties["field"]) {
             "repository" -> "Give the https URL taxihub should clone with --repository <url>."

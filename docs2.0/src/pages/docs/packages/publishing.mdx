@@ -154,7 +154,10 @@ taxihub has some rules for the projects it accepts. `taxi publish` checks these 
 
 * The `name` is `organisation/name`, in lower-case letters, digits and `-` (the organisation may also contain `.`), with up to 64 characters in each part.
 * The `version` is a semantic version, like `1.2.0` or `1.2.0-rc.1`.
-* The repository URL is an https URL that taxihub can reach.
+* The repository URL is one taxihub can clone, with no username or password in it.
+
+The repository is usually an https URL. Whether a hub also accepts http, `file://` or a private host is the hub's own setting,
+so `taxi publish` leaves that to the hub, which says why when it refuses one. A taxihub run for local development can allow them.
 
 taxihub checks the rest when it clones the tag, and reports it as the reason publishing failed:
 
@@ -244,7 +247,7 @@ The command exits with `0` when the version is published (or was already), or a 
 |:-------------------------|:----------------------------------------------------------------------------------------|
 | `--dry-run`              | Ask taxihub to run every check, but record nothing                                      |
 | `--tag <name>`           | Publish this tag, instead of `v<version>` or `<version>`. It must be on the current commit |
-| `--repository <url>`     | The https URL taxihub clones, instead of the `origin` remote                            |
+| `--repository <url>`     | The URL taxihub clones, instead of the `origin` remote. https, or what the hub allows, eg: http or `file://` |
 | `--no-wait`              | Don't wait for taxihub to finish. Prints the job's id and the package's page instead    |
 | `--timeout <time>`       | How long to wait for taxihub: a number of seconds, minutes or hours, eg: `90s`, `10m` or `1h`. The default is `5m` |
 | `--skip-local-build`     | Don't compile the project before publishing. This also skips the checks on its RDF files |

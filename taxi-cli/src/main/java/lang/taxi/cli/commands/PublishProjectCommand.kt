@@ -44,7 +44,7 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
    )
    var tag: String? = null
 
-   @Parameter(names = ["--repository"], description = "The https URL taxihub clones, instead of the origin remote")
+   @Parameter(names = ["--repository"], description = "The URL taxihub clones, instead of the origin remote. https, or what the hub allows, eg: http or file://")
    var repository: String? = null
 
    @Parameter(names = ["--no-wait"], description = "Don't wait for taxihub to finish. Prints the job's id instead")

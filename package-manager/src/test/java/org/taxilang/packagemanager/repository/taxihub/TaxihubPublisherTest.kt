@@ -119,6 +119,25 @@ class TaxihubPublisherTest {
    }
 
    @Test
+   fun `leaves it to the hub to accept a file, http or private repository`() {
+      hub.publish = Answer(200, mapOf("idempotent" to true))
+      listOf("file:///srv/git/orders.git", "http://localhost:8300/orders", "https://169.254.169.254/orders").forEach { url ->
+         publish(PublishOptions(Duration.ofSeconds(10), repository = url)).shouldBeInstanceOf<PublishOutcome.AlreadyPublished>()
+      }
+      hub.requests.map { hubJson.readValue<PublishRequest>(it.body).repository }
+         .shouldContainExactly("file:///srv/git/orders.git", "http://localhost:8300/orders", "https://169.254.169.254/orders")
+   }
+
+   @Test
+   fun `refuses a repository URL no hub accepts, before sending anything`() {
+      shouldThrow<PublishException> { publish(PublishOptions(Duration.ofSeconds(10), repository = "https://github.com/")) }
+         .message.shouldContain("does not name a repository")
+      shouldThrow<PublishException> { publish(PublishOptions(Duration.ofSeconds(10), repository = "ftp://example.com/orders")) }
+         .message.shouldContain("Unsupported repository URL scheme 'ftp'")
+      hub.requests.size.shouldBe(0)
+   }
+
+   @Test
    fun `a refusal is reported with the hub's detail`() {
       hub.publish = Answer(409, mapOf("code" to "VERSION_EXISTS", "detail" to "acme/orders@1.2.0 already exists at commit abc"))
       val failure = shouldThrow<PublishException> { publish() }
