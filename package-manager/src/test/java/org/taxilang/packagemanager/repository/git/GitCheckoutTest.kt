@@ -69,6 +69,12 @@ class GitCheckoutTest {
       shouldThrow<PublishException> {
          GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("rdf/link.lock.json")))
       }.message.shouldBe("rdf/link.lock.json isn't in the tagged commit (v1.2.0), so taxihub wouldn't get it.")
+
+      // Nor is a file in a directory that's a link to a committed directory
+      java.nio.file.Files.createSymbolicLink(repo.root.resolve("alias"), repo.root.resolve("rdf"))
+      shouldThrow<PublishException> {
+         GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("alias/committed.lock.json")))
+      }.message.shouldBe("alias/committed.lock.json isn't in the tagged commit (v1.2.0), so taxihub wouldn't get it.")
    }
 
    @Test

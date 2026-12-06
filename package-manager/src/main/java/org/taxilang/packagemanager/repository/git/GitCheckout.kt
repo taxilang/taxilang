@@ -14,7 +14,6 @@ import org.taxilang.packagemanager.repository.taxihub.PublishException
 import java.io.File
 import java.io.IOException
 import java.nio.file.Path
-import kotlin.io.path.exists
 
 /**
  * A tagged commit of a project in its local git checkout: what a server needs to clone and check it.
@@ -71,7 +70,7 @@ data class GitCheckout(
          val head = repository.resolve(Constants.HEAD)
             ?: throw PublishException("The git repository at $workTree has no commits yet.", "Commit the project, then tag the commit with its version.")
          val (tagName, commit) = findTag(repository, version, tag, head)
-         checkInCommit(repository, commit, tagName, requiredFiles)
+         checkInCommit(repository, projectRoot, path, commit, tagName, requiredFiles)
          val treeHash = treeOf(repository, commit, path)
          return GitCheckout(GitRepoTransport.httpsUrl(url), path, tagName, commit.name, treeHash.name)
       }
@@ -113,17 +112,21 @@ data class GitCheckout(
          return peeled.peeledObjectId ?: peeled.objectId
       }
 
-      /** Each of [files] is in the commit. A file that's untracked or ignored isn't, and wouldn't be published */
-      private fun checkInCommit(repository: Repository, commitId: ObjectId, tagName: String, files: List<Path>) {
+      /**
+       * Each of [files] is in the commit, at the path it has under [projectRoot] (which is at [projectPath] in the
+       * repository). A file that's untracked or ignored isn't, and wouldn't be published. The path is taken as it's
+       * written, without following symbolic links within the project, as taxihub reads the path, not a link's target.
+       */
+      private fun checkInCommit(
+         repository: Repository, projectRoot: Path, projectPath: String, commitId: ObjectId, tagName: String, files: List<Path>
+      ) {
          if (files.isEmpty()) return
          val tree = RevWalk(repository).use { walk -> walk.parseCommit(commitId).tree }
-         val workTree = repository.workTree.toPath().toRealPath()
+         val root = projectRoot.toAbsolutePath().normalize()
          files.forEach { file ->
-            // The file itself, not what a symbolic link points at: the link is what's published
-            val absolute = file.toAbsolutePath().normalize()
-            val directory = absolute.parent.let { if (it.exists()) it.toRealPath() else it }
-            val relative = workTree.relativize(directory.resolve(absolute.fileName)).joinToString("/")
-            val inCommit = TreeWalk.forPath(repository, relative, tree)?.use { true } ?: false
+            val inProject = root.relativize(file.toAbsolutePath().normalize())
+            val relative = (if (projectPath == ".") "" else "$projectPath/") + inProject.joinToString("/")
+            val inCommit = !inProject.startsWith("..") && TreeWalk.forPath(repository, relative, tree)?.use { true } == true
             if (!inCommit) {
                throw PublishException(
                   "$relative isn't in the tagged commit ($tagName), so taxihub wouldn't get it.",
