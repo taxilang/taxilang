@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
+import kotlin.io.path.deleteExisting
 
 /**
  * What taxi prints, whatever the command. The smoke tests run taxi with its output going to files, as a
@@ -31,16 +32,20 @@ class OutputSmokeIT {
 
    @Test
    fun `quiet mode prints only the result`(cli: TaxiCli) {
+      // Writing the lock file of RDF files is an info line
       val project = cli.project {
-         taxiConf(name = "demo/quiet")
-         file("src/a.taxi", "type Name inherits String")
+         file("taxi.conf", "name: demo/quiet\nversion: 0.1.0\nadditionalSources: { \"@taxi/rdf\" = \"rdf/*.ttl\" }")
+         file("rdf/fi.ttl", "<https://ontology.acme.example/fi/Bond> a <http://www.w3.org/2002/07/owl#Class> .")
       }
+      val lockFile = project.resolve("rdf/ontology-import.lock.json")
       cli.taxi("build", dir = project).shouldSucceed()
-         .stdout.shouldContain("No sources were generated")
+         .stdout.shouldContain("Wrote the names given to the RDF terms")
 
+      lockFile.deleteExisting()
       val quiet = cli.taxi("-q", "build", dir = project).shouldSucceed()
       quiet.stdout.trim().shouldBe("Compilation succeeded")
       quiet.stderr.shouldBe("")
+      lockFile.deleteExisting()
       cli.taxi("build", "--quiet", dir = project).shouldSucceed().stdout.trim().shouldBe("Compilation succeeded")
    }
 

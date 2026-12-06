@@ -24,8 +24,10 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
       val doc = compileProject(environment, LockFileUse.WRITE)
 
       val processorsFromPlugins = collectProcessorsFromPlugins()
-      val sourcesToOutput = pluginManager.declaredPlugins
-         .filterIsInstance<ModelGenerator>()
+      val generators = pluginManager.declaredPlugins.filterIsInstance<ModelGenerator>()
+      // Most projects only compile, and have no generators
+      if (generators.isEmpty()) return
+      val sourcesToOutput = generators
          .flatMap { modelGenerator ->
             val plugin = modelGenerator as Plugin
             log().info("Running generator ${plugin.id}")
@@ -35,7 +37,7 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
          }
 
       if (sourcesToOutput.isEmpty()) {
-         log().info("No sources were generated. Consider adding a source generator in the taxi.conf ")
+         log().info("The generators in taxi.conf generated no files")
       } else {
          writeSources(sourcesToOutput, environment.outputPath)
          resultLog.info("Wrote ${sourcesToOutput.size} files to ${environment.outputPath}")

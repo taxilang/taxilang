@@ -18,9 +18,10 @@ class BuildSmokeIT {
    @Test
    fun `compiles a project`(cli: TaxiCli) {
       val project = cli.sample("references-std-lib")
-      cli.taxi("build", dir = project)
-         .shouldSucceed()
-         .output.shouldContain("Compilation succeeded")
+      val result = cli.taxi("build", dir = project).shouldSucceed()
+      result.output.shouldContain("Compilation succeeded")
+      // Most projects have no generators, so there's nothing to say about them
+      result.output.shouldNotContain("generated")
    }
 
    @Test
