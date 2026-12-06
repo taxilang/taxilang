@@ -35,6 +35,8 @@ data class PublishOptions(
    val dryRun: Boolean = false,
    /** Wait for the hub to finish. When false, return once the hub has accepted the request */
    val wait: Boolean = true,
+   /** Files the tagged commit must contain, eg: a lock file the local build checked */
+   val requiredFiles: List<Path> = emptyList(),
 )
 
 /** How a publish ended, when it didn't fail. Each [page] is a page on the hub for people to open */
@@ -98,7 +100,7 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
          "taxihub won't accept the version '${project.version}': it isn't a semantic version (MAJOR.MINOR.PATCH, eg: 1.2.0).",
          "Change the version in taxi.conf, eg: taxi set-version 1.2.0"
       )
-      val checkout = GitCheckout.read(projectRoot, project.version, options.tag ?: CiEnvironment.tag(environment), options.repository)
+      val checkout = GitCheckout.read(projectRoot, project.version, options.tag ?: CiEnvironment.tag(environment), options.repository, options.requiredFiles)
       val request = validated(
          target, PublishRequest(project.version, checkout.repository, checkout.path, checkout.tag, checkout.commit, checkout.treeHash, options.dryRun)
       )

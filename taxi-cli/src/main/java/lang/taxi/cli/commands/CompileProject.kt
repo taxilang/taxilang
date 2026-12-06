@@ -47,6 +47,9 @@ enum class LockFileUse {
 
 private val compileLog = LoggerFactory.getLogger(BuildCommand::class.java)
 
+/** A compiled project. [lockFile] is the lock file of its RDF files, null when it has none */
+data class CompiledProject(val doc: TaxiDocument, val lockFile: Path?)
+
 /**
  * Compiles the project, as `taxi build` and `taxi publish` both do: fetches its dependencies, and prints the
  * compiler's messages. Throws a [CommandFailedException] when the project doesn't compile.
@@ -60,12 +63,12 @@ private val compileLog = LoggerFactory.getLogger(BuildCommand::class.java)
  * Loading the project anywhere else only reads the lock file.
  * The RDF files are converted once: loading the project's sources to compile them uses the same conversion.
  */
-fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): TaxiDocument {
+fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): CompiledProject {
    val import = try {
       RdfProjectImport.of(environment.project)
    } catch (e: RdfImportException) {
       throw CommandFailedException("Build failed: ${e.message}", cause = e)
-   } ?: return compileTaxi(environment)
+   } ?: return CompiledProject(compileTaxi(environment), lockFile = null)
    val settings = import.settings
    val projectRoot = environment.projectRoot.toAbsolutePath().normalize()
    fun describe(path: Path) = projectRoot.relativize(path.toAbsolutePath().normalize())
@@ -130,7 +133,7 @@ fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): 
          }
       }
    }
-   return doc
+   return CompiledProject(doc, settings.lockFile)
 }
 
 /**

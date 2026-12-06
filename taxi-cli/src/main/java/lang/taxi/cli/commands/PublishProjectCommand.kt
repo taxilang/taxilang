@@ -59,10 +59,9 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
       if (dryRun && noWait) {
          throw UsageException("--dry-run and --no-wait can't be used together: a dry run's result is only known by waiting for it.", name)
       }
-      val publishOptions = PublishOptions(parseTimeout(timeout), tag, repository, dryRun, wait = !noWait)
-      if (!skipLocalBuild) {
-         compileProject(environment, LockFileUse.REQUIRE_CURRENT)
-      }
+      // The lock file of the project's RDF files was checked against the working tree, so it must be committed too
+      val lockFile = if (skipLocalBuild) null else compileProject(environment, LockFileUse.REQUIRE_CURRENT).lockFile
+      val publishOptions = PublishOptions(parseTimeout(timeout), tag, repository, dryRun, wait = !noWait, requiredFiles = listOfNotNull(lockFile))
 
       val printer = PublishProgressPrinter(inPlace = Terminals.isInteractive, quiet = options.quietMode)
       val outcome = try {

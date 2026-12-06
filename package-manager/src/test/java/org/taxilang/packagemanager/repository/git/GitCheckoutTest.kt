@@ -49,6 +49,23 @@ class GitCheckoutTest {
    }
 
    @Test
+   fun `fails when a file that must be published isn't in the tagged commit`() {
+      repo.taxiProject()
+      repo.write("rdf/committed.lock.json", "{}")
+      repo.commitAll()
+      repo.tag("v1.2.0")
+      repo.origin("https://github.com/acme/orders.git")
+      repo.write("rdf/untracked.lock.json", "{}")
+
+      GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("rdf/committed.lock.json")))
+      val failure = shouldThrow<PublishException> {
+         GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("rdf/untracked.lock.json")))
+      }
+      failure.message.shouldBe("rdf/untracked.lock.json isn't in the tagged commit (v1.2.0), so taxihub wouldn't get it.")
+      failure.hint.shouldBe("Commit it (git add rdf/untracked.lock.json), and tag that commit before publishing.")
+   }
+
+   @Test
    fun `reads a package in a subdirectory, with a lightweight tag`() {
       repo.taxiProject("schemas/orders")
       repo.write("README.md", "Not part of the package")

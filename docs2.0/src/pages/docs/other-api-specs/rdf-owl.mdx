@@ -71,8 +71,8 @@ taxi build
 Nothing else writes the lock file. Editors and Orbital only read it.
 
 `taxi publish` runs the same checks before it publishes, but doesn't write the lock file: what's published is the commit
-you tagged. If the lock file is missing, or doesn't hold the names the RDF files give now, publishing stops. Run
-`taxi build`, commit the lock file, and tag that commit. See [Publishing a package](/docs/packages/publishing).
+you tagged. If the lock file is missing, isn't in the tagged commit, or doesn't hold the names the RDF files give now,
+publishing stops. Run `taxi build`, commit the lock file, and tag that commit. See [Publishing a package](/docs/packages/publishing).
 
 ## What becomes what
 
@@ -304,7 +304,7 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `collapse` | Classes to import as semantic types. Their subclasses become subtypes. |
 | `missingDomain`, `missingRange` | A class to use as the source or target when an object property has no usable domain or range. Without them, such a relationship has no source or no target. |
 | `lockFile` | The lock file, relative to the profile. It must be in the project's directory. Defaults to `ontology-import.lock.json`. |
-| `allowBreakingChanges` | `true` lets `taxi build` succeed, and update the lock file (and lets `taxi publish` succeed), when the RDF files break names the lock file records. Defaults to `false`. |
+| `allowBreakingChanges` | `true` lets `taxi build` succeed, and update the lock file, when the RDF files break names the lock file records. `taxi publish` still needs that updated lock file committed in the tagged commit. Defaults to `false`. |
 
 An `enums` or `collapse` entry that isn't in the ontology is an error, so stale entries get noticed.
 

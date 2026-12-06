@@ -14,6 +14,7 @@ import org.taxilang.packagemanager.repository.taxihub.PublishException
 import java.io.File
 import java.io.IOException
 import java.nio.file.Path
+import kotlin.io.path.exists
 
 /**
  * A tagged commit of a project in its local git checkout: what a server needs to clone and check it.
@@ -36,16 +37,18 @@ data class GitCheckout(
        * @param version the project's version. Unless [tag] is given, the tag is `v<version>` or `<version>`
        * @param tag the tag to publish. Null to find it from [version]. Either way, it must be on HEAD
        * @param repositoryUrl the repository's URL. Null to use the `origin` remote
+       * @param requiredFiles files the tagged commit must contain. As there are no uncommitted changes, their content
+       *   in the commit is what's in the working tree
        * @throws PublishException when the checkout can't be read, or isn't a tagged commit without changes
        */
-      fun read(projectRoot: Path, version: String, tag: String?, repositoryUrl: String?): GitCheckout {
+      fun read(projectRoot: Path, version: String, tag: String?, repositoryUrl: String?, requiredFiles: List<Path> = emptyList()): GitCheckout {
          val builder = FileRepositoryBuilder().findGitDir(projectRoot.toFile())
          val gitDir = builder.gitDir ?: throw PublishException(
             "${projectRoot.toAbsolutePath().normalize()} isn't in a git repository. A package is published from a tagged commit in git.",
             "Commit the project to a git repository, push it, and tag the version, eg: git tag v1.2.0 && git push origin v1.2.0"
          )
          try {
-            builder.setMustExist(true).build().use { return read(it, projectRoot, version, tag, repositoryUrl) }
+            builder.setMustExist(true).build().use { return read(it, projectRoot, version, tag, repositoryUrl, requiredFiles) }
          } catch (e: NoWorkTreeException) {
             throw PublishException("The git repository at $gitDir is a bare repository, which has no files to publish.")
          } catch (e: IOException) {
@@ -55,7 +58,9 @@ data class GitCheckout(
          }
       }
 
-      private fun read(repository: Repository, projectRoot: Path, version: String, tag: String?, repositoryUrl: String?): GitCheckout {
+      private fun read(
+         repository: Repository, projectRoot: Path, version: String, tag: String?, repositoryUrl: String?, requiredFiles: List<Path>
+      ): GitCheckout {
          val workTree = repository.workTree.toPath().toRealPath()
          val path = repository.relativePath(projectRoot).ifEmpty { "." }
          val url = repositoryUrl ?: repository.config.getString("remote", "origin", "url") ?: throw PublishException(
@@ -66,6 +71,7 @@ data class GitCheckout(
          val head = repository.resolve(Constants.HEAD)
             ?: throw PublishException("The git repository at $workTree has no commits yet.", "Commit the project, then tag the commit with its version.")
          val (tagName, commit) = findTag(repository, version, tag, head)
+         checkInCommit(repository, commit, tagName, requiredFiles)
          val treeHash = treeOf(repository, commit, path)
          return GitCheckout(GitRepoTransport.httpsUrl(url), path, tagName, commit.name, treeHash.name)
       }
@@ -105,6 +111,25 @@ data class GitCheckout(
          val ref = repository.exactRef(Constants.R_TAGS + tag) ?: return null
          val peeled = repository.refDatabase.peel(ref)
          return peeled.peeledObjectId ?: peeled.objectId
+      }
+
+      /** Each of [files] is in the commit. A file that's untracked or ignored isn't, and wouldn't be published */
+      private fun checkInCommit(repository: Repository, commitId: ObjectId, tagName: String, files: List<Path>) {
+         if (files.isEmpty()) return
+         val tree = RevWalk(repository).use { walk -> walk.parseCommit(commitId).tree }
+         val workTree = repository.workTree.toPath().toRealPath()
+         files.forEach { file ->
+            val absolute = file.toAbsolutePath().normalize()
+            val real = if (absolute.exists()) absolute.toRealPath() else absolute
+            val relative = workTree.relativize(real).joinToString("/")
+            val inCommit = TreeWalk.forPath(repository, relative, tree)?.use { true } ?: false
+            if (!inCommit) {
+               throw PublishException(
+                  "$relative isn't in the tagged commit ($tagName), so taxihub wouldn't get it.",
+                  "Commit it (git add $relative), and tag that commit before publishing."
+               )
+            }
+         }
       }
 
       private fun treeOf(repository: Repository, commitId: ObjectId, path: String): ObjectId {

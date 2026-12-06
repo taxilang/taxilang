@@ -227,7 +227,7 @@ Before it calls taxihub, `taxi publish`:
 
 * compiles the project, as `taxi build` does. For a project with [RDF / OWL files](/docs/other-api-specs/rdf-owl), it runs the same checks
   on them as `taxi build`, with one difference: it doesn't write the lock file. taxihub publishes the files committed under the tag,
-  so if the lock file is missing, or doesn't hold the names the RDF files give now, `taxi publish` stops and asks you to run
+  so if the lock file is missing, isn't committed, or doesn't hold the names the RDF files give now, `taxi publish` stops and asks you to run
   `taxi build`, then commit the lock file and tag that commit
 * reads the URL of the repository from the `origin` remote, in its https form (`git@github.com:acme/orders.git` becomes `https://github.com/acme/orders`)
 * checks no tracked file in the project's directory has uncommitted changes. Untracked files, and changes elsewhere in the repository, are ignored

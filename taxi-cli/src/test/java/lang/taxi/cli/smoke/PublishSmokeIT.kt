@@ -246,6 +246,19 @@ class PublishSmokeIT {
    }
 
    @Test
+   fun `won't publish when the lock file is up to date but isn't committed`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+            file("rdf/fi.ttl", RDF_PREFIXES + "fi:Bond a owl:Class .")
+         }
+         cli.taxi("build", dir = project).shouldSucceed()
+         val result = cli.taxi("publish", dir = project, env = token).shouldFail(1)
+         result.stderr.shouldContain("rdf/ontology-import.lock.json isn't in the tagged commit (v0.1.0), so taxihub wouldn't get it.")
+         hub.requests.shouldBeEmpty()
+      }
+   }
+
+   @Test
    fun `won't publish RDF files that remove a name the lock file records`(cli: TaxiCli) {
       FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
          val project = cli.rdfGitProject(hub, "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
