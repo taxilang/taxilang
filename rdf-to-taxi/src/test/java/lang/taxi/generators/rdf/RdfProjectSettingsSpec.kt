@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import lang.taxi.utils.PathGlob
 import org.eclipse.rdf4j.rio.RDFFormat
 import java.nio.file.Files
@@ -92,6 +93,29 @@ class RdfProjectSettingsSpec : DescribeSpec({
 
          RdfProjectSettings.find(PathGlob(projectRoot, "ontology/fi.ttl")).lockFile shouldBe
             projectRoot.resolve("ontology").resolve(NameLock.DEFAULT_FILE_NAME)
+      }
+   }
+
+   describe("reading a profile on its own") {
+      it("doesn't resolve a setting from an environment variable or a system property") {
+         val variable = System.getenv().keys.first { it.matches(Regex("[A-Z_]+")) }
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${$variable}") }
+            .message.shouldContain("Can't read the import profile")
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${user.home}") }
+         // A setting can still refer to another in the profile
+         RdfImportProfile.parse("ns: \"acme\"\ndefaultNamespace: \${ns}").defaultNamespace shouldBe "acme"
+      }
+
+      it("refuses to include other files or URLs") {
+         val other = Files.createTempFile("other", ".conf")
+         other.writeText("defaultNamespace: included")
+         listOf("include file(\"$other\")", "include \"$other\"", "include url(\"${other.toUri()}\")", "include classpath(\"reference.conf\")")
+            .forEach { include ->
+               val profileFile = Files.createTempDirectory("profile").resolve(RdfProjectSettings.PROFILE_FILE_NAME)
+               profileFile.writeText(include)
+               shouldThrow<RdfImportException> { RdfImportProfile.load(profileFile) }
+                  .message.shouldContain("can't include other files or URLs")
+            }
       }
    }
 

@@ -154,6 +154,19 @@ class BuildSmokeIT {
    }
 
    @Test
+   fun `a profile can't read environment variables or other files`(cli: TaxiCli) {
+      val project = rdfProject(cli, "fi:Bond a owl:Class .")
+      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\ndefaultNamespace: \${SMOKE_SECRET}")
+      val result = cli.taxi("build", dir = project, env = mapOf("SMOKE_SECRET" to "s3cr3t")).shouldFail(1)
+      result.stderr.shouldContain("Build failed: Can't read the import profile")
+      result.output.shouldNotContain("s3cr3t")
+
+      project.resolve("rdf/ontology-import.conf").writeText("include file(\"${project.resolve("taxi.conf")}\")")
+      cli.taxi("build", dir = project).shouldFail(1)
+         .stderr.shouldContain("can't include other files or URLs")
+   }
+
+   @Test
    fun `fails when the RDF files remove a name the lock file records, unless the profile allows it`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
       cli.taxi("build", dir = project).shouldSucceed()
