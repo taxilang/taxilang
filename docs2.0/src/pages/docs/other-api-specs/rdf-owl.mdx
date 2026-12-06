@@ -350,7 +350,8 @@ To choose a name yourself, set it in the profile's `names`. Once a name is in th
 
 Sometimes Taxi has to make a choice someone should check, or can't make one. For example, a property with several
 ranges, two terms that want the same name, or a class referred to but not declared in the files.
-`taxi build` prints a warning for each, naming the problem and the IRIs it's about:
+`taxi build` prints a warning for each, naming the problem and the IRIs it's about. A relationship no concept takes
+part in is reported here (as `DOMAIN_MISSING`, say), and not again by the compiler:
 
 ```text
 DOMAIN_MISSING: An object property with no usable domain that no class's restrictions use. It's written, but no concept takes part in it. https://ontology.acme.example/fi/hasParty (no domain is stated, by it, a parent property or an inverse, and no class's restrictions use it, so no concept takes part in it)

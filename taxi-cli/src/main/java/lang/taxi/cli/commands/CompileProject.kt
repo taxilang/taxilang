@@ -2,6 +2,7 @@ package lang.taxi.cli.commands
 
 import lang.taxi.CompilationError
 import lang.taxi.Compiler
+import lang.taxi.ErrorCodes
 import lang.taxi.TaxiDocument
 import lang.taxi.cli.CommandFailedException
 import lang.taxi.cli.utils.resultLog
@@ -9,10 +10,15 @@ import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.generators.rdf.RdfImportException
 import lang.taxi.generators.rdf.RdfProjectImport
 import lang.taxi.generators.rdf.RdfProjectSettings
+import lang.taxi.generators.rdf.RdfTranspiler
 import lang.taxi.generators.rdf.ReportBucket
 import lang.taxi.messages.Severity
+import lang.taxi.packages.ImporterConfig
+import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiSourcesLoader
 import org.slf4j.LoggerFactory
+import org.taxilang.packagemanager.DependencyFetcher
+import org.taxilang.packagemanager.PackageManager
 import org.taxilang.packagemanager.TaxiConfigurationException
 import org.taxilang.packagemanager.TaxiDependencyResolutionException
 import java.nio.file.AtomicMoveNotSupportedException
@@ -90,7 +96,16 @@ fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): 
       )
    }
 
-   val doc = RdfProjectImport.reusing(environment.project, import) { compileTaxi(environment) }
+   // The import reports each relationship that no concept takes part in as a decision (eg, DOMAIN_MISSING),
+   // which says how to settle it in the profile. The compiler's warning about it would say the same thing again.
+   val sourceRoot = environment.project.sourceRootPath
+   val generatedSources = sourceRoot?.let { root ->
+      import.result.taxi.indices.mapNotNull { CompilerMessages.sourceFile(RdfTranspiler.generatedSourceName(root, it)) }.toSet()
+   }.orEmpty()
+   val reportedAsDecision = { message: CompilationError ->
+      message.errorCode == ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode && CompilerMessages.sourceFile(message) in generatedSources
+   }
+   val doc = RdfProjectImport.reusing(environment.project, import) { compileTaxi(environment, reportedAsDecision) }
    val lock = import.result.lock.toJson()
    val lockIsCurrent = settings.lockFile.exists() && settings.lockFile.readText() == lock
    if (!lockIsCurrent) {
@@ -120,10 +135,26 @@ fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): 
 
 /**
  * Compiles the project's Taxi, including any converted from its other files, and prints the compiler's messages.
+ *
+ * Of the messages about a dependency's files, only errors are printed. Its warnings are for whoever maintains it,
+ * and there's nothing the project using it can do about them. [reportedElsewhere] picks out messages that
+ * say what's already been printed, which are left out too.
  */
-private fun compileTaxi(environment: TaxiProjectEnvironment): TaxiDocument {
+private fun compileTaxi(
+   environment: TaxiProjectEnvironment,
+   reportedElsewhere: (CompilationError) -> Boolean = { false }
+): TaxiDocument {
    checkSourceRootExists(environment)
-   val (messages, doc) = loadSources(environment)
+   val (allMessages, doc, dependencyRoots) = loadSources(environment)
+   val (dependencyMessages, projectMessages) = allMessages.partition { message ->
+      val file = CompilerMessages.sourceFile(message)
+      file != null && dependencyRoots.any { file.startsWith(it) }
+   }
+   val hidden = dependencyMessages.filter { it.severity != Severity.ERROR } + projectMessages.filter(reportedElsewhere)
+   if (hidden.isNotEmpty()) {
+      compileLog.debug("Not showing ${CompilerMessages.counted(hidden.size, "message")} from dependencies, or already reported")
+   }
+   val messages = allMessages - hidden.toSet()
    messages.forEach { message ->
       val formatted = CompilerMessages.format(message, environment.projectRoot)
       when (message.severity) {
@@ -160,12 +191,22 @@ private fun checkSourceRootExists(environment: TaxiProjectEnvironment) {
    }
 }
 
-private fun loadSources(projectEnvironment: TaxiProjectEnvironment): Pair<List<CompilationError>, TaxiDocument> {
+/** The compiler's messages, the compiled document, and the directory of each dependency */
+private data class LoadedSources(val messages: List<CompilationError>, val doc: TaxiDocument, val dependencyRoots: List<Path>)
+
+private fun loadSources(projectEnvironment: TaxiProjectEnvironment): LoadedSources {
+   val project = projectEnvironment.project
+   val dependencyRoots = mutableListOf<Path>()
    val taxiProject = try {
-      TaxiSourcesLoader.loadPackageAndDependencies(
-         projectEnvironment.projectRoot,
-         projectEnvironment.project,
-      )
+      val packageManager = PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(project))
+      // Notes where each dependency is, to tell its files from the project's
+      val dependencyFetcher = object : DependencyFetcher {
+         override fun fetchDependencies(projectConfig: TaxiPackageProject): List<TaxiPackageProject> =
+            packageManager.fetchDependencies(projectConfig).also { dependencies ->
+               dependencyRoots += dependencies.mapNotNull { it.packageRootPath?.toAbsolutePath()?.normalize() }
+            }
+      }
+      TaxiSourcesLoader.loadPackageAndDependencies(projectEnvironment.projectRoot, project, dependencyFetcher)
    } catch (e: Exception) {
       if (e !is TaxiConfigurationException) throw e
       throw CommandFailedException(
@@ -174,7 +215,8 @@ private fun loadSources(projectEnvironment: TaxiProjectEnvironment): Pair<List<C
          e
       )
    }
-   return Compiler(taxiProject).compileWithMessages()
+   val (messages, doc) = Compiler(taxiProject).compileWithMessages()
+   return LoadedSources(messages, doc, dependencyRoots)
 }
 
 /**

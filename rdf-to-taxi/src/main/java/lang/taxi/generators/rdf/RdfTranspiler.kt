@@ -4,6 +4,7 @@ import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
+import java.nio.file.Path
 
 /**
  * Transpiles the RDF files a project names under `@taxi/rdf` (see [RdfProjectImport]) whenever the project's
@@ -23,7 +24,13 @@ class RdfTranspiler : SourceTranspiler {
       // Set when the project names RDF files, as they're found relative to it
       val sourceRoot = project.sourceRootPath!!
       return import.result.taxi.mapIndexed { index, taxi ->
-         SourceCode(SourceNames.normalize(sourceRoot.resolve("GeneratedFromRdf_$index.taxi").normalize().toUri()), taxi)
+         SourceCode(generatedSourceName(sourceRoot, index), taxi)
       } + SourceCode(RdfAnnotations.SOURCE_NAME, RdfAnnotations.taxi)
+   }
+
+   companion object {
+      /** The name of the [index]th source converted from a project's RDF files, whose source directory is [sourceRoot] */
+      fun generatedSourceName(sourceRoot: Path, index: Int): String =
+         SourceNames.normalize(sourceRoot.resolve("GeneratedFromRdf_$index.taxi").normalize().toUri())
    }
 }

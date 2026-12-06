@@ -40,16 +40,25 @@ object CompilerMessages {
 
    fun counted(count: Int, thing: String) = if (count == 1) "1 $thing" else "$count ${thing}s"
 
-   private fun displayPath(sourceName: String, projectRoot: Path): String {
+   /**
+    * The file a message is about, as an absolute path. Null when it isn't about a file named by its absolute path
+    * (eg., source code compiled from a string, or a name relative to a project).
+    */
+   fun sourceFile(message: CompilationError): Path? = message.sourceName?.takeIf { it.isNotBlank() }?.let { sourceFile(it) }
+
+   fun sourceFile(sourceName: String): Path? {
       val path = try {
          if (sourceName.startsWith("file:")) Paths.get(URI(sourceName)) else Paths.get(sourceName)
       } catch (e: Exception) {
-         // Not a file (eg., source code compiled from a string)
-         return sourceName
+         return null
       }
-      // A relative name is already relative to a project (eg., taxihub names files within the package it compiled)
-      if (!path.isAbsolute) return sourceName
-      val absolutePath = path.toAbsolutePath().normalize()
+      return if (path.isAbsolute) path.normalize() else null
+   }
+
+   private fun displayPath(sourceName: String, projectRoot: Path): String {
+      // Not a file (eg., source code compiled from a string), or a name already relative to a project
+      // (eg., taxihub names files within the package it compiled)
+      val absolutePath = sourceFile(sourceName) ?: return sourceName
       val root = projectRoot.toAbsolutePath().normalize()
       return if (absolutePath.startsWith(root)) root.relativize(absolutePath).toString() else absolutePath.toString()
    }
