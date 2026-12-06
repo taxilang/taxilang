@@ -126,7 +126,15 @@ data class GitCheckout(
          files.forEach { file ->
             val inProject = root.relativize(file.toAbsolutePath().normalize())
             val relative = (if (projectPath == ".") "" else "$projectPath/") + inProject.joinToString("/")
-            val inCommit = !inProject.startsWith("..") && TreeWalk.forPath(repository, relative, tree)?.use { true } == true
+            val mode = if (inProject.startsWith("..")) null else TreeWalk.forPath(repository, relative, tree)?.use { it.getFileMode(0) }
+            if (mode == FileMode.SYMLINK) {
+               // The file the link points at may not be in the commit, and is what the local build checked
+               throw PublishException(
+                  "$relative is a symbolic link in the tagged commit ($tagName). taxihub needs the file itself.",
+                  "Replace the link with the file, commit it, and tag that commit before publishing."
+               )
+            }
+            val inCommit = mode == FileMode.REGULAR_FILE || mode == FileMode.EXECUTABLE_FILE
             if (!inCommit) {
                throw PublishException(
                   "$relative isn't in the tagged commit ($tagName), so taxihub wouldn't get it.",
