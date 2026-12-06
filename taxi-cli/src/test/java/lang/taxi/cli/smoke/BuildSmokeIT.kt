@@ -167,6 +167,15 @@ class BuildSmokeIT {
    }
 
    @Test
+   fun `a lock file outside the project fails the build`(cli: TaxiCli) {
+      val project = rdfProject(cli, "fi:Bond a owl:Class .")
+      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"../../outside.lock.json\"")
+      cli.taxi("build", dir = project).shouldFail(1)
+         .stderr.shouldContain("is outside the project")
+      project.resolve("../outside.lock.json").shouldNotExist()
+   }
+
+   @Test
    fun `fails when the RDF files remove a name the lock file records, unless the profile allows it`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
       cli.taxi("build", dir = project).shouldSucceed()
