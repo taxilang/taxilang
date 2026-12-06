@@ -25,6 +25,33 @@ data class RdfProjectImport(
    val result: RdfImportResult
 ) {
    companion object {
+      /** The import [reusing] was given, and the project (its root, and its RDF glob) it was made for */
+      private val reused = ThreadLocal<Pair<Pair<Path, String>, RdfProjectImport>?>()
+
+      /**
+       * Runs [block] with [import], made by [of] for [project], used in place of converting the project's RDF files
+       * again, eg: when the project's sources are loaded to compile them.
+       * Only [of] on this thread, for the same project, uses it. Other projects (such as dependencies) are converted
+       * as usual.
+       */
+      fun <T> reusing(project: TaxiPackageProject, import: RdfProjectImport, block: () -> T): T {
+         val key = key(project) ?: return block()
+         val previous = reused.get()
+         reused.set(key to import)
+         try {
+            return block()
+         } finally {
+            if (previous == null) reused.remove() else reused.set(previous)
+         }
+      }
+
+      /** Identifies a project's RDF files: the directory holding its taxi.conf, and its `@taxi/rdf` glob */
+      private fun key(project: TaxiPackageProject): Pair<Path, String>? {
+         val glob = project.additionalSources[SourcesTypes.RDF] ?: return null
+         val projectRoot = project.packageRootPath ?: return null
+         return projectRoot.toAbsolutePath().normalize() to glob
+      }
+
       /**
        * Converts the RDF files the project names under [SourcesTypes.RDF].
        *
@@ -33,6 +60,7 @@ data class RdfProjectImport(
        */
       fun of(project: TaxiPackageProject): RdfProjectImport? {
          val glob = project.additionalSources[SourcesTypes.RDF] ?: return null
+         reused.get()?.let { (key, import) -> if (key == key(project)) return import }
          val projectRoot = requireNotNull(project.packageRootPath) {
             "The project ${project.name} names RDF files, but wasn't loaded from a taxi.conf file, so they can't be found"
          }

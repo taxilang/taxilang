@@ -52,7 +52,7 @@ private val compileLog = LoggerFactory.getLogger(BuildCommand::class.java)
  * - writes the lock file, or checks that it's up to date, as [lockFile] says
  *
  * Loading the project anywhere else only reads the lock file.
- * The RDF files are converted here, and again when the project's sources are loaded to compile them.
+ * The RDF files are converted once: loading the project's sources to compile them uses the same conversion.
  */
 fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): TaxiDocument {
    val import = try {
@@ -90,7 +90,7 @@ fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): 
       )
    }
 
-   val doc = compileTaxi(environment)
+   val doc = RdfProjectImport.reusing(environment.project, import) { compileTaxi(environment) }
    val lock = import.result.lock.toJson()
    val lockIsCurrent = settings.lockFile.exists() && settings.lockFile.readText() == lock
    if (!lockIsCurrent) {

@@ -6,6 +6,8 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import java.nio.file.Files
@@ -95,5 +97,19 @@ class RdfProjectImportSpec : DescribeSpec({
          .shouldContainExactlyInAnyOrder("acme.fi.Bond", "acme.party.LegalEntity")
       // Loading the project gives no RDF sources at all
       RdfTranspiler().transpile(load(projectRoot)).shouldBeEmpty()
+   }
+
+   it("while reusing an import, gives it for the same project, and converts any other project's files") {
+      val projectRoot = project("""additionalSources: { "@taxi/rdf" = "rdf/**/*.{ttl,owl,rdf,nt}" }""")
+      val otherRoot = project("""additionalSources: { "@taxi/rdf" = "rdf/**/*.{ttl,owl,rdf,nt}" }""")
+      val import = RdfProjectImport.of(load(projectRoot)).shouldNotBeNull()
+
+      RdfProjectImport.reusing(load(projectRoot), import) {
+         // A file changed after the import isn't read again
+         projectRoot.resolve("rdf/fi.ttl").writeText(PREFIXES + "fi:Loan a owl:Class .")
+         RdfProjectImport.of(load(projectRoot)).shouldBeSameInstanceAs(import)
+         RdfProjectImport.of(load(otherRoot)).shouldNotBeNull().shouldNotBeSameInstanceAs(import)
+      }
+      RdfProjectImport.of(load(projectRoot)).shouldNotBeNull().result.document.containsType("acme.fi.Loan") shouldBe true
    }
 })
