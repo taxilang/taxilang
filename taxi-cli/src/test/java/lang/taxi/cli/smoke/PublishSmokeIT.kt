@@ -75,6 +75,22 @@ class PublishSmokeIT {
    }
 
    @Test
+   fun `a job that fails to compile a dependency names it, and doesn't ask for this project to be fixed`(cli: TaxiCli) {
+      val diagnostic = mapOf(
+         "severity" to "ERROR", "message" to "Strin is not defined", "sourceName" to "src/lib.taxi", "line" to 2, "char" to 0,
+         "package" to "acme/lib@1.0.0"
+      )
+      val error = JobError("COMPILE_FAILED", "Compilation failed with 1 error(s)", false, mapOf("diagnostics" to listOf(diagnostic)))
+      FakeHub(jobs = listOf(job("failed", "clone", failedStep = "compile", error = error))).use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         val result = cli.taxi("publish", dir = project, env = token).shouldFail(1)
+         result.stderr.shouldContain("\n  acme/lib@1.0.0: src/lib.taxi:2:1: error: Strin is not defined")
+         result.stderr.shouldContain("The errors are in the dependency acme/lib@1.0.0, not in this project")
+         result.stderr.shouldNotContain("Fix the errors")
+      }
+   }
+
+   @Test
    fun `says when taxihub will try a failed job again`(cli: TaxiCli) {
       val first = Instant.parse("2026-12-06T10:00:00Z")
       val second = first.plusSeconds(30)

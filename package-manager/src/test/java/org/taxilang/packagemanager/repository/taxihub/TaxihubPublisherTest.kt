@@ -207,6 +207,22 @@ class TaxihubPublisherTest {
    }
 
    @Test
+   fun `a compile failure in a dependency says it's not this project's to fix`() {
+      val diagnostic = mapOf("severity" to "ERROR", "message" to "Nme is not defined", "sourceName" to "src/a.taxi", "line" to 1, "char" to 0)
+      hub.publish = Answer(202, PublishAccepted("job-1", "/v1/jobs/job-1"))
+      hub.jobs += Answer(
+         200, job("failed", error = JobError("COMPILE_FAILED", "Compilation failed", false, mapOf("diagnostics" to listOf(diagnostic + ("package" to "acme/lib@1.0.0")))))
+      )
+      shouldThrow<PublishJobFailedException> { publish() }.hint.shouldBe(
+         "The errors are in the dependency acme/lib@1.0.0, not in this project, so they're for its maintainers to fix. " +
+            "Depend on another version, then commit and tag the change before publishing again."
+      )
+
+      hub.jobs[0] = Answer(200, job("failed", error = JobError("COMPILE_FAILED", "Compilation failed", false, mapOf("diagnostics" to listOf(diagnostic)))))
+      shouldThrow<PublishJobFailedException> { publish() }.hint.shouldBe("Fix the errors, commit, and tag the new commit before publishing again.")
+   }
+
+   @Test
    fun `stops waiting after the timeout, and keeps polling through server errors until then`() {
       hub.publish = Answer(202, PublishAccepted("job-1", "/v1/jobs/job-1"))
       hub.jobs += Answer(503, mapOf("detail" to "Restarting"))

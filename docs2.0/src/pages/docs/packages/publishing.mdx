@@ -290,7 +290,7 @@ If that one is a dry run and yours isn't (or the other way round), it stops, and
 | … already exists at commit …                               | A published version can't be replaced. Publish a new version                                       |
 | The lock file … doesn't exist yet, or doesn't hold the names the RDF files give now | Run `taxi build`, commit the lock file, and tag that commit |
 | Build failed: the RDF files change names that … records    | The RDF files remove or rename terms. See [Keeping names stable](/docs/other-api-specs/rdf-owl#keeping-names-stable) |
-| COMPILE_FAILED                                             | The compiler's messages follow, as `taxi build` prints them                                        |
+| COMPILE_FAILED                                             | The compiler's messages follow, as `taxi build` prints them. A message about a dependency starts with the dependency's name and version: its maintainers have to fix it, or you can depend on another version |
 | TAG_NOT_FOUND                                              | The tag hasn't been pushed to the repository taxihub clones                                        |
 | TAG_SHA_MISMATCH                                           | The tag was moved after it was pushed. Fetch the tags, and check out the tag that was pushed       |
 

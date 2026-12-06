@@ -285,7 +285,20 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
       val error = job.error ?: return PublishJobFailedException(
          null, "taxihub failed to publish ${target.id}, without saying why (job ${job.id}).", null
       )
-      return PublishJobFailedException(error, "taxihub failed to publish ${target.id}. ${error.code}: ${error.title}", jobErrorHints[error.code])
+      return PublishJobFailedException(error, "taxihub failed to publish ${target.id}. ${error.code}: ${error.title}", hint(error))
+   }
+
+   /** What to do about a failed job: who has to fix it depends on why it failed */
+   private fun hint(error: JobError): String? {
+      if (error.code != COMPILE_FAILED) return jobErrorHints[error.code]
+      // taxihub names the package of a diagnostic about a dependency, as `package` (org/name@version)
+      val dependencies = compileDiagnostics(error).mapNotNull { it["package"]?.toString() }.distinct()
+      return if (dependencies.isEmpty()) {
+         jobErrorHints[COMPILE_FAILED]
+      } else {
+         "The errors are in ${if (dependencies.size == 1) "the dependency" else "the dependencies"} ${dependencies.joinToString(", ")}, " +
+            "not in this project, so they're for its maintainers to fix. Depend on another version, then commit and tag the change before publishing again."
+      }
    }
 
    /** The package being published, and the hub it's published to */
@@ -308,10 +321,15 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
 
    companion object {
       private val POLL_INTERVAL: Duration = Duration.ofSeconds(2)
+      private const val COMPILE_FAILED = "COMPILE_FAILED"
+
+      /** The compiler's messages in a COMPILE_FAILED job's error. The hub's API jar has no type for them */
+      fun compileDiagnostics(error: JobError): List<Map<*, *>> =
+         (error.detail["diagnostics"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
 
       /** What to do about a failed job, by its error's code. The hub's API jar has no constants for these codes */
       private val jobErrorHints = mapOf(
-         "COMPILE_FAILED" to "Fix the errors, commit, and tag the new commit before publishing again.",
+         COMPILE_FAILED to "Fix the errors, commit, and tag the new commit before publishing again.",
          "TAG_NOT_FOUND" to "Push the tag to the repository taxihub clones, eg: git push origin <tag>",
          "TAG_SHA_MISMATCH" to "The tag in the repository isn't the one in this checkout. Fetch the tags (git fetch --tags --force), " +
             "and check out the tag that was pushed, or tag a new version.",
