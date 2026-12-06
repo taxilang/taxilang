@@ -70,6 +70,10 @@ taxi build
 
 Nothing else writes the lock file. Editors and Orbital only read it.
 
+`taxi publish` runs the same checks before it publishes, but doesn't write the lock file: what's published is the commit
+you tagged. If the lock file is missing, or doesn't hold the names the RDF files give now, publishing stops. Run
+`taxi build`, commit the lock file, and tag that commit. See [Publishing a package](/docs/packages/publishing).
+
 ## What becomes what
 
 | In the ontology | In Taxi |
@@ -290,7 +294,7 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `collapse` | Classes to import as semantic types. Their subclasses become subtypes. |
 | `missingDomain`, `missingRange` | A class to use as the source or target when an object property has no usable domain or range. Without them, such a relationship has no source or no target. |
 | `lockFile` | The lock file, relative to the profile. Defaults to `ontology-import.lock.json`. |
-| `allowBreakingChanges` | `true` lets `taxi build` succeed, and update the lock file, when the RDF files break names the lock file records. Defaults to `false`. |
+| `allowBreakingChanges` | `true` lets `taxi build` succeed, and update the lock file (and lets `taxi publish` succeed), when the RDF files break names the lock file records. Defaults to `false`. |
 
 An `enums` or `collapse` entry that isn't in the ontology is an error, so stale entries get noticed.
 So is a namespace Taxi can't read, such as one with a Taxi keyword in it (`fibo.external`) or a `-`.
@@ -367,8 +371,8 @@ If the ontology names a replacement (`dcterms:isReplacedBy`, or OBO's "term repl
 
 When a new release of the ontology removes a term, renames one, or makes one a different kind of declaration (a
 concept becoming a semantic type, say), anything using the old name breaks. `taxi build` fails, lists those changes,
-and leaves the lock file as it was. Once you've dealt with them, set `allowBreakingChanges: true` in the profile, and
-build again to record the new names. Then set it back.
+and leaves the lock file as it was. `taxi publish` fails the same way. Once you've dealt with them, set
+`allowBreakingChanges: true` in the profile, and build again to record the new names. Then set it back.
 
 Deleting all the RDF files removes every term, so it's checked the same way. Once allowed, the build leaves an empty
 lock file.

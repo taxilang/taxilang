@@ -62,7 +62,7 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
       }
       val publishOptions = PublishOptions(parseTimeout(timeout), tag, repository, dryRun, wait = !noWait)
       if (!skipLocalBuild) {
-         compileProject(environment)
+         compileProject(environment, LockFileUse.REQUIRE_CURRENT)
       }
 
       val printer = PublishProgressPrinter(inPlace = Terminals.isInteractive, quiet = options.quietMode)
