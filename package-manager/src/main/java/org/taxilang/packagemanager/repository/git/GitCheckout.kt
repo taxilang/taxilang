@@ -119,9 +119,10 @@ data class GitCheckout(
          val tree = RevWalk(repository).use { walk -> walk.parseCommit(commitId).tree }
          val workTree = repository.workTree.toPath().toRealPath()
          files.forEach { file ->
+            // The file itself, not what a symbolic link points at: the link is what's published
             val absolute = file.toAbsolutePath().normalize()
-            val real = if (absolute.exists()) absolute.toRealPath() else absolute
-            val relative = workTree.relativize(real).joinToString("/")
+            val directory = absolute.parent.let { if (it.exists()) it.toRealPath() else it }
+            val relative = workTree.relativize(directory.resolve(absolute.fileName)).joinToString("/")
             val inCommit = TreeWalk.forPath(repository, relative, tree)?.use { true } ?: false
             if (!inCommit) {
                throw PublishException(

@@ -63,6 +63,12 @@ class GitCheckoutTest {
       }
       failure.message.shouldBe("rdf/untracked.lock.json isn't in the tagged commit (v1.2.0), so taxihub wouldn't get it.")
       failure.hint.shouldBe("Commit it (git add rdf/untracked.lock.json), and tag that commit before publishing.")
+
+      // A link to a committed file isn't the committed file
+      java.nio.file.Files.createSymbolicLink(repo.root.resolve("rdf/link.lock.json"), repo.root.resolve("rdf/committed.lock.json"))
+      shouldThrow<PublishException> {
+         GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("rdf/link.lock.json")))
+      }.message.shouldBe("rdf/link.lock.json isn't in the tagged commit (v1.2.0), so taxihub wouldn't get it.")
    }
 
    @Test
