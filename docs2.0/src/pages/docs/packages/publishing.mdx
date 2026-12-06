@@ -235,6 +235,22 @@ Before it calls taxihub, `taxi publish`:
 It doesn't check the tag has been pushed: taxihub clones the tag, and says so if it isn't there, or is on a different commit.
 
 Then it waits for taxihub to finish, and prints each step as taxihub finishes it.
+
+Some failures, such as a clone that fails because the git host is briefly unreachable, are worth another go. taxihub tries
+the job again after a pause, which grows with each attempt and can be a few minutes. `taxi publish` says so, and keeps
+waiting:
+
+```text
+✓ claim
+✗ clone: CLONE_FAILED: …
+✓ cleanup
+↻ attempt 1 of 3 failed (CLONE_FAILED). taxihub will try again after a pause, which can be a few minutes
+✓ claim
+✓ clone
+…
+```
+
+If the last attempt fails too, `taxi publish` fails with the last attempt's error. To wait longer, use `--timeout`.
 The project can be in a subdirectory of the repository (`path` is the directory holding `taxi.conf`).
 
 Running `taxi publish` again for a version that's already published from the same commit isn't an error. It prints `Already published`.

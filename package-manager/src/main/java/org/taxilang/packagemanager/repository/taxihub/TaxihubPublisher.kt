@@ -51,6 +51,19 @@ sealed interface PublishOutcome {
    data class Accepted(val jobId: String, val page: String) : PublishOutcome
 }
 
+/** What happens on the hub while a publish waits for its job */
+sealed interface PublishProgress {
+   /** A step of the job started or finished */
+   data class Step(val step: JobStep) : PublishProgress
+
+   /**
+    * An attempt at the job failed, and the hub will try again after a pause.
+    * [attempt] is the attempt that failed, of [maxAttempts] (null when the hub didn't say how many it makes).
+    * [error] is why it failed.
+    */
+   data class Retrying(val attempt: Int, val maxAttempts: Int?, val error: JobError) : PublishProgress
+}
+
 /**
  * Why publishing stopped: [message] says what's wrong, and [hint] what to do about it.
  * [hint] is null when there's nothing to suggest.
@@ -70,12 +83,12 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
    private val httpClient = ApacheClient()
 
    /**
-    * Publishes [project], whose taxi.conf is in [projectRoot]. [onStep] is called each time a step of the
-    * hub's job starts or finishes.
+    * Publishes [project], whose taxi.conf is in [projectRoot]. [onProgress] is called each time a step of the
+    * hub's job starts or finishes, and when the hub will try the job again.
     *
     * @throws PublishException when the project can't be published, or the hub refuses or fails to publish it
     */
-   fun publish(project: TaxiPackageProject, projectRoot: Path, options: PublishOptions, onStep: (JobStep) -> Unit = {}): PublishOutcome {
+   fun publish(project: TaxiPackageProject, projectRoot: Path, options: PublishOptions, onProgress: (PublishProgress) -> Unit = {}): PublishOutcome {
       val repository = project.publishToRepository ?: throw PublishException(
          "There's nowhere to publish to: taxi.conf has no publishToRepository setting.",
          """Add one, eg: publishToRepository: { name: taxihub, url: "https://hub.example.com" }"""
@@ -101,13 +114,13 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
       } catch (e: RequestRefusedException) {
          val runningJob = e.jobId
          if (e.code == HubProblem.JOB_IN_PROGRESS && runningJob != null) {
-            return join(client, token.value, runningJob, target, options, onStep)
+            return join(client, token.value, runningJob, target, options, onProgress)
          }
          throw PublishException(e.message.orEmpty(), publishRefusedHint(e, target, token))
       }
       log().debug("taxihub started job ${accepted.jobId}")
       return if (options.wait) {
-         waitFor(client, token.value, accepted.jobId, target, options, onStep)
+         waitFor(client, token.value, accepted.jobId, target, options, onProgress)
       } else {
          PublishOutcome.Accepted(accepted.jobId, target.packagePage)
       }
@@ -188,7 +201,7 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
 
    /** Follows a job of the same version that was already running when this publish was asked for */
    private fun join(
-      client: TaxihubClient, token: String, jobId: String, target: Target, options: PublishOptions, onStep: (JobStep) -> Unit
+      client: TaxihubClient, token: String, jobId: String, target: Target, options: PublishOptions, onProgress: (PublishProgress) -> Unit
    ): PublishOutcome {
       val job = try {
          client.job(token, jobId)
@@ -207,20 +220,29 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
          )
       }
       log().info("A ${describe(job.dryRun)} of ${target.id} is already running on taxihub (job $jobId). Waiting for it")
-      return if (options.wait) waitFor(client, token, jobId, target, options, onStep) else PublishOutcome.Accepted(jobId, target.packagePage)
+      return if (options.wait) waitFor(client, token, jobId, target, options, onProgress) else PublishOutcome.Accepted(jobId, target.packagePage)
    }
 
    private fun describe(dryRun: Boolean) = if (dryRun) "dry run" else "publish"
 
    private fun waitFor(
-      client: TaxihubClient, token: String, jobId: String, target: Target, options: PublishOptions, onStep: (JobStep) -> Unit
+      client: TaxihubClient, token: String, jobId: String, target: Target, options: PublishOptions, onProgress: (PublishProgress) -> Unit
    ): PublishOutcome {
       val deadline = Instant.now().plus(options.timeout)
-      val stepStates = mutableMapOf<String, String>()
+      // A step keeps its state from the last attempt until the hub runs it again, with a new start time
+      val stepStates = mutableMapOf<String, Pair<String, Instant?>>()
+      var retryShownFor = 0
       while (true) {
          val job = poll(client, token, jobId)
          job?.steps?.forEach { step ->
-            if (step.state != JobStep.PENDING && stepStates.put(step.name, step.state) != step.state) onStep(step)
+            val state = step.state to step.startedAt
+            if (step.state != JobStep.PENDING && stepStates.put(step.name, state) != state) onProgress(PublishProgress.Step(step))
+         }
+         val error = job?.error
+         // A job queued with an error failed an attempt, and waits for the next
+         if (job?.state == JobState.Queued.wireValue && error != null && job.attempt > retryShownFor) {
+            retryShownFor = job.attempt
+            onProgress(PublishProgress.Retrying(job.attempt, maxAttempts(job), error))
          }
          when (job?.state) {
             JobState.Succeeded.wireValue -> return if (job.dryRun) PublishOutcome.DryRunPassed else PublishOutcome.Published(target.versionPage)
@@ -235,6 +257,14 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
          }
          Thread.sleep(minOf(remaining, POLL_INTERVAL).toMillis())
       }
+   }
+
+   /**
+    * How many attempts the hub makes at [job]. The job doesn't say, but its claim step's note does: "attempt 1 of 3"
+    */
+   private fun maxAttempts(job: JobStatusResponse): Int? {
+      val note = job.steps.firstOrNull { it.name == "claim" }?.message ?: return null
+      return Regex("""attempt \d+ of (\d+)""").find(note)?.groupValues?.get(1)?.toIntOrNull()
    }
 
    /** The job, or null when the hub couldn't answer this time */

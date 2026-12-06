@@ -75,6 +75,45 @@ class PublishSmokeIT {
    }
 
    @Test
+   fun `says when taxihub will try a failed job again`(cli: TaxiCli) {
+      val first = Instant.parse("2026-12-06T10:00:00Z")
+      val second = first.plusSeconds(30)
+      fun attempt(state: String, number: Int, error: JobError?, vararg steps: JobStep) = JobStatusResponse(
+         id = "job-1", state = state, attempt = number, `package` = "demo/pub", version = "0.1.0",
+         createdAt = first, error = error, steps = steps.toList()
+      )
+      val jobs = listOf(
+         attempt(
+            "queued", 1, JobError("CLONE_FAILED", "Could not clone", true),
+            JobStep("claim", JobStep.SUCCEEDED, first, message = "attempt 1 of 3"),
+            JobStep("clone", JobStep.FAILED, first, message = "CLONE_FAILED: Could not clone"),
+            JobStep("cleanup", JobStep.SUCCEEDED, first),
+         ),
+         attempt(
+            "succeeded", 2, null,
+            JobStep("claim", JobStep.SUCCEEDED, second, message = "attempt 2 of 3"),
+            JobStep("clone", JobStep.SUCCEEDED, second),
+            JobStep("cleanup", JobStep.SUCCEEDED, second),
+         ),
+      )
+      FakeHub(jobs = jobs).use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         cli.taxi("publish", dir = project, env = token).shouldSucceed().stdout.shouldContain(
+            """
+            ✓ claim
+            ✗ clone: CLONE_FAILED: Could not clone
+            ✓ cleanup
+            ↻ attempt 1 of 3 failed (CLONE_FAILED). taxihub will try again after a pause, which can be a few minutes
+            ✓ claim
+            ✓ clone
+            ✓ cleanup
+            Published demo/pub 0.1.0
+            """.trimIndent()
+         )
+      }
+   }
+
+   @Test
    fun `--dry-run asks taxihub to check the version without recording it`(cli: TaxiCli) {
       FakeHub(jobs = listOf(job("succeeded", "compile", dryRun = true))).use { hub ->
          val (project, _) = cli.gitProject(hub)

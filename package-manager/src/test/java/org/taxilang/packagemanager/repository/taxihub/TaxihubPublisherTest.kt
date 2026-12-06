@@ -64,7 +64,12 @@ class TaxihubPublisherTest {
       options: PublishOptions = PublishOptions(timeout = Duration.ofSeconds(10)),
       project: TaxiPackageProject = project()
    ): PublishOutcome {
-      return TaxihubPublisher(environment).publish(project, repo.root, options) { step -> steps.add("${step.name} ${step.state}") }
+      return TaxihubPublisher(environment).publish(project, repo.root, options) { progress ->
+         when (progress) {
+            is PublishProgress.Step -> steps.add("${progress.step.name} ${progress.step.state}")
+            is PublishProgress.Retrying -> steps.add("retrying after attempt ${progress.attempt} of ${progress.maxAttempts}: ${progress.error.code}")
+         }
+      }
    }
 
    @Test
@@ -161,6 +166,44 @@ class TaxihubPublisherTest {
       val failure = shouldThrow<PublishJobFailedException> { publish() }
       failure.error!!.detail["diagnostics"].shouldBe(listOf(diagnostic))
       steps.shouldContainExactly("compile failed")
+   }
+
+   @Test
+   fun `says when the hub will try a failed job again, and shows the steps of the next attempt`() {
+      val first = Instant.parse("2026-12-06T10:00:00Z")
+      val second = first.plusSeconds(30)
+      val cloneFailed = JobError("CLONE_FAILED", "Could not clone", true)
+      fun attempt(state: String, attempt: Int, error: JobError?, vararg steps: JobStep) = JobStatusResponse(
+         id = "job-1", state = state, attempt = attempt, `package` = "acme/orders", version = "1.2.0",
+         createdAt = first, error = error, steps = steps.toList()
+      )
+      hub.publish = Answer(202, PublishAccepted("job-1", "/v1/jobs/job-1"))
+      hub.jobs += Answer(
+         200, attempt(
+            "queued", 1, cloneFailed,
+            JobStep("claim", "succeeded", first, message = "attempt 1 of 3"), JobStep("clone", "failed", first), JobStep("cleanup", "succeeded", first)
+         )
+      )
+      // The second attempt has claimed the job, but not yet run the other steps again
+      hub.jobs += Answer(
+         200, attempt(
+            "running", 2, null,
+            JobStep("claim", "succeeded", second, message = "attempt 2 of 3"), JobStep("clone", "failed", first), JobStep("cleanup", "succeeded", first)
+         )
+      )
+      hub.jobs += Answer(
+         200, attempt(
+            "succeeded", 2, null,
+            JobStep("claim", "succeeded", second, message = "attempt 2 of 3"), JobStep("clone", "succeeded", second), JobStep("cleanup", "succeeded", second)
+         )
+      )
+
+      publish().shouldBeInstanceOf<PublishOutcome.Published>()
+      steps.shouldContainExactly(
+         "claim succeeded", "clone failed", "cleanup succeeded",
+         "retrying after attempt 1 of 3: CLONE_FAILED",
+         "claim succeeded", "clone succeeded", "cleanup succeeded",
+      )
    }
 
    @Test
