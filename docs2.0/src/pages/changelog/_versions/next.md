@@ -1,18 +1,20 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-12-04
+releaseDate: 2026-12-07
 title: next release notes
 ---
 ## next
-2026-12-04
+2026-12-07
 
 * feat(cli)!: publish to taxihub, and remove Nexus support ([a9ff438](https://gitlab.com/taxi-lang/taxi-lang/commit/a9ff43881e67539263c04cc503bf11b9efe42b39))
 
 
 ### Bug Fixes
 
+* **ci:** get the native taxi CLI builds passing again ([f52129f](https://gitlab.com/taxi-lang/taxi-lang/commit/f52129fe45fa801b7edb6654fbcf9b15448e9c90))
 * **cli:** land the smoke tests and plain-language errors on develop, and update the CLI docs (ORBI-36) ([65f0769](https://gitlab.com/taxi-lang/taxi-lang/commit/65f0769a6480a1b933364faa2c8eb59af6bc566a))
+* **cli:** publish checks RDF like build, and CLI fixes from the FIBO run (ORBI-73) ([774a431](https://gitlab.com/taxi-lang/taxi-lang/commit/774a43102b1ea8dfd9f97605bc243a2ecc3bf090))
 * **compiler:** apply @Format declared in a type extension (ORBI-109) ([7be5286](https://gitlab.com/taxi-lang/taxi-lang/commit/7be528603eb56aedb7340632774fc42505e5554c))
 * **compiler:** apply synonyms declared in enum extensions (ORBI-54) ([00fbaf3](https://gitlab.com/taxi-lang/taxi-lang/commit/00fbaf30890256cd0b5af6ce114867366f182afd))
 * **core:** don't render a trailing dot for an argument reference with no path ([95fb219](https://gitlab.com/taxi-lang/taxi-lang/commit/95fb2192a6976440a40ad5d322e5d989839d4bf2))
