@@ -2,7 +2,6 @@ package lang.taxi.cli.commands
 
 import com.beust.jcommander.Parameter
 import com.beust.jcommander.Parameters
-import com.orbitalhq.taxihub.contract.JobError
 import lang.taxi.CompilationError
 import lang.taxi.cli.CliOptions
 import lang.taxi.cli.CommandFailedException
@@ -44,7 +43,7 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
    )
    var tag: String? = null
 
-   @Parameter(names = ["--repository"], description = "The https URL taxihub clones, instead of the origin remote")
+   @Parameter(names = ["--repository"], description = "The URL taxihub clones, instead of the origin remote. https, or what the hub allows, eg: http or file://")
    var repository: String? = null
 
    @Parameter(names = ["--no-wait"], description = "Don't wait for taxihub to finish. Prints the job's id instead")
@@ -60,10 +59,9 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
       if (dryRun && noWait) {
          throw UsageException("--dry-run and --no-wait can't be used together: a dry run's result is only known by waiting for it.", name)
       }
-      val publishOptions = PublishOptions(parseTimeout(timeout), tag, repository, dryRun, wait = !noWait)
-      if (!skipLocalBuild) {
-         compileProject(environment)
-      }
+      // The lock file of the project's RDF files was checked against the working tree, so it must be committed too
+      val lockFile = if (skipLocalBuild) null else compileProject(environment, LockFileUse.REQUIRE_CURRENT).lockFile
+      val publishOptions = PublishOptions(parseTimeout(timeout), tag, repository, dryRun, wait = !noWait, requiredFiles = listOfNotNull(lockFile))
 
       val printer = PublishProgressPrinter(inPlace = Terminals.isInteractive, quiet = options.quietMode)
       val outcome = try {
@@ -85,22 +83,21 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
    /** One line for each of the compiler's messages in a failed job's error */
    private fun compileErrors(e: PublishException, projectRoot: Path): String {
       val error = (e as? PublishJobFailedException)?.error ?: return ""
-      return hubCompileErrors(error).joinToString("") { "\n  " + CompilerMessages.format(it, projectRoot) }
-   }
-
-   /** The compiler's messages in a failed job's error. The hub's API jar has no type for them */
-   private fun hubCompileErrors(error: JobError): List<CompilationError> {
-      val diagnostics = (error.detail["diagnostics"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-      return diagnostics.map { diagnostic ->
-         CompilationError(
-            line = (diagnostic["line"] as? Number)?.toInt() ?: 0,
-            char = (diagnostic["char"] as? Number)?.toInt() ?: 0,
-            detailMessage = diagnostic["message"].toString(),
-            sourceName = diagnostic["sourceName"]?.toString(),
-            severity = Severity.entries.firstOrNull { it.name == diagnostic["severity"] } ?: Severity.ERROR,
-         )
+      return TaxihubPublisher.compileDiagnostics(error).joinToString("") { diagnostic ->
+         // A message about a dependency names the package its file is in
+         val inPackage = diagnostic["package"]?.let { "$it: " } ?: ""
+         "\n  " + inPackage + CompilerMessages.format(compilationError(diagnostic), projectRoot)
       }
    }
+
+   /** One of the compiler's messages in a failed job's error */
+   private fun compilationError(diagnostic: Map<*, *>) = CompilationError(
+      line = (diagnostic["line"] as? Number)?.toInt() ?: 0,
+      char = (diagnostic["char"] as? Number)?.toInt() ?: 0,
+      detailMessage = diagnostic["message"].toString(),
+      sourceName = diagnostic["sourceName"]?.toString(),
+      severity = Severity.entries.firstOrNull { it.name == diagnostic["severity"] } ?: Severity.ERROR,
+   )
 
    /** Reads a timeout such as `90s`, `10m` or `1h` */
    private fun parseTimeout(value: String): Duration {

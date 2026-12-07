@@ -154,7 +154,10 @@ taxihub has some rules for the projects it accepts. `taxi publish` checks these 
 
 * The `name` is `organisation/name`, in lower-case letters, digits and `-` (the organisation may also contain `.`), with up to 64 characters in each part.
 * The `version` is a semantic version, like `1.2.0` or `1.2.0-rc.1`.
-* The repository URL is an https URL that taxihub can reach.
+* The repository URL is one taxihub can clone, with no username or password in it.
+
+The repository is usually an https URL. Whether a hub also accepts http, `file://` or a private host is the hub's own setting,
+so `taxi publish` leaves that to the hub, which says why when it refuses one. A taxihub run for local development can allow them.
 
 taxihub checks the rest when it clones the tag, and reports it as the reason publishing failed:
 
@@ -222,13 +225,32 @@ Published acme/orders 1.2.0
 
 Before it calls taxihub, `taxi publish`:
 
-* compiles the project, as `taxi build` does
+* compiles the project, as `taxi build` does. For a project with [RDF / OWL files](/docs/other-api-specs/rdf-owl), it runs the same checks
+  on them as `taxi build`, with one difference: it doesn't write the lock file. taxihub publishes the files committed under the tag,
+  so if the lock file is missing, isn't committed, or doesn't hold the names the RDF files give now, `taxi publish` stops and asks you to run
+  `taxi build`, then commit the lock file and tag that commit
 * reads the URL of the repository from the `origin` remote, in its https form (`git@github.com:acme/orders.git` becomes `https://github.com/acme/orders`)
 * checks no tracked file in the project's directory has uncommitted changes. Untracked files, and changes elsewhere in the repository, are ignored
 
 It doesn't check the tag has been pushed: taxihub clones the tag, and says so if it isn't there, or is on a different commit.
 
 Then it waits for taxihub to finish, and prints each step as taxihub finishes it.
+
+Some failures, such as a clone that fails because the git host is briefly unreachable, are worth another go. taxihub tries
+the job again after a pause, which grows with each attempt and can be a few minutes. `taxi publish` says so, and keeps
+waiting:
+
+```text
+✓ claim
+✗ clone: CLONE_FAILED: …
+✓ cleanup
+↻ attempt 1 of 3 failed (CLONE_FAILED). taxihub will try again after a pause, which can be a few minutes
+✓ claim
+✓ clone
+…
+```
+
+If the last attempt fails too, `taxi publish` fails with the last attempt's error. To wait longer, use `--timeout`.
 The project can be in a subdirectory of the repository (`path` is the directory holding `taxi.conf`).
 
 Running `taxi publish` again for a version that's already published from the same commit isn't an error. It prints `Already published`.
@@ -241,10 +263,10 @@ The command exits with `0` when the version is published (or was already), or a 
 |:-------------------------|:----------------------------------------------------------------------------------------|
 | `--dry-run`              | Ask taxihub to run every check, but record nothing                                      |
 | `--tag <name>`           | Publish this tag, instead of `v<version>` or `<version>`. It must be on the current commit |
-| `--repository <url>`     | The https URL taxihub clones, instead of the `origin` remote                            |
+| `--repository <url>`     | The URL taxihub clones, instead of the `origin` remote. https, or what the hub allows, eg: http or `file://` |
 | `--no-wait`              | Don't wait for taxihub to finish. Prints the job's id and the package's page instead    |
 | `--timeout <time>`       | How long to wait for taxihub: a number of seconds, minutes or hours, eg: `90s`, `10m` or `1h`. The default is `5m` |
-| `--skip-local-build`     | Don't compile the project before publishing                                             |
+| `--skip-local-build`     | Don't compile the project before publishing. This also skips the checks on its RDF files |
 
 `--dry-run` and `--no-wait` can't be used together.
 
@@ -266,7 +288,9 @@ If that one is a dry run and yours isn't (or the other way round), it stops, and
 | taxihub refused the request (HTTP 401)                     | The token is wrong or has expired. Create a new one                                                |
 | taxihub refused the request (HTTP 403)                     | Claim the namespace on the hub, or use a token scoped to the package                              |
 | … already exists at commit …                               | A published version can't be replaced. Publish a new version                                       |
-| COMPILE_FAILED                                             | The compiler's messages follow, as `taxi build` prints them                                        |
+| The lock file … doesn't exist yet, or doesn't hold the names the RDF files give now | Run `taxi build`, commit the lock file, and tag that commit |
+| Build failed: the RDF files change names that … records    | The RDF files remove or rename terms. See [Keeping names stable](/docs/other-api-specs/rdf-owl#keeping-names-stable) |
+| COMPILE_FAILED                                             | The compiler's messages follow, as `taxi build` prints them. A message about a dependency starts with the dependency's name and version: its maintainers have to fix it, or you can depend on another version |
 | TAG_NOT_FOUND                                              | The tag hasn't been pushed to the repository taxihub clones                                        |
 | TAG_SHA_MISMATCH                                           | The tag was moved after it was pushed. Fetch the tags, and check out the tag that was pushed       |
 

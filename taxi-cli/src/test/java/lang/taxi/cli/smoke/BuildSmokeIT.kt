@@ -18,9 +18,10 @@ class BuildSmokeIT {
    @Test
    fun `compiles a project`(cli: TaxiCli) {
       val project = cli.sample("references-std-lib")
-      cli.taxi("build", dir = project)
-         .shouldSucceed()
-         .output.shouldContain("Compilation succeeded")
+      val result = cli.taxi("build", dir = project).shouldSucceed()
+      result.output.shouldContain("Compilation succeeded")
+      // Most projects have no generators, so there's nothing to say about them
+      result.output.shouldNotContain("generated")
    }
 
    @Test
@@ -153,6 +154,28 @@ class BuildSmokeIT {
    }
 
    @Test
+   fun `a profile can't read environment variables or other files`(cli: TaxiCli) {
+      val project = rdfProject(cli, "fi:Bond a owl:Class .")
+      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\ndefaultNamespace: \${SMOKE_SECRET}")
+      val result = cli.taxi("build", dir = project, env = mapOf("SMOKE_SECRET" to "s3cr3t")).shouldFail(1)
+      result.stderr.shouldContain("Build failed: Can't read the import profile")
+      result.output.shouldNotContain("s3cr3t")
+
+      project.resolve("rdf/ontology-import.conf").writeText("include file(\"${project.resolve("taxi.conf")}\")")
+      cli.taxi("build", dir = project).shouldFail(1)
+         .stderr.shouldContain("can't include other files or URLs")
+   }
+
+   @Test
+   fun `a lock file outside the project fails the build`(cli: TaxiCli) {
+      val project = rdfProject(cli, "fi:Bond a owl:Class .")
+      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"../../outside.lock.json\"")
+      cli.taxi("build", dir = project).shouldFail(1)
+         .stderr.shouldContain("is outside the project")
+      project.resolve("../outside.lock.json").shouldNotExist()
+   }
+
+   @Test
    fun `fails when the RDF files remove a name the lock file records, unless the profile allows it`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
       cli.taxi("build", dir = project).shouldSucceed()
@@ -220,6 +243,43 @@ class BuildSmokeIT {
       result.stderr.shouldContain("https://ontology.acme.example/fi/hasParty")
       result.stderr.shouldContain("RANGE_MISSING: ")
       result.stderr.shouldContain("https://ontology.acme.example/fi/hasCode")
+      // DOMAIN_MISSING already says no concept takes part in hasParty, so the compiler's warning isn't shown too
+      result.stderr.shouldNotContain("No concept takes part in relationship")
+      result.stdout.shouldContain("Compilation succeeded\n")
+   }
+
+   @Test
+   fun `shows a dependency's errors, but not its warnings`(cli: TaxiCli) {
+      val library = cli.project("lib") {
+         taxiConf(name = "demo/lib")
+         file(
+            "src/lib.taxi", """
+            namespace demo.lib
+            type CustomerId inherits String
+            concept Issuer { CustomerId }
+            relationship isIssuedBy -> Issuer[]
+         """
+         )
+      }
+      cli.taxi("install", dir = library).shouldSucceed()
+         .output.shouldContain("No concept takes part in relationship isIssuedBy")
+      val app = cli.project("app") {
+         taxiConf(name = "demo/app", more = "dependencies: { demo/lib: 0.1.0 }")
+         file("src/app.taxi", "import demo.lib.CustomerId\nmodel Customer { id : CustomerId }")
+      }
+      val result = cli.taxi("build", dir = app).shouldSucceed()
+      result.output.shouldNotContain("No concept takes part")
+      result.stdout.shouldContain("Compilation succeeded\n")
+
+      val installedSource = cli.home.resolve(".taxi/repository/demo/lib/0.1.0/bundle/src/lib.taxi")
+      // Installed files are read-only
+      installedSource.toFile().setWritable(true)
+      installedSource.writeText(installedSource.text() + "\ntype Broken inherits Strng\n")
+      val broken = cli.taxi("build", dir = app).shouldFail(1)
+      broken.stderr.shouldContain("$installedSource:")
+      broken.stderr.shouldContain("error: Strng is not a defined type")
+      broken.output.shouldNotContain("No concept takes part")
+      broken.stderr.trim().lines().last().shouldBe("Build failed: 1 error")
    }
 
    private fun rdfProject(cli: TaxiCli, turtle: String) = cli.project {

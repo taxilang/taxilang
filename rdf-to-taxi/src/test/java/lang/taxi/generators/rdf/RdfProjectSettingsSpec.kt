@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import lang.taxi.utils.PathGlob
 import org.eclipse.rdf4j.rio.RDFFormat
 import java.nio.file.Files
@@ -92,6 +93,71 @@ class RdfProjectSettingsSpec : DescribeSpec({
 
          RdfProjectSettings.find(PathGlob(projectRoot, "ontology/fi.ttl")).lockFile shouldBe
             projectRoot.resolve("ontology").resolve(NameLock.DEFAULT_FILE_NAME)
+      }
+   }
+
+   describe("keeping to the project's directory") {
+      fun project(): Path {
+         val projectRoot = Files.createTempDirectory("rdf-project")
+         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
+         rdfFile(projectRoot, "rdf/fi.ttl")
+         return projectRoot
+      }
+
+      it("refuses a lock file the profile names outside the project, before reading it") {
+         listOf("../../outside.lock.json", "/etc/outside.lock.json").forEach { lockFile ->
+            val projectRoot = project()
+            projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").writeText("""lockFile: "$lockFile"""")
+            shouldThrow<RdfImportException> { RdfProjectSettings.find(PathGlob(projectRoot, "rdf/*.ttl")) }
+               .message.shouldContain("is outside the project")
+         }
+      }
+
+      it("refuses a lock file that is a link to a file outside the project") {
+         val projectRoot = project()
+         val outside = Files.createTempFile("outside", ".json")
+         Files.createSymbolicLink(projectRoot.resolve("rdf/${NameLock.DEFAULT_FILE_NAME}"), outside)
+         shouldThrow<RdfImportException> { RdfProjectSettings.find(PathGlob(projectRoot, "rdf/*.ttl")) }
+            .message.shouldContain("is outside the project")
+      }
+
+      it("refuses a profile outside the project, when the RDF files are outside it") {
+         val parent = Files.createTempDirectory("rdf-parent")
+         rdfFile(parent, "shared/fi.ttl")
+         parent.resolve("shared/${RdfProjectSettings.PROFILE_FILE_NAME}").writeText("""defaultNamespace: "shared"""")
+         val projectRoot = parent.resolve("project").createDirectories()
+         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
+         shouldThrow<RdfImportException> { RdfProjectSettings.find(PathGlob(projectRoot, "../shared/*.ttl")) }
+            .message.shouldContain("The import profile")
+      }
+
+      it("accepts a lock file in another directory of the project") {
+         val projectRoot = project()
+         projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").writeText("""lockFile: "../locks/names.lock.json"""")
+         RdfProjectSettings.find(PathGlob(projectRoot, "rdf/*.ttl")).lockFile.normalize() shouldBe projectRoot.resolve("locks/names.lock.json")
+      }
+   }
+
+   describe("reading a profile on its own") {
+      it("doesn't resolve a setting from an environment variable or a system property") {
+         val variable = System.getenv().keys.first { it.matches(Regex("[A-Z_]+")) }
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${$variable}") }
+            .message.shouldContain("Can't read the import profile")
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${user.home}") }
+         // A setting can still refer to another in the profile
+         RdfImportProfile.parse("ns: \"acme\"\ndefaultNamespace: \${ns}").defaultNamespace shouldBe "acme"
+      }
+
+      it("refuses to include other files or URLs") {
+         val other = Files.createTempFile("other", ".conf")
+         other.writeText("defaultNamespace: included")
+         listOf("include file(\"$other\")", "include \"$other\"", "include url(\"${other.toUri()}\")", "include classpath(\"reference.conf\")")
+            .forEach { include ->
+               val profileFile = Files.createTempDirectory("profile").resolve(RdfProjectSettings.PROFILE_FILE_NAME)
+               profileFile.writeText(include)
+               shouldThrow<RdfImportException> { RdfImportProfile.load(profileFile) }
+                  .message.shouldContain("can't include other files or URLs")
+            }
       }
    }
 

@@ -202,6 +202,9 @@ taxi build
 This command invokes the taxi compiler to validate your taxi code, and invokes any language generators configured.  (See [Plugins](/docs/taxi-cli/plugins).)
 If no plugins are configured, no code will be emitted, but the project is still compiled, ensuring no syntactic errors exist.
 
+The compiler's errors and warnings about the project's own files are printed. For the files of its dependencies, only
+errors are printed: a dependency's warnings are for whoever maintains it, and the project can't do anything about them.
+
 If the project keeps RDF / OWL files, `taxi build` also updates their lock file, and fails if the files would
 rename or remove a name the lock file records. See [Using an RDF / OWL ontology](/docs/other-api-specs/rdf-owl#building-the-project).
 
