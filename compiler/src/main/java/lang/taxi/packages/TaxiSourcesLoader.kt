@@ -23,11 +23,21 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
       }
 
       /**
+       * The Taxi transpiled from the files [project] keeps in other formats, by every [SourceTranspiler] on the
+       * classpath. Loading a project's sources calls this; it's public so anything else that loads a project
+       * (eg, a package registry) transpiles it the same way.
+       *
+       * Throws what a transpiler throws when the files can't be transpiled, or the project names files outside its
+       * directory (eg, `lang.taxi.generators.rdf.RdfImportException`), with a message saying which.
+       */
+      fun transpile(project: TaxiPackageProject): List<SourceCode> = transpilers.flatMap { it.transpile(project) }
+
+      /**
        * The project's `.taxi` files under [sourceRoot], and the Taxi transpiled from its other files
        * (see [SourceTranspiler]).
        */
       private fun projectSources(project: TaxiPackageProject, sourceRoot: Path): List<SourceCode> {
-         val sources = TaxiSourcesLoader(sourceRoot).load() + transpilers.flatMap { it.transpile(project) }
+         val sources = TaxiSourcesLoader(sourceRoot).load() + transpile(project)
          if (sources.isEmpty()) {
             log().warn("No sources were found at $sourceRoot.")
          }
