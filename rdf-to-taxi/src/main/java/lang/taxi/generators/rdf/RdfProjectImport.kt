@@ -57,6 +57,9 @@ data class RdfProjectImport(
        *
        * Null when there's nothing to convert or check: `taxi.conf` has no `@taxi/rdf` entry, or its glob matches
        * no files and there's no lock file.
+       *
+       * @throws RdfImportException when the files can't be converted, or the project names files outside its
+       *   directory (see [ProjectPaths])
        */
       fun of(project: TaxiPackageProject): RdfProjectImport? {
          val glob = project.additionalSources[SourcesTypes.RDF] ?: return null
@@ -65,10 +68,13 @@ data class RdfProjectImport(
             "The project ${project.name} names RDF files, but wasn't loaded from a taxi.conf file, so they can't be found"
          }
          val rdfFiles = PathGlob(projectRoot, glob)
+         // Checked before any file is read: see ProjectPaths
+         ProjectPaths.requireGlobInProject(SourcesTypes.RDF, rdfFiles)
          // A recursive glob also matches directories, which aren't RDF files
          val files = rdfFiles.mapEachDirectoryEntry { it }.keys
             .filter { it.isRegularFile() }
             .sorted()
+         files.forEach { file -> ProjectPaths.requireInProject(file, projectRoot) { "The RDF file $it (a symbolic link)" } }
          val settings = RdfProjectSettings.find(rdfFiles)
          if (files.isEmpty() && settings.lock == null) {
             return null

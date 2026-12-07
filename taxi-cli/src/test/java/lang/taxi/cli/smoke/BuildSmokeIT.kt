@@ -167,6 +167,16 @@ class BuildSmokeIT {
    }
 
    @Test
+   fun `RDF files named outside the project fail the build`(cli: TaxiCli) {
+      val project = cli.project {
+         file("taxi.conf", "name: demo/ontology\nversion: 0.1.0\nadditionalSources: { \"@taxi/rdf\" = \"../shared/*.ttl\" }")
+      }
+      project.resolveSibling("shared").createDirectories().resolve("fi.ttl").writeText(PREFIXES + "fi:Bond a owl:Class .")
+      cli.taxi("build", dir = project).shouldFail(1)
+         .stderr.shouldContain("The additionalSources entry \"@taxi/rdf\" = \"../shared/*.ttl\" in taxi.conf names files outside the project")
+   }
+
+   @Test
    fun `a lock file outside the project fails the build`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"../../outside.lock.json\"")

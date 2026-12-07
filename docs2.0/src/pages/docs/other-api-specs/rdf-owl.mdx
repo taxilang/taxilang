@@ -310,7 +310,9 @@ An `enums` or `collapse` entry that isn't in the ontology is an error, so stale 
 
 A profile is read on its own, as it travels with the package to whoever uses it. It can't `include` other files or URLs,
 and a `${...}` can only refer to another setting in the profile, not to an environment variable or system property.
-The profile and the lock file must both be in the project's directory.
+The profile and the lock file must both be in the project's directory, and so must the RDF files: an `@taxi/rdf` glob
+that's absolute, uses `..`, or reaches outside the project through a symbolic link fails the build, as does an RDF file
+that's a link to a file outside it.
 
 So is a namespace Taxi can't read, such as one with a Taxi keyword in it (`fibo.external`) or a `-`.
 
