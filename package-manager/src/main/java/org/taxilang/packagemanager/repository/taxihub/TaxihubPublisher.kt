@@ -35,6 +35,8 @@ data class PublishOptions(
    val dryRun: Boolean = false,
    /** Wait for the hub to finish. When false, return once the hub has accepted the request */
    val wait: Boolean = true,
+   /** Files the tagged commit must contain, eg: a lock file the local build checked */
+   val requiredFiles: List<Path> = emptyList(),
 )
 
 /** How a publish ended, when it didn't fail. Each [page] is a page on the hub for people to open */
@@ -49,6 +51,19 @@ sealed interface PublishOutcome {
 
    /** The hub accepted the request, and the caller chose not to wait for it */
    data class Accepted(val jobId: String, val page: String) : PublishOutcome
+}
+
+/** What happens on the hub while a publish waits for its job */
+sealed interface PublishProgress {
+   /** A step of the job started or finished */
+   data class Step(val step: JobStep) : PublishProgress
+
+   /**
+    * An attempt at the job failed, and the hub will try again after a pause.
+    * [attempt] is the attempt that failed, of [maxAttempts] (null when the hub didn't say how many it makes).
+    * [error] is why it failed.
+    */
+   data class Retrying(val attempt: Int, val maxAttempts: Int?, val error: JobError) : PublishProgress
 }
 
 /**
@@ -70,12 +85,12 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
    private val httpClient = ApacheClient()
 
    /**
-    * Publishes [project], whose taxi.conf is in [projectRoot]. [onStep] is called each time a step of the
-    * hub's job starts or finishes.
+    * Publishes [project], whose taxi.conf is in [projectRoot]. [onProgress] is called each time a step of the
+    * hub's job starts or finishes, and when the hub will try the job again.
     *
     * @throws PublishException when the project can't be published, or the hub refuses or fails to publish it
     */
-   fun publish(project: TaxiPackageProject, projectRoot: Path, options: PublishOptions, onStep: (JobStep) -> Unit = {}): PublishOutcome {
+   fun publish(project: TaxiPackageProject, projectRoot: Path, options: PublishOptions, onProgress: (PublishProgress) -> Unit = {}): PublishOutcome {
       val repository = project.publishToRepository ?: throw PublishException(
          "There's nowhere to publish to: taxi.conf has no publishToRepository setting.",
          """Add one, eg: publishToRepository: { name: taxihub, url: "https://hub.example.com" }"""
@@ -85,7 +100,7 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
          "taxihub won't accept the version '${project.version}': it isn't a semantic version (MAJOR.MINOR.PATCH, eg: 1.2.0).",
          "Change the version in taxi.conf, eg: taxi set-version 1.2.0"
       )
-      val checkout = GitCheckout.read(projectRoot, project.version, options.tag ?: CiEnvironment.tag(environment), options.repository)
+      val checkout = GitCheckout.read(projectRoot, project.version, options.tag ?: CiEnvironment.tag(environment), options.repository, options.requiredFiles)
       val request = validated(
          target, PublishRequest(project.version, checkout.repository, checkout.path, checkout.tag, checkout.commit, checkout.treeHash, options.dryRun)
       )
@@ -101,26 +116,30 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
       } catch (e: RequestRefusedException) {
          val runningJob = e.jobId
          if (e.code == HubProblem.JOB_IN_PROGRESS && runningJob != null) {
-            return join(client, token.value, runningJob, target, options, onStep)
+            return join(client, token.value, runningJob, target, options, onProgress)
          }
          throw PublishException(e.message.orEmpty(), publishRefusedHint(e, target, token))
       }
       log().debug("taxihub started job ${accepted.jobId}")
       return if (options.wait) {
-         waitFor(client, token.value, accepted.jobId, target, options, onStep)
+         waitFor(client, token.value, accepted.jobId, target, options, onProgress)
       } else {
          PublishOutcome.Accepted(accepted.jobId, target.packagePage)
       }
    }
 
    /**
-    * The request, checked with the hub's own rules. The package name is checked here too.
-    * Which git hosts a hub may clone from, and whether it accepts http, is each hub's own setting,
-    * so those are left for the hub to decide.
+    * The request, checked with the hub's own rules, so a request every hub would refuse fails before it's sent.
+    * The package name is checked here too.
+    *
+    * What a hub may clone from is each hub's own setting: whether it accepts http, private hosts and `file://`
+    * repositories, and which hosts it refuses. Those are all left for the hub to decide, and it says why when it
+    * refuses one.
     */
    private fun validated(target: Target, request: PublishRequest): PublishRequest {
+      val urlRules = RepositoryUrlRules(allowPrivateHosts = true, allowFileRepositories = true, deniedHosts = emptyList())
       val validated = try {
-         PublishRequestRules.validate(target.name.organisation, target.name.name, request, RepositoryUrlRules(allowPrivateHosts = true))
+         PublishRequestRules.validate(target.name.organisation, target.name.name, request, urlRules)
       } catch (e: HubProblemException) {
          val hint = when (e.problem.properties["field"]) {
             "repository" -> "Give the https URL taxihub should clone with --repository <url>."
@@ -184,7 +203,7 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
 
    /** Follows a job of the same version that was already running when this publish was asked for */
    private fun join(
-      client: TaxihubClient, token: String, jobId: String, target: Target, options: PublishOptions, onStep: (JobStep) -> Unit
+      client: TaxihubClient, token: String, jobId: String, target: Target, options: PublishOptions, onProgress: (PublishProgress) -> Unit
    ): PublishOutcome {
       val job = try {
          client.job(token, jobId)
@@ -203,20 +222,29 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
          )
       }
       log().info("A ${describe(job.dryRun)} of ${target.id} is already running on taxihub (job $jobId). Waiting for it")
-      return if (options.wait) waitFor(client, token, jobId, target, options, onStep) else PublishOutcome.Accepted(jobId, target.packagePage)
+      return if (options.wait) waitFor(client, token, jobId, target, options, onProgress) else PublishOutcome.Accepted(jobId, target.packagePage)
    }
 
    private fun describe(dryRun: Boolean) = if (dryRun) "dry run" else "publish"
 
    private fun waitFor(
-      client: TaxihubClient, token: String, jobId: String, target: Target, options: PublishOptions, onStep: (JobStep) -> Unit
+      client: TaxihubClient, token: String, jobId: String, target: Target, options: PublishOptions, onProgress: (PublishProgress) -> Unit
    ): PublishOutcome {
       val deadline = Instant.now().plus(options.timeout)
-      val stepStates = mutableMapOf<String, String>()
+      // A step keeps its state from the last attempt until the hub runs it again, with a new start time
+      val stepStates = mutableMapOf<String, Pair<String, Instant?>>()
+      var retryShownFor = 0
       while (true) {
          val job = poll(client, token, jobId)
          job?.steps?.forEach { step ->
-            if (step.state != JobStep.PENDING && stepStates.put(step.name, step.state) != step.state) onStep(step)
+            val state = step.state to step.startedAt
+            if (step.state != JobStep.PENDING && stepStates.put(step.name, state) != state) onProgress(PublishProgress.Step(step))
+         }
+         val error = job?.error
+         // A job queued with an error failed an attempt, and waits for the next
+         if (job?.state == JobState.Queued.wireValue && error != null && job.attempt > retryShownFor) {
+            retryShownFor = job.attempt
+            onProgress(PublishProgress.Retrying(job.attempt, maxAttempts(job), error))
          }
          when (job?.state) {
             JobState.Succeeded.wireValue -> return if (job.dryRun) PublishOutcome.DryRunPassed else PublishOutcome.Published(target.versionPage)
@@ -231,6 +259,14 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
          }
          Thread.sleep(minOf(remaining, POLL_INTERVAL).toMillis())
       }
+   }
+
+   /**
+    * How many attempts the hub makes at [job]. The job doesn't say, but its claim step's note does: "attempt 1 of 3"
+    */
+   private fun maxAttempts(job: JobStatusResponse): Int? {
+      val note = job.steps.firstOrNull { it.name == "claim" }?.message ?: return null
+      return Regex("""attempt \d+ of (\d+)""").find(note)?.groupValues?.get(1)?.toIntOrNull()
    }
 
    /** The job, or null when the hub couldn't answer this time */
@@ -251,7 +287,20 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
       val error = job.error ?: return PublishJobFailedException(
          null, "taxihub failed to publish ${target.id}, without saying why (job ${job.id}).", null
       )
-      return PublishJobFailedException(error, "taxihub failed to publish ${target.id}. ${error.code}: ${error.title}", jobErrorHints[error.code])
+      return PublishJobFailedException(error, "taxihub failed to publish ${target.id}. ${error.code}: ${error.title}", hint(error))
+   }
+
+   /** What to do about a failed job: who has to fix it depends on why it failed */
+   private fun hint(error: JobError): String? {
+      if (error.code != COMPILE_FAILED) return jobErrorHints[error.code]
+      // taxihub names the package of a diagnostic about a dependency, as `package` (org/name@version)
+      val dependencies = compileDiagnostics(error).mapNotNull { it["package"]?.toString() }.distinct()
+      return if (dependencies.isEmpty()) {
+         jobErrorHints[COMPILE_FAILED]
+      } else {
+         "The errors are in ${if (dependencies.size == 1) "the dependency" else "the dependencies"} ${dependencies.joinToString(", ")}, " +
+            "not in this project, so they're for its maintainers to fix. Depend on another version, then commit and tag the change before publishing again."
+      }
    }
 
    /** The package being published, and the hub it's published to */
@@ -274,10 +323,15 @@ class TaxihubPublisher(private val environment: Map<String, String> = System.get
 
    companion object {
       private val POLL_INTERVAL: Duration = Duration.ofSeconds(2)
+      private const val COMPILE_FAILED = "COMPILE_FAILED"
+
+      /** The compiler's messages in a COMPILE_FAILED job's error. The hub's API jar has no type for them */
+      fun compileDiagnostics(error: JobError): List<Map<*, *>> =
+         (error.detail["diagnostics"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
 
       /** What to do about a failed job, by its error's code. The hub's API jar has no constants for these codes */
       private val jobErrorHints = mapOf(
-         "COMPILE_FAILED" to "Fix the errors, commit, and tag the new commit before publishing again.",
+         COMPILE_FAILED to "Fix the errors, commit, and tag the new commit before publishing again.",
          "TAG_NOT_FOUND" to "Push the tag to the repository taxihub clones, eg: git push origin <tag>",
          "TAG_SHA_MISMATCH" to "The tag in the repository isn't the one in this checkout. Fetch the tags (git fetch --tags --force), " +
             "and check out the tag that was pushed, or tag a new version.",

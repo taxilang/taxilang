@@ -11,6 +11,7 @@ import com.orbitalhq.taxihub.contract.PublishAccepted
 import com.orbitalhq.taxihub.contract.PublishRequest
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.paths.shouldNotExist
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test
 import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.writeText
 
 /**
  * Publishes a project to a server started by the test that stands in for taxihub, from a git repository
@@ -73,6 +75,61 @@ class PublishSmokeIT {
    }
 
    @Test
+   fun `a job that fails to compile a dependency names it, and doesn't ask for this project to be fixed`(cli: TaxiCli) {
+      val diagnostic = mapOf(
+         "severity" to "ERROR", "message" to "Strin is not defined", "sourceName" to "src/lib.taxi", "line" to 2, "char" to 0,
+         "package" to "acme/lib@1.0.0"
+      )
+      val error = JobError("COMPILE_FAILED", "Compilation failed with 1 error(s)", false, mapOf("diagnostics" to listOf(diagnostic)))
+      FakeHub(jobs = listOf(job("failed", "clone", failedStep = "compile", error = error))).use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         val result = cli.taxi("publish", dir = project, env = token).shouldFail(1)
+         result.stderr.shouldContain("\n  acme/lib@1.0.0: src/lib.taxi:2:1: error: Strin is not defined")
+         result.stderr.shouldContain("The errors are in the dependency acme/lib@1.0.0, not in this project")
+         result.stderr.shouldNotContain("Fix the errors")
+      }
+   }
+
+   @Test
+   fun `says when taxihub will try a failed job again`(cli: TaxiCli) {
+      val first = Instant.parse("2026-12-06T10:00:00Z")
+      val second = first.plusSeconds(30)
+      fun attempt(state: String, number: Int, error: JobError?, vararg steps: JobStep) = JobStatusResponse(
+         id = "job-1", state = state, attempt = number, `package` = "demo/pub", version = "0.1.0",
+         createdAt = first, error = error, steps = steps.toList()
+      )
+      val jobs = listOf(
+         attempt(
+            "queued", 1, JobError("CLONE_FAILED", "Could not clone", true),
+            JobStep("claim", JobStep.SUCCEEDED, first, message = "attempt 1 of 3"),
+            JobStep("clone", JobStep.FAILED, first, message = "CLONE_FAILED: Could not clone"),
+            JobStep("cleanup", JobStep.SUCCEEDED, first),
+         ),
+         attempt(
+            "succeeded", 2, null,
+            JobStep("claim", JobStep.SUCCEEDED, second, message = "attempt 2 of 3"),
+            JobStep("clone", JobStep.SUCCEEDED, second),
+            JobStep("cleanup", JobStep.SUCCEEDED, second),
+         ),
+      )
+      FakeHub(jobs = jobs).use { hub ->
+         val (project, _) = cli.gitProject(hub)
+         cli.taxi("publish", dir = project, env = token).shouldSucceed().stdout.shouldContain(
+            """
+            ✓ claim
+            ✗ clone: CLONE_FAILED: Could not clone
+            ✓ cleanup
+            ↻ attempt 1 of 3 failed (CLONE_FAILED). taxihub will try again after a pause, which can be a few minutes
+            ✓ claim
+            ✓ clone
+            ✓ cleanup
+            Published demo/pub 0.1.0
+            """.trimIndent()
+         )
+      }
+   }
+
+   @Test
    fun `--dry-run asks taxihub to check the version without recording it`(cli: TaxiCli) {
       FakeHub(jobs = listOf(job("succeeded", "compile", dryRun = true))).use { hub ->
          val (project, _) = cli.gitProject(hub)
@@ -110,6 +167,16 @@ class PublishSmokeIT {
    }
 
    @Test
+   fun `--repository can be a file URL, which the hub decides whether to accept`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, origin = null)
+         val url = project.toUri().toString().removeSuffix("/")
+         cli.taxi("publish", "--repository", url, dir = project, env = token).shouldSucceed()
+         json.readValue<PublishRequest>(hub.requests.first().body).repository.shouldBe("file://" + project.toUri().path.removeSuffix("/"))
+      }
+   }
+
+   @Test
    fun `--no-wait returns once taxihub has accepted the request`(cli: TaxiCli) {
       FakeHub().use { hub ->
          val (project, _) = cli.gitProject(hub)
@@ -141,6 +208,66 @@ class PublishSmokeIT {
          cli.taxi("publish", "--skip-local-build", dir = project, env = token).shouldSucceed()
             .output.shouldNotContain("Compilation")
          hub.requests.first().toString().shouldBe("POST /v1/packages/demo/pub/versions")
+      }
+   }
+
+   @Test
+   fun `checks the RDF files as taxi build does, and publishes when the lock file is up to date`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val project = cli.rdfGitProject(hub, "fi:Bond a owl:Class .")
+         val lockBefore = project.resolve("rdf/ontology-import.lock.json").text()
+         cli.taxi("publish", "--tag", "v0.1.0-locked", dir = project, env = token).shouldSucceed()
+            .stdout.shouldContain("Published demo/pub 0.1.0")
+         project.resolve("rdf/ontology-import.lock.json").text().shouldBe(lockBefore)
+      }
+   }
+
+   @Test
+   fun `won't publish RDF files whose lock file is missing or out of date, and doesn't write it`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+            file("rdf/fi.ttl", RDF_PREFIXES + "fi:Bond a owl:Class .")
+         }
+         val missing = cli.taxi("publish", dir = project, env = token).shouldFail(1)
+         missing.stderr.shouldContain("The lock file rdf/ontology-import.lock.json doesn't exist yet.")
+         missing.stderr.shouldContain("Run taxi build to write it, then commit it and tag the commit before publishing.")
+         project.resolve("rdf/ontology-import.lock.json").shouldNotExist()
+
+         // A term added since the lock file was written
+         cli.taxi("build", dir = project).shouldSucceed()
+         val lock = project.resolve("rdf/ontology-import.lock.json").text()
+         project.resolve("rdf/fi.ttl").writeText(RDF_PREFIXES + "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
+         commitAndTag(project, tag = "v0.1.0-stale")
+         cli.taxi("publish", "--tag", "v0.1.0-stale", dir = project, env = token).shouldFail(1)
+            .stderr.shouldContain("The lock file rdf/ontology-import.lock.json doesn't hold the names the RDF files give now (1 change).")
+         project.resolve("rdf/ontology-import.lock.json").text().shouldBe(lock)
+         hub.requests.shouldBeEmpty()
+      }
+   }
+
+   @Test
+   fun `won't publish when the lock file is up to date but isn't committed`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+            file("rdf/fi.ttl", RDF_PREFIXES + "fi:Bond a owl:Class .")
+         }
+         cli.taxi("build", dir = project).shouldSucceed()
+         val result = cli.taxi("publish", dir = project, env = token).shouldFail(1)
+         result.stderr.shouldContain("rdf/ontology-import.lock.json isn't in the tagged commit (v0.1.0), so taxihub wouldn't get it.")
+         hub.requests.shouldBeEmpty()
+      }
+   }
+
+   @Test
+   fun `won't publish RDF files that remove a name the lock file records`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val project = cli.rdfGitProject(hub, "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
+         project.resolve("rdf/fi.ttl").writeText(RDF_PREFIXES + "fi:Bond a owl:Class .")
+         commitAndTag(project, tag = "v0.1.0-removed")
+         val result = cli.taxi("publish", "--tag", "v0.1.0-removed", dir = project, env = token).shouldFail(1)
+         result.stderr.shouldContain("REMOVED https://ontology.acme.example/fi/Loan acme.fi.Loan (no longer emitted)")
+         result.stderr.shouldContain("To publish anyway, set allowBreakingChanges: true in rdf/ontology-import.conf, run taxi build")
+         hub.requests.shouldBeEmpty()
       }
    }
 
@@ -185,22 +312,44 @@ class PublishSmokeIT {
       tag: String = "v0.1.0",
       origin: String? = ORIGIN,
       source: String = "type Foo inherits String",
+      moreConf: String = "",
+      files: ProjectFiles.() -> Unit = {},
    ): Pair<Path, RevCommit> {
       val project = project {
-         taxiConf(name = "demo/pub", more = """publishToRepository: { name: taxihub, url: "${hub.url}" }""")
+         taxiConf(name = "demo/pub", more = """publishToRepository: { name: taxihub, url: "${hub.url}" }""" + "\n" + moreConf)
          file("src/a.taxi", source)
+         // taxi writes its debug log there, which would otherwise be an uncommitted change
+         file(".gitignore", ".taxi/\n")
+         files()
       }
+      return project to commitAndTag(project, tag, origin)
+   }
+
+   /** Commits everything in [project] (creating the git repository the first time) and tags the commit */
+   private fun commitAndTag(project: Path, tag: String = "v0.1.0", origin: String? = ORIGIN): RevCommit {
       val person = PersonIdent("Smoke Test", "smoke@example.com")
       Git.init().setDirectory(project.toFile()).setInitialBranch("main").call().use { git ->
          git.add().addFilepattern(".").call()
-         val commit = git.commit().setMessage("Version 0.1.0").setAuthor(person).setCommitter(person).setSign(false).call()
+         git.add().addFilepattern(".").setUpdate(true).call()
+         val commit = git.commit().setMessage("Version $tag").setAuthor(person).setCommitter(person).setSign(false).call()
          git.tag().setName(tag).setAnnotated(false).call()
          origin?.let {
             git.repository.config.setString("remote", "origin", "url", it)
             git.repository.config.save()
          }
-         return project to commit
+         return commit
       }
+   }
+
+   /** A project whose RDF files hold [turtle], built once so its lock file is written, and committed */
+   private fun TaxiCli.rdfGitProject(hub: FakeHub, turtle: String): Path {
+      val (project, _) = gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+         file("rdf/ontology-import.conf", """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
+         file("rdf/fi.ttl", RDF_PREFIXES + turtle)
+      }
+      taxi("build", dir = project).shouldSucceed()
+      commitAndTag(project, tag = "v0.1.0-locked")
+      return project
    }
 
    /** A job in [state], whose [succeeded] steps have finished, followed by a [failedStep] or a [running] one */
@@ -221,6 +370,11 @@ class PublishSmokeIT {
    }
 
    companion object {
+      const val RDF_PREFIXES = """
+         @prefix fi:   <https://ontology.acme.example/fi/> .
+         @prefix owl:  <http://www.w3.org/2002/07/owl#> .
+      """
+
       /** Never cloned: taxihub isn't real here */
       const val ORIGIN = "https://git.example.com/demo/pub"
 

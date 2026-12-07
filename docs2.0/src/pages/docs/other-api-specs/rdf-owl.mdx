@@ -70,6 +70,10 @@ taxi build
 
 Nothing else writes the lock file. Editors and Orbital only read it.
 
+`taxi publish` runs the same checks before it publishes, but doesn't write the lock file: what's published is the commit
+you tagged. If the lock file is missing, isn't in the tagged commit, or doesn't hold the names the RDF files give now,
+publishing stops. Run `taxi build`, commit the lock file, and tag that commit. See [Publishing a package](/docs/packages/publishing).
+
 ## What becomes what
 
 | In the ontology | In Taxi |
@@ -145,7 +149,15 @@ fi:hasIssuer a owl:ObjectProperty , owl:FunctionalProperty ;
     rdfs:range fi:LegalEntity .
 ```
 
-It becomes this Taxi:
+With this profile beside it, in `ontology-import.conf`, which puts the terms in the `acme.fi` namespace:
+
+```hocon
+namespaces {
+   "https://ontology.acme.example/fi/": "acme.fi"
+}
+```
+
+it becomes this Taxi:
 
 ```taxi
 import lang.taxi.formats.rdf.Iri
@@ -182,6 +194,8 @@ namespace acme.fi {
 
 A few things to notice:
 
+- The namespace comes from the profile. Without a profile, they'd be in `fi.fi`: the ontology's name, then the prefix
+  the file gives its terms. See [The profile file](#the-profile-file).
 - Names come from the IRI. A datatype property drops a leading `has`, so `hasIsin` becomes `Isin`.
   Relationships keep their name as it is, because it reads as a verb.
 - Every declaration carries the full IRI of its term in `@Iri`. The Taxi name is only a local alias.
@@ -289,10 +303,15 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `enums` | Classes to import as enums. Each named individual becomes a constant. |
 | `collapse` | Classes to import as semantic types. Their subclasses become subtypes. |
 | `missingDomain`, `missingRange` | A class to use as the source or target when an object property has no usable domain or range. Without them, such a relationship has no source or no target. |
-| `lockFile` | The lock file, relative to the profile. Defaults to `ontology-import.lock.json`. |
-| `allowBreakingChanges` | `true` lets `taxi build` succeed, and update the lock file, when the RDF files break names the lock file records. Defaults to `false`. |
+| `lockFile` | The lock file, relative to the profile. It must be in the project's directory. Defaults to `ontology-import.lock.json`. |
+| `allowBreakingChanges` | `true` lets `taxi build` succeed, and update the lock file, when the RDF files break names the lock file records. `taxi publish` still needs that updated lock file committed in the tagged commit. Defaults to `false`. |
 
 An `enums` or `collapse` entry that isn't in the ontology is an error, so stale entries get noticed.
+
+A profile is read on its own, as it travels with the package to whoever uses it. It can't `include` other files or URLs,
+and a `${...}` can only refer to another setting in the profile, not to an environment variable or system property.
+The profile and the lock file must both be in the project's directory.
+
 So is a namespace Taxi can't read, such as one with a Taxi keyword in it (`fibo.external`) or a `-`.
 
 ### Terms from other vocabularies
@@ -346,7 +365,8 @@ To choose a name yourself, set it in the profile's `names`. Once a name is in th
 
 Sometimes Taxi has to make a choice someone should check, or can't make one. For example, a property with several
 ranges, two terms that want the same name, or a class referred to but not declared in the files.
-`taxi build` prints a warning for each, naming the problem and the IRIs it's about:
+`taxi build` prints a warning for each, naming the problem and the IRIs it's about. A relationship no concept takes
+part in is reported here (as `DOMAIN_MISSING`, say), and not again by the compiler:
 
 ```text
 DOMAIN_MISSING: An object property with no usable domain that no class's restrictions use. It's written, but no concept takes part in it. https://ontology.acme.example/fi/hasParty (no domain is stated, by it, a parent property or an inverse, and no class's restrictions use it, so no concept takes part in it)
@@ -367,8 +387,8 @@ If the ontology names a replacement (`dcterms:isReplacedBy`, or OBO's "term repl
 
 When a new release of the ontology removes a term, renames one, or makes one a different kind of declaration (a
 concept becoming a semantic type, say), anything using the old name breaks. `taxi build` fails, lists those changes,
-and leaves the lock file as it was. Once you've dealt with them, set `allowBreakingChanges: true` in the profile, and
-build again to record the new names. Then set it back.
+and leaves the lock file as it was. `taxi publish` fails the same way. Once you've dealt with them, set
+`allowBreakingChanges: true` in the profile, and build again to record the new names. Then set it back.
 
 Deleting all the RDF files removes every term, so it's checked the same way. Once allowed, the build leaves an empty
 lock file.

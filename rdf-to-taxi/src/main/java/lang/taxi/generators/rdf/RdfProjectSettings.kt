@@ -44,11 +44,44 @@ data class RdfProjectSettings(
        * Finds the profile and lock file for the RDF files [rdfFiles] matches, whether or not it matches any.
        */
       fun find(rdfFiles: PathGlob): RdfProjectSettings {
+         val projectRoot = rdfFiles.basePath
          val rdfDirectory = rdfFiles.fixedBaseDirectory
-         val profileFile = findProfile(rdfDirectory)
+         val profileFile = findProfile(rdfDirectory)?.also { profileFile ->
+            requireInProject(profileFile, projectRoot) { "The import profile $it" }
+         }
          val profile = profileFile?.let { RdfImportProfile.load(it) } ?: RdfImportProfile()
          val lockFile = if (profileFile != null) profile.lockFilePath else rdfDirectory.resolve(NameLock.DEFAULT_FILE_NAME)
+         // Checked before the lock file is read
+         requireInProject(lockFile, projectRoot) { path ->
+            "The lock file $path" + (profileFile?.let { ", named by lockFile in $it," } ?: "")
+         }
          return RdfProjectSettings(profile, profileFile, NameLock.readIfPresent(lockFile), lockFile)
+      }
+
+      /**
+       * The profile and lock file come with a package, which may have been written by anyone, so they must be in the
+       * project's directory: an absolute path, `..` or a symbolic link can't make Taxi read or write a file elsewhere.
+       */
+      private fun requireInProject(path: Path, projectRoot: Path, describe: (Path) -> String) {
+         val root = realPath(projectRoot)
+         if (!realPath(path).startsWith(root)) {
+            throw RdfImportException(
+               "${describe(path)} is outside the project ($root). The profile and lock file must be in the project's directory."
+            )
+         }
+      }
+
+      /**
+       * [path] with symbolic links followed, as far as it exists. The part that doesn't exist yet is added unchanged.
+       */
+      private fun realPath(path: Path): Path {
+         val absolute = path.toAbsolutePath().normalize()
+         var existing: Path? = absolute
+         while (existing != null && !existing.exists()) {
+            existing = existing.parent
+         }
+         if (existing == null) return absolute
+         return existing.toRealPath().resolve(existing.relativize(absolute)).normalize()
       }
 
       /**

@@ -49,6 +49,51 @@ class GitCheckoutTest {
    }
 
    @Test
+   fun `fails when a file that must be published isn't in the tagged commit`() {
+      repo.taxiProject()
+      repo.write("rdf/committed.lock.json", "{}")
+      repo.commitAll()
+      repo.tag("v1.2.0")
+      repo.origin("https://github.com/acme/orders.git")
+      repo.write("rdf/untracked.lock.json", "{}")
+
+      GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("rdf/committed.lock.json")))
+      val failure = shouldThrow<PublishException> {
+         GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("rdf/untracked.lock.json")))
+      }
+      failure.message.shouldBe("rdf/untracked.lock.json isn't in the tagged commit (v1.2.0), so taxihub wouldn't get it.")
+      failure.hint.shouldBe("Commit it (git add rdf/untracked.lock.json), and tag that commit before publishing.")
+
+      // A link to a committed file isn't the committed file
+      java.nio.file.Files.createSymbolicLink(repo.root.resolve("rdf/link.lock.json"), repo.root.resolve("rdf/committed.lock.json"))
+      shouldThrow<PublishException> {
+         GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("rdf/link.lock.json")))
+      }.message.shouldBe("rdf/link.lock.json isn't in the tagged commit (v1.2.0), so taxihub wouldn't get it.")
+
+      // Nor is a file in a directory that's a link to a committed directory
+      java.nio.file.Files.createSymbolicLink(repo.root.resolve("alias"), repo.root.resolve("rdf"))
+      shouldThrow<PublishException> {
+         GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("alias/committed.lock.json")))
+      }.message.shouldBe("alias/committed.lock.json isn't in the tagged commit (v1.2.0), so taxihub wouldn't get it.")
+   }
+
+   @Test
+   fun `fails when a file that must be published is a committed link`() {
+      repo.taxiProject()
+      repo.write("rdf/untracked-target.json", "{}")
+      java.nio.file.Files.createSymbolicLink(repo.root.resolve("rdf/ontology-import.lock.json"), java.nio.file.Path.of("untracked-target.json"))
+      repo.git.add().addFilepattern("taxi.conf").addFilepattern("rdf/ontology-import.lock.json").call()
+      repo.git.commit().setMessage("A linked lock file").setSign(false).call()
+      repo.tag("v1.2.0")
+      repo.origin("https://github.com/acme/orders.git")
+
+      val failure = shouldThrow<PublishException> {
+         GitCheckout.read(repo.root, "1.2.0", null, null, listOf(repo.root.resolve("rdf/ontology-import.lock.json")))
+      }
+      failure.message.shouldBe("rdf/ontology-import.lock.json is a symbolic link in the tagged commit (v1.2.0). taxihub needs the file itself.")
+   }
+
+   @Test
    fun `reads a package in a subdirectory, with a lightweight tag`() {
       repo.taxiProject("schemas/orders")
       repo.write("README.md", "Not part of the package")
