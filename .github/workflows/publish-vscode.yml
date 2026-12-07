@@ -7,6 +7,10 @@
 #
 # Runs when a release tag (e.g. 1.75.0, from tag-release.sh) reaches GitHub through the mirror.
 # To publish an existing tag, run it manually and give the tag.
+#
+# Building (Maven, npm ci and its install scripts) happens in a job that can't publish. Only the publish
+# job can request the token, and it installs nothing but vsce, without install scripts. vsce is pinned
+# here rather than taken from the extension's package.json, so older tags publish with the same version.
 name: Publish VS Code extension
 
 on:
@@ -21,10 +25,12 @@ on:
 
 permissions:
    contents: read
-   id-token: write
+
+env:
+   VSCE_VERSION: 4.1.1
 
 jobs:
-   publish:
+   build:
       runs-on: ubuntu-latest
       steps:
          - uses: actions/checkout@v4
@@ -45,8 +51,35 @@ jobs:
          - name: Build the language server
            run: ./mvnw -B -pl language-server/taxi-lang-server-standalone -am package -DskipTests
 
-         - name: Publish
+         # vscode:prepublish sets the version from the pom, so the .vsix carries the release version
+         - name: Package the extension
            working-directory: language-server/vscode-extension
            run: |
               npm ci
-              npx vsce publish --oidc
+              npx --yes @vscode/vsce@$VSCE_VERSION package --out "$RUNNER_TEMP/taxi.vsix"
+
+         - uses: actions/upload-artifact@v4
+           with:
+              name: vsix
+              path: ${{ runner.temp }}/taxi.vsix
+              if-no-files-found: error
+
+   publish:
+      needs: build
+      runs-on: ubuntu-latest
+      permissions:
+         id-token: write
+      steps:
+         - uses: actions/download-artifact@v4
+           with:
+              name: vsix
+              path: vsix
+
+         - uses: actions/setup-node@v4
+           with:
+              node-version: 22
+
+         - name: Publish
+           run: |
+              npm install --ignore-scripts --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/vsce" "@vscode/vsce@$VSCE_VERSION"
+              "$RUNNER_TEMP/vsce/node_modules/.bin/vsce" publish --oidc --packagePath vsix/taxi.vsix
