@@ -208,6 +208,9 @@ build-ts-codegen-tools-macos:
       # Both jobs build with the Maven wrapper, so they use the version of Maven the project pins, not
       # whichever one the image ships. It's downloaded from Google's Maven Central mirror (see .mvn/ci-settings.xml)
       MVNW_REPOURL: "https://maven-central.storage-download.googleapis.com/maven2"
+      # Maven images set MAVEN_CONFIG to their ~/.m2 directory, and the Maven wrapper passes MAVEN_CONFIG to Maven
+      # as arguments, so Maven reads that directory as a lifecycle phase ("Unknown lifecycle phase /root/.m2")
+      MAVEN_CONFIG: ""
 
 build-taxi-cli-native-linux:
    extends: .taxi-cli-native
