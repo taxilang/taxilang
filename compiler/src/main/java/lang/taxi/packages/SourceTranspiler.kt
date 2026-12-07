@@ -1,6 +1,7 @@
 package lang.taxi.packages
 
 import lang.taxi.CompilationMessage
+import lang.taxi.generators.SourceMap
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 
@@ -52,9 +53,16 @@ data class TranspileResult(
    /**
     * Problems found converting the files. Each has the name of the file it's about as its source name.
     */
-   val messages: List<CompilationMessage> = emptyList()
+   val messages: List<CompilationMessage> = emptyList(),
+   /**
+    * The file each generated type and service came from, for formats where that's needed later: reading Avro
+    * data needs the type's Avro schema, and calling a SOAP service needs its WSDL.
+    * Each file is named as the format's converter names it.
+    */
+   val sourceMap: SourceMap = SourceMap.EMPTY
 ) {
-   operator fun plus(other: TranspileResult) = TranspileResult(sources + other.sources, messages + other.messages)
+   operator fun plus(other: TranspileResult) =
+      TranspileResult(sources + other.sources, messages + other.messages, sourceMap.combine(other.sourceMap))
 
    companion object {
       val EMPTY = TranspileResult(emptyList())

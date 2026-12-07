@@ -58,6 +58,7 @@ class WsdlTranspilerTest {
       result.sources.map { it.sourceName }.shouldContainExactly(result.sources.indices.map { generatedName(it) })
       compileErrors(result.sources).shouldBeEmpty()
       Compiler(result.sources).compile().containsService("org.oorsprong.CountryInfoService").shouldBe(true)
+      result.sourceMap.containsService("org.oorsprong.CountryInfoService").shouldBe(true)
    }
 
    @Test

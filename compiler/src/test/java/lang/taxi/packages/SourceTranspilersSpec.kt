@@ -10,6 +10,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
 import lang.taxi.CompilationException
 import lang.taxi.Compiler
+import lang.taxi.generators.SourceMap
 import lang.taxi.messages.Severity
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
@@ -32,9 +33,12 @@ private class FakeTranspiler(
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       calls.add(files)
       if (failure != null) throw failure
-      val models = files.filter { it.sourceName.endsWith(".fake") }
-         .map { "model ${it.content.trim()} {}" }
-      return TranspileResult(listOf(SourceCode(project.generatedSourceName("Fake.taxi"), models.joinToString("\n"))))
+      val fakeFiles = files.filter { it.sourceName.endsWith(".fake") }
+      val models = fakeFiles.map { "model ${it.content.trim()} {}" }
+      return TranspileResult(
+         listOf(SourceCode(project.generatedSourceName("Fake.taxi"), models.joinToString("\n"))),
+         sourceMap = SourceMap(fakeFiles.associate { it.content.trim() to listOf(it.fileName) }, emptyMap())
+      )
    }
 }
 
@@ -291,6 +295,16 @@ class SourceTranspilersSpec : DescribeSpec({
 
          transpiler.calls shouldHaveSize 2
       }
+   }
+
+   it("keeps the source map each transpiler gives") {
+      val root = project(""" "@taxi/fake" = "one/*.fake", "@taxi/other" = "two/*.fake" """, "one/a.fake" to "A", "two/b.fake" to "B")
+      val transpilers = listOf(FakeTranspiler(), FakeTranspiler(listOf("@taxi/other")))
+
+      val result = SourceTranspilerRunner(transpilers).transpile(load(root))
+
+      result.sourceMap.getSourceFileNameForType("A") shouldBe listOf("a.fake")
+      result.sourceMap.getSourceFileNameForType("B") shouldBe listOf("b.fake")
    }
 
    it("reports the messages from loading when the sources are compiled") {

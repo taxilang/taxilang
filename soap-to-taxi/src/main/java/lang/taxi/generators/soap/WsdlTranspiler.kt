@@ -50,6 +50,6 @@ class WsdlTranspiler : SourceTranspiler {
       } catch (e: Exception) {
          return transpileError(file, "This WSDL couldn't be converted to Taxi: ${e.message ?: e.toString()}", e)
       }
-      return TranspileResult(generated.taxi.map { SourceCode("", it) }, generated.compilationMessages(file.sourceName))
+      return TranspileResult(generated.taxi.map { SourceCode("", it) }, generated.compilationMessages(file.sourceName), generated.sourceMap)
    }
 }

@@ -10,12 +10,17 @@ import io.kotest.matchers.string.shouldContain
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspiler
+import lang.taxi.packages.TaxiPackageLoader
+import lang.taxi.packages.TaxiSourcesLoader
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.generatedSourceName
 import lang.taxi.sources.SourceCode
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.ServiceLoader
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
 
 class AvroTranspilerTest {
    // Loaded from /project, as the loader passes it
@@ -50,6 +55,18 @@ class AvroTranspilerTest {
       val (messages, document) = Compiler(result.sources).compileWithMessages()
       messages.filter { it.severity == Severity.ERROR }.shouldBeEmpty()
       document.model("simple.AddressBook").fields.map { it.name }.shouldContainExactly("people")
+   }
+
+   @Test
+   fun `a project loaded from disk has the avro file each type came from`() {
+      val projectRoot = Files.createTempDirectory("avro-project")
+      projectRoot.resolve("taxi.conf").writeText("name: acme/films\nversion: 0.1.0\nadditionalSources: { \"@taxi/avro\" = \"avro/*.avsc\" }")
+      projectRoot.resolve("avro").createDirectories().resolve("addressBook.avsc")
+         .writeText(Resources.getResource("addressBook.avsc").readText())
+
+      val sources = TaxiSourcesLoader.loadPackage(projectRoot, TaxiPackageLoader.forDirectoryContainingTaxiFile(projectRoot).load())
+
+      sources.sourceMap.getSourceFileNameForType("simple.AddressBook") shouldBe listOf("avro/addressBook.avsc")
    }
 
    @Test

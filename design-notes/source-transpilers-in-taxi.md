@@ -116,18 +116,17 @@ What happens when Orbital runs the schema stays in Orbital:
 
 `TaxiSourceTranspiler` is left running only the custom function generators.
 
-> [!IMPORTANT] Open question: source maps
+> [!NOTE] Source maps
 > Orbital's loaders keep the converter's source map with the package (`@taxi/sourcemaps`). Two things
 > read it at run time: `AvroFormatSpec`, to find the Avro schema a type came from, and `SoapInvoker`, to
-> find a service's WSDL. `TranspileResult` doesn't carry a source map, so once Orbital loads these files
-> through Taxi it has nowhere to get one.
+> find a service's WSDL.
 >
-> Candidates: add the source map to `TranspileResult` (`SourceMap` is in `lang-to-taxi-api`, which
-> depends on the compiler, so it would have to move); or Orbital calls the Avro and WSDL converters a
-> second time, only for the source map. Settle this before [step 5](#order-of-work).
+> `TranspileResult` carries the source map, and `TaxiPackageSources` has the one for the project and its
+> dependencies. `SourceMap` and `MemberRef` moved from `lang-to-taxi-api` into the compiler for this, in
+> the same package, so nothing that imports them changes.
 >
 > Generated sources and the names converters are given use each file's path from the project root, as
-> Orbital's do, so a source map made either way has the same keys as today.
+> Orbital's do, so the source map has the same keys as today.
 
 ## The transpiler interface
 
@@ -278,9 +277,9 @@ a long time, get the most out of it.
 
 `SourceTranspilers`, which the loader calls, holds the cache.
 
-Caching also removes the double conversion in `taxi build` once taxi-lang!718 lands: its name-lock step
-has to ask `SourceTranspilers` for the conversion, as the loader does, and the second is then served from
-the cache. That change belongs in taxi-lang!718, which isn't merged.
+Caching doesn't yet remove the double conversion in `taxi build`. Its name-lock step gets the RDF files from
+`SourceTranspilers`, but converts them itself, as it needs more than the Taxi: the names to lock, and what
+changed since the last lock. Taking the second conversion out means the cached result keeping those too.
 
 ### C-02 · The cache key is what the transpiler read
 
@@ -380,17 +379,17 @@ Done, in Taxi:
 
 Still to do:
 
-1. **Take out the double conversion in `taxi build`**, in taxi-lang!718 ([C-01](#c-01)).
-2. **Settle source maps** ([D-02](#d-02)).
-3. **Make the registry sync write `<spec>.taxi.conf`** ([S-04](#s-04)) and delete
+1. **Take out the double conversion in `taxi build`** ([C-01](#c-01)). The build gets the RDF files from
+   `SourceTranspilers`, but converts them itself for the name lock, and the loader converts them again.
+2. **Make the registry sync write `<spec>.taxi.conf`** ([S-04](#s-04)) and delete
    `RegistryManifestOpenApiSpecProvider`. In Orbital.
-4. **Remove the ported loaders from Orbital** ([D-02](#d-02)), and call `SourceTranspilers` for packages
+3. **Remove the ported loaders from Orbital** ([D-02](#d-02)), and call `SourceTranspilers` for packages
    pushed as content, which brings back what vyne!2531 drops. This has to land with the Taxi upgrade:
    once Orbital is on a Taxi that reads the `@orbital/` keys, its own loaders would convert the same
    files a second time.
-5. **Add every converter to the taxihub worker** ([H-01](#h-01)). Until then taxihub rejects a package
+4. **Add every converter to the taxihub worker** ([H-01](#h-01)). Until then taxihub rejects a package
    that uses a `@taxi/` key, with the error from [S-03](#s-03).
-6. **Decide on the disk cache** ([C-04](#c-04)).
+5. **Decide on the disk cache** ([C-04](#c-04)).
 
 Until Orbital's loaders are removed there are two ways of loading these files. That's acceptable only
 while the move is under way.

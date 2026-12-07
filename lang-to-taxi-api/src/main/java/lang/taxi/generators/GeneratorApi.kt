@@ -6,11 +6,7 @@ import lang.taxi.messages.Severity
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.generatedSourceName
-import lang.taxi.services.Service
 import lang.taxi.sources.SourceCode
-import lang.taxi.types.CompilationUnit
-import lang.taxi.types.ParameterizedName
-import lang.taxi.types.Type
 
 data class GeneratedTaxiCode(
    val taxi: List<String>,
@@ -62,77 +58,6 @@ data class GeneratedTaxiCode(
 
 }
 
-typealias SourceFileName = String
-
-/**
- * When generating taxi code, this provides a map from the generated members
- * to the original source file they came from - and, for generators that record it,
- * to the element within that file ([locations]).
- *
- * [types] and [services] answer "which file(s) do I re-parse to work with this member"
- * (Protobuf / Avro serde). [locations] answers "where in the source is this member", as the
- * same [CompilationUnit] the generated objects carry (the source's name and language, the
- * element's own text, and its line and column), keyed so a consumer holding only the
- * generated text can look it up. It's what a [SourceAnnotator] needs to write taxi metadata
- * back into the source.
- */
-data class SourceMap(
-   val types: Map<ParameterizedName, List<SourceFileName>>,
-   val services: Map<ParameterizedName, List<SourceFileName>>,
-   val locations: Map<MemberRef, CompilationUnit> = emptyMap()
-) {
-
-   fun locationOf(member: MemberRef): CompilationUnit? = locations[member]
-
-   fun contains(name: ParameterizedName): Boolean {
-      return containsType(name) || containsService(name)
-   }
-
-   fun containsType(name: ParameterizedName): Boolean = types.containsKey(name)
-   fun containsService(name: ParameterizedName): Boolean = services.containsKey(name)
-
-   fun getSourceFileName(name: ParameterizedName): List<SourceFileName> {
-      return types[name] ?: services[name] ?: error("$name not found in this source map")
-   }
-
-   fun getSourceFileNameForType(name: ParameterizedName): List<SourceFileName> {
-      return types[name] ?: error("$name not found in this source map")
-   }
-
-   companion object {
-      val EMPTY = SourceMap(emptyMap(), emptyMap())
-      fun forMembers(
-         fileName: SourceFileName,
-         types: Collection<Type> = emptyList(),
-         services: Collection<Service> = emptyList()
-      ): SourceMap {
-         return forMembers(listOf(fileName), types, services)
-      }
-
-      fun forMembers(
-         fileNames: List<SourceFileName>,
-         types: Collection<Type> = emptyList(),
-         services: Collection<Service> = emptyList()
-      ): SourceMap {
-         return SourceMap(
-            types = types.associate { it.toQualifiedName().parameterizedName to fileNames },
-            services = services.associate { it.toQualifiedName().parameterizedName to fileNames }
-         )
-      }
-   }
-
-   val isEmpty = types.isEmpty() && services.isEmpty()
-   val isNotEmpty = !isEmpty
-
-   fun combine(other: SourceMap): SourceMap {
-      return SourceMap(
-         types + other.types,
-         services + other.services,
-         locations + other.locations
-      )
-   }
-}
-
 fun List<Message>.hasErrors(): Boolean {
    return this.any { it.level == Level.ERROR }
 }
@@ -173,11 +98,11 @@ fun GeneratedTaxiCode.compilationMessages(sourceName: String): List<CompilationM
 
 /**
  * The Taxi generated from [file], as a transpiler returns it: sources named `<fileNameSeed>_<n>.taxi` in the
- * project's source directory, and the generator's messages placed on [file].
+ * project's source directory, the generator's messages placed on [file], and its source map.
  */
 fun GeneratedTaxiCode.toTranspileResult(project: TaxiPackageProject, fileNameSeed: String, file: SourceCode): TranspileResult {
    val sources = taxi.mapIndexed { index, taxi -> SourceCode(project.generatedSourceName("${fileNameSeed}_$index.taxi"), taxi) }
-   return TranspileResult(sources, compilationMessages(file.sourceName))
+   return TranspileResult(sources, compilationMessages(file.sourceName), sourceMap)
 }
 
 /**
