@@ -2092,6 +2092,15 @@
       ]
     },
     {
+      "type": "org.eclipse.jgit.transport.HttpConfig$HttpRedirectMode",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.eclipse.jgit.util.sha1.SHA1$Sha1Implementation",
       "methods": [
         {
