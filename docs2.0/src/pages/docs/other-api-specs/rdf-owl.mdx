@@ -23,7 +23,8 @@ still converted.
 
 ## Adding an ontology to a project
 
-Put the RDF files in the project, and name them in `taxi.conf`, under `additionalSources`:
+Put the RDF files in the project, name them in `taxi.conf` under `additionalSources`, and add the `taxi/rdf` package to
+the dependencies:
 
 ```hocon
 name: acme/ontology
@@ -31,7 +32,23 @@ version: 1.0.0
 additionalSources: {
    "@taxi/rdf" = "rdf/**/*.{ttl,owl,rdf,nt}"
 }
+dependencies: {
+   "taxi/rdf": "0.1.0"
+}
 ```
+
+The `taxi/rdf` package declares the [annotations](#annotations) on the converted Taxi. Any version of it works. A
+project with RDF files that doesn't depend on it fails to build, with an error in `taxi.conf` giving the line to add.
+
+<Callout type="note" title="Getting the taxi/rdf package">
+The package isn't published yet. Until it is, install it into your local repository from the
+[Taxi repository](https://gitlab.com/taxi-lang/taxi-lang), where it's in `taxi-packages/rdf`:
+
+```bash
+cd taxi-packages/rdf
+taxi install
+```
+</Callout>
 
 The value is a glob, relative to the directory holding `taxi.conf`. All the files it matches are converted together,
 because ontologies refer to each other across files.
@@ -394,8 +411,9 @@ The same ontology, profile and lock file always give exactly the same Taxi.
 
 ## Annotations
 
-The Taxi uses three annotations, declared in the `lang.taxi.formats.rdf` namespace. They're declared for you, once, in any
-build that has RDF files, so you don't declare them:
+The Taxi uses three annotations, in the `lang.taxi.formats.rdf` namespace. They're declared in the `taxi/rdf` package,
+which a project with RDF files depends on (see [Adding an ontology to a project](#adding-an-ontology-to-a-project)), so
+you don't declare them:
 
 | Annotation | Meaning |
 |---|---|
