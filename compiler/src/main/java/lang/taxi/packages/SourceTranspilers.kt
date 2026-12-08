@@ -33,9 +33,9 @@ object SourceTranspilers : SourceTranspilerRunner(
  * Each transpiler is given the files under every key it reads, with its settings files and state files, in one call.
  * It's skipped when there are none. Entries no transpiler reads are left alone: they're for something else, such as
  * Orbital. Settings files are read here, by the rules `taxi.conf` follows (see [HoconFiles]), and given to the
- * transpiler already read. In a normal load, a settings file that can't be read is given to the transpiler as it is,
- * and the transpiler says what's wrong with it. In a self-contained load, it's an error on that file, as is one that
- * reaches outside the package, and its transpiler isn't run.
+ * transpiler already read. In a normal load of the project's own files, a settings file that can't be read is given to
+ * the transpiler as it is, and the transpiler says what's wrong with it. In a self-contained load, or for a
+ * dependency, it's an error on that file, as is one that reaches outside the package, and its transpiler isn't run.
  *
  * What a transpiler returns is kept in memory, and reused while the project and the content of the files are
  * unchanged. Only the latest result for each transpiler and project is kept. A self-contained load neither uses nor
@@ -100,12 +100,15 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
     * When [selfContained], the project may only use its own files: a glob that reaches outside the project's
     * directory, a file that's a link to one outside it, and a settings file that reads the environment or includes
     * another file are each an error, and aren't read. The cache isn't used.
+    *
+    * When [dependency], the project is a package someone else wrote: its settings files are read as in a self-contained
+    * load, never reading the environment or an `include`, whatever [selfContained] is.
     */
-   fun transpile(project: TaxiPackageProject, selfContained: Boolean = false): TranspileResult {
+   fun transpile(project: TaxiPackageProject, selfContained: Boolean = false, dependency: Boolean = false): TranspileResult {
       val projectRoot = project.packageRootPath
       val boundary = if (selfContained && projectRoot != null) PackageBoundary(project, projectRoot) else null
       return run(project, useCache = !selfContained) { transpiler ->
-         if (projectRoot == null) FoundFiles(emptyList()) else readFiles(transpiler, project, projectRoot, boundary)
+         if (projectRoot == null) FoundFiles(emptyList()) else readFiles(transpiler, project, projectRoot, boundary, readSelfContained = selfContained || dependency)
       }
    }
 
@@ -177,13 +180,15 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
 
    /**
     * The files [transpiler] reads from a project on disk: those its keys' globs match, then its settings files and
-    * state files. With a [boundary], only those in the project's directory.
+    * state files. With a [boundary], only those in the project's directory. When [readSelfContained], settings files
+    * are read as in a self-contained load.
     */
    private fun readFiles(
       transpiler: SourceTranspiler,
       project: TaxiPackageProject,
       projectRoot: Path,
-      boundary: PackageBoundary?
+      boundary: PackageBoundary?,
+      readSelfContained: Boolean
    ): FoundFiles {
       val root = projectRoot.toAbsolutePath().normalize()
       val messages = mutableListOf<CompilationMessage>()
@@ -218,7 +223,7 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
          problem?.let { messages += it }
          problem == null
       }
-      val read = readSettings(transpiler, project, inProject.map { readFile(it) }, selfContained = boundary != null)
+      val read = readSettings(transpiler, project, inProject.map { readFile(it) }, readSelfContained)
       return read.copy(messages = messages + read.messages)
    }
 

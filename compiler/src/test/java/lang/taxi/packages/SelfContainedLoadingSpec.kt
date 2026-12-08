@@ -77,6 +77,13 @@ class SelfContainedLoadingSpec : DescribeSpec({
 
    fun sourceName(path: Path) = SourceNames.normalize(path.toUri())
 
+   /** What [block] returns, run on another thread, or an error when it takes longer than [millis] */
+   fun <T> finishesWithin(millis: Long, block: () -> T): T {
+      var result: Result<T>? = null
+      Thread { result = runCatching(block) }.apply { isDaemon = true; start() }.join(millis)
+      return result?.getOrThrow() ?: error("Didn't finish within $millis ms")
+   }
+
    val selfContainedReason = "A published package must be self-contained: it can only use its own files and the packages it depends on."
 
    it("loads a project that only uses its own files, with no messages") {
@@ -293,6 +300,27 @@ class SelfContainedLoadingSpec : DescribeSpec({
          normally(root).generated() shouldBe "type Name inherits Int"
       }
 
+      it("a dependency's never reads the environment or includes, in a normal load too") {
+         val dependencyRoot = project()
+         val settings = write(dependencyRoot, "src/words.conf", "inherits: \${HOME}")
+         val other = project()
+         val unreadable = write(other, "src/words.conf", "inherits: {")
+         val fetcher = object : DependencyFetcher {
+            override fun fetchDependencies(projectConfig: TaxiPackageProject) =
+               listOf(dependencyRoot, other).map { TaxiProjectLoader(it.resolve("taxi.conf"), readIncludes = false).load() }
+         }
+         val root = project()
+
+         val sources = TaxiSourcesLoader.loadPackageAndDependencies(root, TaxiPackageLoader.forDirectoryContainingTaxiFile(root).load(), fetcher)
+
+         sources.errors().map { it.sourceName to it.detailMessage.substringBefore(" A published").substringBefore(":") } shouldContainExactlyInAnyOrder listOf(
+            sourceName(settings) to "src/words.conf reads `HOME` from the environment.",
+            sourceName(unreadable) to "Can't read src/words.conf",
+         )
+         sources.messages.forEach { it.detailMessage shouldNotContain home }
+         sources.sources.forEach { it.content shouldNotContain home }
+      }
+
       it("that can't be read is given to the transpiler as it is, in a normal load") {
          val root = project()
          write(root, "src/words.conf", "inherits: {")
@@ -455,6 +483,69 @@ class SelfContainedLoadingSpec : DescribeSpec({
          error.detailMessage shouldBe "taxi.conf's sourceRoot (\"../elsewhere/\") is outside the package. " +
             "$selfContainedReason Move the files into the package, and change sourceRoot to match."
       }
+
+      it("can't be the source directory through a link followed by ..") {
+         val parent = parent()
+         write(parent, "elsewhere/other.taxi", "type Other inherits String")
+         val root = project(parent, moreConf = "sourceRoot: \"lnk/..\"")
+         // The OS reads lnk/.. as the directory above where the link goes: here, elsewhere
+         Files.createSymbolicLink(root.resolve("lnk"), write(parent, "elsewhere/x/keep.txt", "").parent)
+
+         val sources = selfContained(root)
+
+         sources.errors().single().detailMessage shouldStartWith "taxi.conf's sourceRoot (\"lnk/..\") is outside the package."
+         sources.sources.none { it.content.contains("Other") } shouldBe true
+      }
+
+      it("can't be named by a glob through a link followed by ..") {
+         val parent = parent()
+         write(parent, "elsewhere/more.words", "Other")
+         val root = project(parent, glob = "lnk/../*.words")
+         Files.createSymbolicLink(root.resolve("lnk"), write(parent, "elsewhere/x/keep.txt", "").parent)
+
+         val sources = selfContained(root)
+
+         sources.errors().single().detailMessage shouldContain "taxi.conf names @test/words files with \"lnk/../*.words\", which reaches outside the package."
+         sources.sources.none { it.content.contains("Other") } shouldBe true
+      }
+
+      it("follow .. after a link as the OS does") {
+         val parent = parent()
+         val target = write(parent, "elsewhere/x/keep.txt", "").parent
+         val link = Files.createSymbolicLink(parent.resolve("lnk"), target)
+
+         realPath(link.resolve("..")) shouldBe parent.resolve("elsewhere")
+         realPath(link.resolve("../missing")) shouldBe parent.resolve("elsewhere/missing")
+      }
+   }
+
+   describe("the source directory") {
+      it("reads a .taxi file once, however many links lead to its directory") {
+         val root = project()
+         write(root, "src/shared/t.taxi", "type T inherits String")
+         Files.createSymbolicLink(root.resolve("src/a"), root.resolve("src/shared"))
+         Files.createSymbolicLink(root.resolve("src/b"), root.resolve("src/shared"))
+
+         TaxiSourcesLoader.loadSelfContained(root, noDependencies).sources.count { it.content.contains("type T ") } shouldBe 1
+      }
+
+      it("is walked quickly when links branch without looping") {
+         val root = project()
+         // Each d<n> holds two links to d<n+1>: walking every path would visit d30 2^30 times
+         val depth = 30
+         (0 until depth).forEach { n ->
+            root.resolve("src/d$n").createDirectories()
+         }
+         write(root, "src/d$depth/t.taxi", "type T inherits String")
+         (0 until depth).forEach { n ->
+            Files.createSymbolicLink(root.resolve("src/d$n/x"), root.resolve("src/d${n + 1}"))
+            Files.createSymbolicLink(root.resolve("src/d$n/y"), root.resolve("src/d${n + 1}"))
+         }
+
+         val sources = finishesWithin(20_000) { TaxiSourcesLoader.loadSelfContained(root, noDependencies) }
+
+         sources.sources.count { it.content.contains("type T ") } shouldBe 1
+      }
    }
 
    describe("files Taxi doesn't load") {
@@ -464,6 +555,20 @@ class SelfContainedLoadingSpec : DescribeSpec({
          write(root, "connections.conf", "password: \${?DB_PASSWORD}")
 
          selfContained(root).messages.shouldBeEmpty()
+      }
+
+      it("include the user's own taxi.conf, which can read system properties, and is named when it reads one that isn't set") {
+         val root = project()
+         val userConf = write(parent(), ".taxi/taxi.conf", "credentials: [ { repositoryName: hub, token: \${user.home} } ]")
+
+         TaxiPackageLoader.forDirectoryContainingTaxiFile(root).withConfigFileAt(userConf).load().credentials.single().token shouldBe
+            System.getProperty("user.home")
+
+         userConf.writeText("credentials: [ { repositoryName: hub, token: \${TAXI_TEST_NOT_SET} } ]")
+         val error = shouldThrow<MalformedTaxiConfFileException> { TaxiPackageLoader.forDirectoryContainingTaxiFile(root).withConfigFileAt(userConf).load() }
+         error.path shouldBe userConf
+         error.message shouldBe "$userConf reads \${TAXI_TEST_NOT_SET}, which isn't set as an environment variable or system property. " +
+            "Set it, or write the value into $userConf."
       }
 
       it("include the user's own taxi.conf, which can read the environment") {

@@ -31,7 +31,8 @@ typealias TaxiConfFilePath = Path
  * A project can be loaded **self-contained**, as it's published (see [loadSelfContained]): it may only use the files
  * in its own directory and the packages it depends on. A load that isn't self-contained (`taxi build`, the editor,
  * Orbital) can read anything, as the project's files say, except that a project's taxi.conf never reads the
- * environment (see [TaxiPackageLoader.load]). Self-contained, each of these is an error placed in the file that
+ * environment (see [TaxiPackageLoader.load]), and a dependency's taxi.conf and settings files never read the
+ * environment or an `include`. Self-contained, each of these is an error placed in the file that
  * reaches for it, and isn't read:
  * - an environment variable or system property (`${X}` or `${?X}`) in `taxi.conf` or a settings file. A `${...}`
  *   naming another key in the same file is fine
@@ -46,9 +47,10 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
       /**
        * The project's `.taxi` files under [sourceRoot], and the Taxi transpiled from its other files
        * (see [SourceTranspiler]), with any problems converting them. When [selfContained], also any problems with
-       * what the project reaches for outside its directory, which isn't read.
+       * what the project reaches for outside its directory, which isn't read. When [dependency], its settings files
+       * are always read as in a self-contained load.
        */
-      private fun projectSources(project: TaxiPackageProject, sourceRoot: Path, selfContained: Boolean): TranspileResult {
+      private fun projectSources(project: TaxiPackageProject, sourceRoot: Path, selfContained: Boolean, dependency: Boolean = false): TranspileResult {
          val boundary = project.packageRootPath?.takeIf { selfContained }?.let { PackageBoundary(project, it) }
          val outside = mutableListOf<CompilationMessage>()
          val taxiSources = if (boundary != null && !boundary.contains(sourceRoot)) {
@@ -59,7 +61,7 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          } else {
             TaxiSourcesLoader(sourceRoot).load()
          }
-         val transpiled = SourceTranspilers.transpile(project, selfContained)
+         val transpiled = SourceTranspilers.transpile(project, selfContained, dependency)
          val sources = taxiSources + transpiled.sources
          if (sources.isEmpty()) {
             log().warn("No sources were found at $sourceRoot.")
@@ -69,15 +71,17 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
 
       /**
        * The `.taxi` files under [sourceRoot] that are in the package, read. A file or directory that's outside the
-       * package, through a symbolic link, is an error added to [outside], and isn't read or walked.
+       * package, through a symbolic link, is an error added to [outside], and isn't read or walked. A directory that
+       * links lead to more than once is walked once.
        */
       private fun taxiFilesInPackage(sourceRoot: Path, boundary: PackageBoundary, outside: MutableList<CompilationMessage>): List<SourceCode> {
          val inPackage = mutableListOf<Path>()
+         val entered = mutableSetOf<Path>()
          Files.walkFileTree(sourceRoot, setOf(FileVisitOption.FOLLOW_LINKS), Int.MAX_VALUE, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-               val problem = boundary.checkFile(dir) ?: return FileVisitResult.CONTINUE
-               outside += problem
-               return FileVisitResult.SKIP_SUBTREE
+               val problem = boundary.checkFile(dir)
+               if (problem != null) outside += problem
+               return if (problem == null && entered.add(dir.toRealPath())) FileVisitResult.CONTINUE else FileVisitResult.SKIP_SUBTREE
             }
 
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
@@ -170,7 +174,7 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          val dependencies = packageManager.fetchDependencies(project)
             .map { dependency ->
                val dependencyConfProblems = if (selfContained) taxiConfProblems(dependency) else emptyList()
-               val loaded = projectSources(dependency, dependency.packageRootPath!!, selfContained)
+               val loaded = projectSources(dependency, dependency.packageRootPath!!, selfContained, dependency = true)
                loaded.copy(messages = dependencyConfProblems + loaded.messages)
             }
             .fold(TranspileResult.EMPTY, TranspileResult::plus)

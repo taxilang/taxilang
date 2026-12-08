@@ -18,12 +18,6 @@ import kotlin.io.path.exists
 import kotlin.io.path.readText
 
 /**
- * Why a self-contained load refuses something, said at the end of each of its errors.
- */
-private const val SELF_CONTAINED =
-   "A published package must be self-contained: it can only use its own files and the packages it depends on."
-
-/**
  * An error from a self-contained load, placed in the file that reaches for something outside the package.
  */
 internal fun notSelfContained(sourceName: String?, line: Int, problem: String, whatToDo: String): CompilationMessage =
@@ -180,24 +174,8 @@ internal class PackageBoundary(private val project: TaxiPackageProject, packageR
        * An error, placed in [file], that it's outside the package through a symbolic link. [name] is what the
        * project calls it. Where the link goes isn't said, as it's somewhere on the machine loading the package.
        */
-      fun outsideThroughLink(name: String, file: Path): CompilationMessage = notSelfContained(
-         SourceNames.normalize(file.toUri()),
-         1,
-         "$name is outside the package, through a symbolic link.",
-         "Copy what it links to into the package, in place of the link."
+      fun outsideThroughLink(name: String, file: Path): CompilationMessage = CompilationMessage(
+         1, 0, linkOutsideThePackage(name), SourceNames.normalize(file.toUri()), Severity.ERROR, ErrorCodes.NOT_SELF_CONTAINED.errorCode
       )
-
-      /**
-       * [path] with `..` and symbolic links followed, as far as it exists. The part that doesn't exist is added as it is.
-       */
-      fun realPath(path: Path): Path {
-         val absolute = path.toAbsolutePath().normalize()
-         var existing: Path? = absolute
-         while (existing != null && !existing.exists()) {
-            existing = existing.parent
-         }
-         if (existing == null) return absolute
-         return existing.toRealPath().resolve(existing.relativize(absolute)).normalize()
-      }
    }
 }

@@ -10,6 +10,7 @@ import com.typesafe.config.ConfigIncluderFile
 import com.typesafe.config.ConfigIncluderURL
 import com.typesafe.config.ConfigObject
 import com.typesafe.config.ConfigParseOptions
+import com.typesafe.config.ConfigRenderOptions
 import com.typesafe.config.ConfigResolveOptions
 import io.github.config4k.extract
 import lang.taxi.utils.log
@@ -49,44 +50,65 @@ class TaxiProjectLoader(
     * The project's taxi.conf may be a package someone else wrote, so it's read on its own: a `${...}` is only read when
     * it names a key in the same file. Anything else it names is never read from system properties or environment
     * variables, and is an error when the setting it's in is read. Its `include`s are read unless [readIncludes] is false.
+    * When [readIncludes] is false, it also can't be a symbolic link to a file outside its own directory.
     *
-    * The user's own files can read system properties and environment variables, such as a token. A `${...}` that can't
-    * be found is left, and is only an error when the setting it's in is read.
+    * The user's own files are read with [readUsersOwnConfig].
     */
    fun load(): TaxiPackageProject {
 
       log().debug("Searching for config files at ${pathsToSearch.joinToString(" , ")}")
+      if (!readIncludes && isLinkOutsideItsDirectory(taxiConfPath)) {
+         throw ConfigException.Generic(linkOutsideThePackage("taxi.conf"))
+      }
 
-      val configs: MutableList<Config> = pathsToSearch.filter { path -> path.toFile().exists() }
-         .map { path ->
+      val read: Map<Path, Config> = pathsToSearch.filter { path -> path.toFile().exists() }
+         .associateWith { path ->
             log().debug("Reading config at {}", path)
             if (path == taxiConfPath) {
                val parseOptions = if (readIncludes) ConfigParseOptions.defaults() else ConfigParseOptions.defaults().setIncluder(IncludesNothing())
                ConfigFactory.parseFile(path.toFile(), parseOptions)
                   .resolve(ConfigResolveOptions.noSystem().setAllowUnresolved(true))
             } else {
-               ConfigFactory.parseFile(path.toFile()).resolve(ConfigResolveOptions.defaults().setAllowUnresolved(true))
+               readUsersOwnConfig(path)
             }
-         }.toMutableList()
-      configs.add(ConfigFactory.load())
-      val config = configs.reduceRight(Config::withFallback)
+         }
+      val config = (read.values + ConfigFactory.load()).reduceRight(Config::withFallback)
       val project = try {
          config.extract<TaxiPackageProject>()
       } catch (e: ConfigException.NotResolved) {
-         throw ConfigException.Generic(unreadSubstitution(e), e)
+         throw ConfigException.Generic(unreadSubstitution(e, taxiConfPath, read).second, e)
       }
       return project.copy(taxiConfFile = taxiConfPath)
    }
 }
 
 /**
- * What to change when a setting in a project's taxi.conf has a `${...}` that was left unread, as it names something
- * other than a key in the file. [e] is the error from reading the setting.
+ * Reads one of the user's own config files, such as `~/.taxi/taxi.conf`, which isn't part of any project. Unlike a
+ * project's taxi.conf, it can read environment variables and system properties, such as a token. A `${...}` that
+ * can't be found is left, and is only an error when the setting it's in is read.
  */
-fun unreadSubstitution(e: ConfigException.NotResolved): String {
+fun readUsersOwnConfig(file: Path): Config {
+   val options = ConfigResolveOptions.defaults().setAllowUnresolved(true)
+   // Resolving reads environment variables, but not system properties
+   return ConfigFactory.parseFile(file.toFile()).resolve(options).resolveWith(ConfigFactory.systemProperties(), options)
+}
+
+/**
+ * Which file holds the `${...}` that was left unread when a setting was read, and what to change. [e] is the error
+ * from reading the setting. [read] is each file the setting could come from, as it was read: the project's
+ * [taxiConf], and the user's own files. The file is null when it can't be told.
+ */
+fun unreadSubstitution(e: ConfigException.NotResolved, taxiConf: Path?, read: Map<Path, Config>): Pair<Path?, String> {
    // The library's message ends with the substitution, eg: "... substitution not resolved: ConfigReference(${HOME})"
    val substitution = e.message.orEmpty().substringAfter("ConfigReference(", "").removeSuffix(")").ifEmpty { "a \${...}" }
-   return "taxi.conf reads $substitution, which isn't a setting in the file. A project's taxi.conf never reads environment " +
+   val file = read.entries.firstOrNull { (_, config) ->
+      !config.isResolved && config.root().render(ConfigRenderOptions.concise()).contains(substitution)
+   }?.key
+   if (file != null && file != taxiConf) {
+      return file to "$file reads $substitution, which isn't set as an environment variable or system property. " +
+         "Set it, or write the value into $file."
+   }
+   return file to "taxi.conf reads $substitution, which isn't a setting in the file. A project's taxi.conf never reads environment " +
       "variables or system properties. Write the value into taxi.conf, or put the setting in ~/.taxi/taxi.conf, which can read them."
 }
 

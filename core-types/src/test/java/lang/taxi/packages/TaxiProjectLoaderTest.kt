@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
@@ -26,9 +27,9 @@ class TaxiProjectLoaderTest {
    }
 
    /** The project, or the message it couldn't be loaded with */
-   private fun loaded(taxiConf: Path, searchPaths: List<Path> = emptyList()): String =
+   private fun loaded(taxiConf: Path, searchPaths: List<Path> = emptyList(), readIncludes: Boolean = true): String =
       try {
-         TaxiProjectLoader(taxiConf, searchPaths).load().toString()
+         TaxiProjectLoader(taxiConf, searchPaths, readIncludes).load().toString()
       } catch (e: Exception) {
          e.message.orEmpty()
       }
@@ -70,5 +71,35 @@ class TaxiProjectLoaderTest {
       val userConf = taxiConf("credentials: [ { repositoryName: hub, token: ${'$'}{HOME} } ]", folder.resolve("user"))
 
       TaxiProjectLoader(taxiConf, listOf(userConf)).load().credentials.single().token shouldBe home
+   }
+
+   @Test
+   fun `the user's own taxi conf reads system properties`() {
+      val taxiConf = taxiConf("")
+      val userConf = taxiConf("credentials: [ { repositoryName: hub, token: ${'$'}{user.home} } ]", folder.resolve("user"))
+
+      TaxiProjectLoader(taxiConf, listOf(userConf)).load().credentials.single().token shouldBe System.getProperty("user.home")
+   }
+
+   @Test
+   fun `a value the user's own taxi conf can't find is reported against that file`() {
+      val taxiConf = taxiConf("")
+      val userConf = taxiConf("credentials: [ { repositoryName: hub, token: ${'$'}{TAXI_TEST_NOT_SET} } ]", folder.resolve("user"))
+
+      loaded(taxiConf, listOf(userConf)) shouldBe "$userConf reads ${'$'}{TAXI_TEST_NOT_SET}, which isn't set as an environment variable " +
+         "or system property. Set it, or write the value into $userConf."
+   }
+
+   @Test
+   fun `a dependency's taxi conf can't be a link to a file outside its directory`() {
+      val outside = taxiConf("output: \"elsewhere\"", folder.resolve("elsewhere"))
+      val dependency = folder.resolve("dependency").createDirectories()
+      Files.createSymbolicLink(dependency.resolve("taxi.conf"), outside)
+
+      loaded(dependency.resolve("taxi.conf"), readIncludes = false) shouldBe "taxi.conf is outside the package, through a symbolic link. " +
+         "A published package must be self-contained: it can only use its own files and the packages it depends on. " +
+         "Copy what it links to into the package, in place of the link."
+      // The project being worked on can
+      TaxiProjectLoader(dependency.resolve("taxi.conf"), emptyList()).load().output shouldBe "elsewhere"
    }
 }

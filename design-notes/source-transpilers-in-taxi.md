@@ -17,11 +17,13 @@ tags: [packages, additional-sources, language-server, rdf, openapi, avro, cachin
 >
 > Three departures from the text below. Settings files are passed to a transpiler as `SourceCode` whose
 > content is the settings already read, written out as JSON, rather than as a parsed `Config` ([L-02](#l-02)).
-> In a normal load, one the loader can't read is passed as it is, and the transpiler reports on it.
-> A transpiler declares its state files (`stateFileNames`) apart from its settings files, so the loader
-> knows which files are HOCON ([S-06](#s-06)). A dependency's `taxi.conf` is read without its `include`s on
-> every load, not only a self-contained one, as fetching dependencies reads it before any rule is checked
-> ([L-02](#l-02)).
+> In a normal load, one of the project's own that the loader can't read is passed as it is, and the
+> transpiler reports on it. A transpiler declares its state files (`stateFileNames`) apart from its
+> settings files, so the loader knows which files are HOCON ([S-06](#s-06)). A dependency's `taxi.conf` is
+> read without its `include`s on every load, not only a self-contained one, as fetching dependencies reads
+> it before any rule is checked ([L-02](#l-02)). A dependency's settings files are read by the
+> self-contained rules on every load too, so a package can't read the environment of whoever builds a
+> project that depends on it.
 
 ## Summary
 
