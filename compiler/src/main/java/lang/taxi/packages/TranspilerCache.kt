@@ -8,6 +8,7 @@ import lang.taxi.utils.log
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.time.Duration
 import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.readText
@@ -32,12 +33,12 @@ internal class TranspilerCache(private val taxiVersion: String?) {
    companion object {
       /**
        * The version of Taxi, from the properties file written when the compiler is built. Null when it can't be
-       * read.
+       * read, or the build didn't fill it in (see [versionIn]).
        */
       val TAXI_VERSION: String? by lazy {
          try {
             TranspilerCache::class.java.getResourceAsStream("taxi-version.properties")?.use { stream ->
-               Properties().apply { load(stream) }.getProperty("version")
+               versionIn(Properties().apply { load(stream) })
             }
          } catch (e: Exception) {
             log().warn("Couldn't read the version of Taxi, so converted files won't be kept on disk: ${e.message}")
@@ -45,8 +46,16 @@ internal class TranspilerCache(private val taxiVersion: String?) {
          }
       }
 
-      /** Project folders that couldn't be written, and have been logged */
-      private val unwritable: MutableSet<Path> = ConcurrentHashMap.newKeySet()
+      /**
+       * The version in the properties file the compiler's build writes. Null when it's missing, or still the
+       * placeholder the build replaces (`@project.version@`), as when the compiler is built by an IDE rather than by
+       * Maven: every build would then have the same version, so a result kept by another build could be used.
+       */
+      fun versionIn(properties: Properties): String? =
+         properties.getProperty("version")?.trim()?.takeUnless { it.isEmpty() || it.contains('@') || it.contains('$') }
+
+      /** Projects whose entries can't be kept on disk, and that's been logged */
+      private val notKeptOnDisk: MutableSet<Path> = ConcurrentHashMap.newKeySet()
 
       /** The folder in [projectRoot] that converted files are kept in */
       fun folder(projectRoot: Path): Path = projectRoot.resolve(PROJECT_TAXI_FOLDER).resolve("transpiled")
@@ -99,9 +108,17 @@ internal class TranspilerCache(private val taxiVersion: String?) {
 
    /**
     * The result kept for [key], or null when there's none. When [onDisk], one kept in the project's folder is
-    * used too.
+    * used too, unless it has a state file that isn't one of [stateFilePlaces] (where the loader looks for the
+    * transpiler's state files), or that's outside the project through a symbolic link. A state file is written
+    * after a build, so one that's been changed in the entry can't make Taxi write anywhere else.
     */
-   fun get(transpiler: SourceTranspiler, project: TaxiPackageProject, key: String, onDisk: Boolean): TranspileResult? {
+   fun get(
+      transpiler: SourceTranspiler,
+      project: TaxiPackageProject,
+      key: String,
+      onDisk: Boolean,
+      stateFilePlaces: Set<Path>
+   ): TranspileResult? {
       val id = entryId(transpiler, project)
       inMemory.getIfPresent(id)?.takeIf { it.key == key }?.let { return it.result }
       val root = projectRoot(project).takeIf { onDisk } ?: return null
@@ -114,6 +131,11 @@ internal class TranspilerCache(private val taxiVersion: String?) {
          log().debug("Converting again, as the stored conversion in $file can't be read: ${e.message ?: e::class.java.simpleName}")
          null
       } ?: return null
+      val boundary = PackageBoundary(project, root)
+      if (result.stateFiles.any { it.path !in stateFilePlaces || !boundary.contains(it.path) }) {
+         log().debug("Converting again, as the stored conversion in $file names a state file the transpiler doesn't keep there")
+         return null
+      }
       log().debug("Using the stored conversion in $file")
       inMemory.put(id, Entry(key, result))
       return result
@@ -130,16 +152,23 @@ internal class TranspilerCache(private val taxiVersion: String?) {
       val content = try {
          TranspileResultFile.write(result, root, key)
       } catch (e: Exception) {
-         // Such as a result naming a file outside the project
-         log().debug("Not storing the conversion in $file: ${e.message ?: e::class.java.simpleName}")
+         // Such as a result with a state file outside the project
+         notKeptOnDisk(root, e.message ?: e::class.java.simpleName)
          return
       }
+      // Only tidying up, so a problem doing it doesn't stop the entry being written
+      runCatching { StateFiles.removeLeftBehind(file, olderThan = Duration.ofHours(1)) }
       try {
          StateFiles.writeAtomically(file, content)
       } catch (e: Exception) {
-         if (unwritable.add(root)) {
-            log().info("What's converted from the files in $root won't be kept on disk, so a new process converts them again: ${file.parent} can't be written (${e.message ?: e::class.java.simpleName})")
-         }
+         notKeptOnDisk(root, "${file.parent} can't be written (${e.message ?: e::class.java.simpleName})")
+      }
+   }
+
+   /** Logs, once for each project, that its entries aren't kept on disk, and why */
+   private fun notKeptOnDisk(root: Path, reason: String) {
+      if (notKeptOnDisk.add(root)) {
+         log().info("What's converted from the files in $root won't be kept on disk, so a new process converts them again: $reason")
       }
    }
 

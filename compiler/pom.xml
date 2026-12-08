@@ -122,10 +122,21 @@
    </dependencies>
    <build>
       <resources>
-         <!-- Gives the version of Taxi at run time (see TranspilerCache) -->
+         <!-- Gives the version of Taxi at run time (see TranspilerCache). Only that file is filtered, so
+              ${...} and @...@ in any other resource are left as they are -->
          <resource>
             <directory>src/main/resources</directory>
             <filtering>true</filtering>
+            <includes>
+               <include>**/taxi-version.properties</include>
+            </includes>
+         </resource>
+         <resource>
+            <directory>src/main/resources</directory>
+            <filtering>false</filtering>
+            <excludes>
+               <exclude>**/taxi-version.properties</exclude>
+            </excludes>
          </resource>
       </resources>
       <plugins>

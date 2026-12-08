@@ -18,8 +18,9 @@ import java.nio.file.Path
  * A [TranspileResult] written as JSON, to keep in a file (see [TranspilerCache]).
  *
  * Each path in the result is written relative to the project's root, and must be inside the project. Reading a
- * file that names a path outside it fails, so a file that's been tampered with can't make Taxi write anywhere else
- * (a result's state files are written by `taxi build`).
+ * file that names a path outside it, such as one with `..`, fails. That's checked on the path as written, without
+ * following symbolic links: [TranspilerCache] checks where a state file really is before using an entry, as state
+ * files are written by `taxi build`. The other paths are only used to name files, not to read or write them.
  * The exception behind a message ([CompilationMessage.throwable]) isn't kept.
  */
 internal object TranspileResultFile {

@@ -39,9 +39,11 @@ object SourceTranspilers : SourceTranspilerRunner(
  * next process to load the project uses it. Only the latest result for each transpiler and project is kept.
  * A self-contained load neither uses nor keeps it.
  *
- * Known gap: the WSDL and XSD converters also read files their files import, from disk. A change to an imported
- * file that the project's pattern doesn't match isn't noticed, so the old result is used until something else
- * changes, or the project's `.taxi` folder is deleted.
+ * Known gap: some converters also read other files from disk themselves. The WSDL and XSD converters read the
+ * files their files import, and the OpenAPI converter reads a file an external `$ref` names, by an absolute path or
+ * a path from the process's working directory. A change to such a file that the project's pattern doesn't match
+ * isn't noticed, so the old result is used until something else changes, or the project's `.taxi` folder is
+ * deleted.
  *
  * Use [SourceTranspilers], which runs the transpilers on the classpath.
  */
@@ -135,7 +137,7 @@ open class SourceTranspilerRunner internal constructor(
       val onDisk = caching == Caching.IN_MEMORY_AND_ON_DISK
       val key = if (caching == Caching.NONE) null else cache.key(transpiler, project, files)
       if (key != null) {
-         cache.get(transpiler, project, key, onDisk)?.let { return it }
+         cache.get(transpiler, project, key, onDisk, stateFilePlaces(transpiler, project))?.let { return it }
       }
       val result = try {
          transpiler.transpile(project, files)
@@ -193,10 +195,7 @@ open class SourceTranspilerRunner internal constructor(
          projectMessage(project, "taxi.conf names $key files (${globs.getValue(key)}), but none were found.", Severity.WARNING)
       }
       val matched = matchedByKey.values.flatten().distinct().sorted()
-      val forEntries = globs.values.flatMap { glob ->
-         val directory = PathGlob(root, glob).fixedBaseDirectory
-         (transpiler.settingsFileNames + transpiler.stateFileNames).map { directory.resolve(it) }
-      }
+      val forEntries = inGlobDirectories(root, globs.values, transpiler.settingsFileNames + transpiler.stateFileNames)
       val besideFiles = transpiler.settingsFileSuffix?.let { suffix ->
          matched.map { it.resolveSibling(it.nameWithoutExtension + suffix) }
       }.orEmpty()
@@ -213,6 +212,25 @@ open class SourceTranspilerRunner internal constructor(
       val read = readSettings(transpiler, project, inProject.map { readFile(it) }, readSelfContained)
       return read.copy(messages = messages + read.messages)
    }
+
+   /**
+    * Where the loader looks for [transpiler]'s state files in a project on disk, so where they can be. Empty when the
+    * project isn't on disk.
+    */
+   private fun stateFilePlaces(transpiler: SourceTranspiler, project: TaxiPackageProject): Set<Path> {
+      val root = project.packageRootPath?.toAbsolutePath()?.normalize() ?: return emptySet()
+      val globs = project.additionalSources.filterKeys { it in transpiler.sourcesTypes }.values
+      return inGlobDirectories(root, globs, transpiler.stateFileNames).toSet()
+   }
+
+   /**
+    * Each of [names] in the directory each of [globs] starts from (before any wildcard), from [root].
+    */
+   private fun inGlobDirectories(root: Path, globs: Collection<GlobPattern>, names: Set<String>): List<Path> =
+      globs.flatMap { glob ->
+         val directory = PathGlob(root, glob).fixedBaseDirectory
+         names.map { directory.resolve(it).normalize() }
+      }
 
    /**
     * [files], with each of [transpiler]'s settings files among them read (see [HoconFiles]) and given as the settings
