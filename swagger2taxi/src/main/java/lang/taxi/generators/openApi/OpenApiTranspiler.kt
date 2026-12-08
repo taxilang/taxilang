@@ -1,6 +1,8 @@
 package lang.taxi.generators.openApi
 
 import com.typesafe.config.ConfigFactory
+import com.typesafe.config.ConfigRenderOptions
+import com.typesafe.config.ConfigValueFactory
 import io.github.config4k.extract
 import lang.taxi.generators.UntypedScalarTyping
 import lang.taxi.generators.combined
@@ -32,6 +34,12 @@ import lang.taxi.sources.SourceCode
 class OpenApiTranspiler : SourceTranspiler {
    companion object {
       const val SETTINGS_FILE_SUFFIX = ".taxi.conf"
+
+      /**
+       * The name of the settings file for a spec: `petstore.taxi.conf` for `petstore.yaml`.
+       * A directory in [specName] is kept, so the settings file is beside the spec.
+       */
+      fun settingsFileName(specName: String): String = specName.substringBeforeLast('.') + SETTINGS_FILE_SUFFIX
    }
 
    override val sourcesTypes = listOf(SourcesTypes.OPENAPI, SourcesTypes.OPENAPI_LEGACY)
@@ -48,7 +56,7 @@ class OpenApiTranspiler : SourceTranspiler {
       val specFileName = spec.fileName
       val specName = project.nameInProject(spec)
       if (settingsFile == null) {
-         val expectedName = specFileName.substringBeforeLast('.') + SETTINGS_FILE_SUFFIX
+         val expectedName = settingsFileName(specFileName)
          return transpileError(
             spec,
             "The OpenAPI spec $specFileName has no settings file. Add $expectedName beside it, setting " +
@@ -98,4 +106,16 @@ data class OpenApiSpecSettings(
     * How to type a scalar the spec doesn't give a Taxi type.
     */
    val untypedScalars: UntypedScalarTyping = UntypedScalarTyping.SemanticType
-)
+) {
+   /**
+    * These settings as the content of a settings file.
+    */
+   fun toConf(): String {
+      val values = listOfNotNull(
+         ::defaultNamespace.name to defaultNamespace,
+         serviceBasePath?.let { ::serviceBasePath.name to it },
+         ::untypedScalars.name to untypedScalars.name
+      ).toMap()
+      return ConfigValueFactory.fromMap(values).render(ConfigRenderOptions.concise().setJson(false).setFormatted(true))
+   }
+}

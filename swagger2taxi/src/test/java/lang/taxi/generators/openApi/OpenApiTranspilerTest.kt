@@ -1,5 +1,7 @@
 package lang.taxi.generators.openApi
 
+import com.typesafe.config.ConfigFactory
+import io.github.config4k.extract
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -8,6 +10,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import lang.taxi.CompilationError
 import lang.taxi.compiled
+import lang.taxi.generators.UntypedScalarTyping
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.TaxiPackageProject
@@ -215,6 +218,24 @@ components:
       result.messages.shouldBeEmpty()
       result.sources.map { it.content }.compiled()
          .objectType("com.acme.pets.Pet").field("name").type.qualifiedName.shouldBe("lang.taxi.String")
+   }
+
+   @Test
+   fun `settings written as a settings file are read back the same`() {
+      val settings = OpenApiSpecSettings(
+         defaultNamespace = "com.acme.pets",
+         serviceBasePath = "https://acme.com/a \"quoted\" path",
+         untypedScalars = UntypedScalarTyping.Primitive
+      )
+      ConfigFactory.parseString(settings.toConf()).extract<OpenApiSpecSettings>() shouldBe settings
+
+      val withoutBasePath = OpenApiSpecSettings(defaultNamespace = "com.acme.pets")
+      ConfigFactory.parseString(withoutBasePath.toConf()).extract<OpenApiSpecSettings>() shouldBe withoutBasePath
+   }
+
+   @Test
+   fun `a spec's settings file is named after it, in the same directory`() {
+      OpenApiTranspiler.settingsFileName("openapi/petstore.yaml") shouldBe "openapi/petstore.taxi.conf"
    }
 
    @Test
