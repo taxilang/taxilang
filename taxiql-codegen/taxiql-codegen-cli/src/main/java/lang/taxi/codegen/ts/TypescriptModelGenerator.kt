@@ -98,12 +98,19 @@ class TypescriptModelGenerator(
          generateScalarType(type)
       } else {
          buildIfAbsent(type) { tsName ->
-            val properties = type.fields.map {
-               it.name to getType(it.type, generateAnonymousTypesInline = true)
+            val properties = type.fields.map { field ->
+               val generatedType = getType(field.type, generateAnonymousTypesInline = true)
+               // Orbital returns null for a nullable field it has no value for
+               val typeDeclaration = if (field.nullable) {
+                  "${generatedType.nameOrInlineDefinition} | null"
+               } else {
+                  generatedType.nameOrInlineDefinition
+               }
+               field.name to typeDeclaration
             }
 
             val codeBody = """{
-${properties.joinToString("\n") { (fieldName, generatedType) -> "  $fieldName: ${generatedType.nameOrInlineDefinition}" }}
+${properties.joinToString("\n") { (fieldName, typeDeclaration) -> "  $fieldName: $typeDeclaration" }}
 }""".trimMargin()
 
             val code = if (type.anonymous && generateAnonymousTypesInline) {

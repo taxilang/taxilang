@@ -56,6 +56,32 @@ export type FilmTitle = string;
 """.trimIndent())
       }
 
+      it("types a nullable field as nullable") {
+         generatedTypescript("Film", """
+            model Film {
+               id : FilmId inherits Int
+               originalLanguage : LanguageId? inherits Int
+               director : Director?
+            }
+            model Director {
+               name : DirectorName inherits String
+            }
+         """)
+            .shouldGenerate("""
+export interface Director {
+  name: DirectorName
+}
+export type DirectorName = string;
+export interface Film {
+  id: FilmId
+  originalLanguage: LanguageId | null
+  director: Director | null
+}
+export type FilmId = number;
+export type LanguageId = number;
+""".trimIndent())
+      }
+
       it("should generate a model with self-referential types") {
          generatedTypescript("Film", """
 model Film {

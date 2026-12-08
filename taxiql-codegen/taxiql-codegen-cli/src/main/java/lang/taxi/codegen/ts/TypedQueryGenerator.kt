@@ -54,11 +54,16 @@ class TypedQueryGenerator {
       }
       val taxiQlFunctionImplementationBlock = """
          export function taxiQl<T>(query: string): TypedQuery<T> {
-            return (queries as any)[query];
+            const typedQuery = (queries as Record<string, TypedQuery<any>>)[query];
+            if (!typedQuery) {
+               throw new Error(`No generated query matches this TaxiQL. Run taxiql-codegen after adding or changing a query: the text passed to taxiQl() must match the generated query exactly.\n${'$'}{query}`);
+            }
+            return typedQuery;
          }
       """.trimIndent()
 
-      val imports = snippets.flatMap { it.imports }
+      // The taxiQl() implementation uses TypedQuery, whichever query types the snippets use
+      val imports = (listOf(QueryType.RequestResponse.import) + snippets.flatMap { it.imports })
          .distinct()
 
       val importBlock = imports.joinToString("\n")
@@ -118,7 +123,7 @@ class TypedQueryGenerator {
 
       val imports = listOf(
          queryType.import,
-         "import { $returnTypeTsName } from './${typesFilename.removeSuffix(".ts")}';"
+         "import type { $returnTypeTsName } from './${typesFilename.removeSuffix(".ts")}';"
       )
       return QuerySnippet(imports, code, queryName, originalSource ?: query.source, returnType, queryType)
    }
@@ -144,7 +149,8 @@ data class QuerySnippet(
 
 enum class QueryType(
    val typeName: String,
-   val import: String = "import { $typeName } from '${TypescriptUtils.TaxiQlPackageName}';"
+   // Type-only imports, so the generated code compiles with verbatimModuleSyntax (Vite's default)
+   val import: String = "import type { $typeName } from '${TypescriptUtils.TaxiQlPackageName}';"
 ) {
    RequestResponse("TypedQuery"),
    Stream("TypedStream")

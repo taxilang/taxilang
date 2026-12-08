@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import lang.taxi.Compiler
 import lang.taxi.TaxiDocument
 import lang.taxi.codegen.GeneratedCode
+import lang.taxi.codegen.InlineSource
 import lang.taxi.codegen.ts.react.ReactCodegen
 import lang.taxi.compiled
 import lang.taxi.utils.PathGlob
@@ -26,8 +27,8 @@ query FindFilms {
           """.trimIndent()
          generatedQuery(schema, query, "FindFilmResult")
             .shouldGenerate("""
-import { TypedQuery } from '@orbitalhq/taxiql-client';
-import { FindFilmResult } from './types';
+import type { TypedQuery } from '@orbitalhq/taxiql-client';
+import type { FindFilmResult } from './types';
 
 export const FindFilms = {
    taxiQl: `$query`
@@ -42,8 +43,8 @@ query FindFilms {
           """.trimIndent()
           generatedQuery(schema, query, "FindFilmResult")
              .shouldGenerate("""
-import { TypedQuery } from '@orbitalhq/taxiql-client';
-import { FindFilmResult } from './types';
+import type { TypedQuery } from '@orbitalhq/taxiql-client';
+import type { FindFilmResult } from './types';
 
 export const FindFilms = {
    taxiQl: `$query`
@@ -58,8 +59,8 @@ query FindFilms {
           """.trimIndent()
           generatedQuery(schema, query, "FindFilmResult")
              .shouldGenerate("""
-import { TypedStream } from '@orbitalhq/taxiql-client';
-import { FindFilmResult } from './types';
+import type { TypedStream } from '@orbitalhq/taxiql-client';
+import type { FindFilmResult } from './types';
 
 export const FindFilms = {
    taxiQl: `$query`
@@ -78,8 +79,8 @@ export const FindFilms = {
           val taxiQL = Compiler(querySrc, importSources = listOf(schema)).compile()
              .queries.single()
           TypedQueryGenerator().generate(mapOf(taxiQL to "FindFilmsResult"))
-             .shouldGenerate("""import { TypedQuery } from '@orbitalhq/taxiql-client';
-import { FindFilmsResult } from './types';
+             .shouldGenerate("""import type { TypedQuery } from '@orbitalhq/taxiql-client';
+import type { FindFilmsResult } from './types';
 
 export const FindFilms = {
    taxiQl: `query FindFilms {
@@ -96,7 +97,11 @@ export const queries = {
 export function taxiQl(query: "query FindFilms {\n   // a comment in here\n   find { Film }\n   /* a comment here */\n}"): TypedQuery<FindFilmsResult>
 
 export function taxiQl<T>(query: string): TypedQuery<T> {
-   return (queries as any)[query];
+   const typedQuery = (queries as Record<string, TypedQuery<any>>)[query];
+   if (!typedQuery) {
+      throw new Error(`No generated query matches this TaxiQL. Run taxiql-codegen after adding or changing a query: the text passed to taxiQl() must match the generated query exactly.\n${'$'}{query}`);
+   }
+   return typedQuery;
 }""")
        }
 
@@ -130,11 +135,11 @@ export function taxiQl<T>(query: string): TypedQuery<T> {
                       |
                       | // this query has a few empty blank lines to start
                       | query FindFilms2 { find { Film } }""".trimMargin()
-                   )
+                   ).map { InlineSource(it) }
              ).getOrNull()!!
              .single { it.path.name == "queries.ts" }
-          generated.content.shouldBe("""import { TypedQuery } from '@orbitalhq/taxiql-client';
-import { Film } from './types';
+          generated.content.shouldBe("""import type { TypedQuery } from '@orbitalhq/taxiql-client';
+import type { Film } from './types';
 
 export const FindFilms = {
    taxiQl: `query FindFilms {
@@ -155,7 +160,11 @@ export function taxiQl(query: "// this query starts with a comment\nquery FindFi
 export function taxiQl(query: "\n\n // this query has a few empty blank lines to start\n query FindFilms2 { find { Film } }"): TypedQuery<Film>
 
 export function taxiQl<T>(query: string): TypedQuery<T> {
-   return (queries as any)[query];
+   const typedQuery = (queries as Record<string, TypedQuery<any>>)[query];
+   if (!typedQuery) {
+      throw new Error(`No generated query matches this TaxiQL. Run taxiql-codegen after adding or changing a query: the text passed to taxiQl() must match the generated query exactly.\n${'$'}{query}`);
+   }
+   return typedQuery;
 }""")
 
        }

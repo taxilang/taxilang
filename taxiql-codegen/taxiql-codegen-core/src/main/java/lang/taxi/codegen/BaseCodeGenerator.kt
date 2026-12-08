@@ -59,17 +59,23 @@ abstract class BaseCodeGenerator {
       inlineSourceFiles: List<CodePointCharStream>
    ): List<GeneratedCode>
 
+   /**
+    * @param querySourcesGlob .taxi files containing queries, if any
+    * @param inlineSources queries passed as strings (eg. extracted from taxiQl(`...`) calls)
+    */
    fun generate(
-      querySourcesGlob: PathGlob,
+      querySourcesGlob: PathGlob?,
       schema: TaxiDocument,
-      inlineSources: List<String> = emptyList(),
+      inlineSources: List<InlineSource> = emptyList(),
    ): Either<List<CompilationError>, List<GeneratedCode>> {
-      val querySourceFiles = querySourcesGlob.mapEachDirectoryEntry { entry -> CharStreams.fromPath(entry) }
-         .values.toList()
+      val querySourceFiles = querySourcesGlob?.mapEachDirectoryEntry { entry -> CharStreams.fromPath(entry) }
+         ?.values?.toList()
+         ?: emptyList()
 
-      val inlineSourceFiles = inlineSources.mapIndexed { index,  inlineSource ->
-         val filename = InlineFiles.getFilenameFromComment(inlineSource, default = "UnknownSource$index")
-         CharStreams.fromString(inlineSource, filename)
+      val inlineSourceFiles = inlineSources.mapIndexed { index, inlineSource ->
+         val filename = inlineSource.name
+            ?: InlineFiles.getFilenameFromComment(inlineSource.content, default = "inline query ${index + 1}")
+         CharStreams.fromString(inlineSource.content, filename)
       }
       val (messages, src) = Compiler(inputs = querySourceFiles + inlineSourceFiles, importSources = listOf(schema))
          .compileWithMessages()
@@ -82,10 +88,10 @@ abstract class BaseCodeGenerator {
    }
 
    fun generateAndWrite(
-      sourceGlob: PathGlob,
+      sourceGlob: PathGlob?,
       taxiSchema: TaxiDocument,
       outputPath: Path,
-      inlineSources: List<String>
+      inlineSources: List<InlineSource>
    ): Either<List<CompilationError>, List<Path>> {
       val codeGenResult = generate(sourceGlob, taxiSchema, inlineSources)
       return codeGenResult
@@ -102,3 +108,10 @@ abstract class BaseCodeGenerator {
 }
 
 data class GeneratedCode(val path: Path, val content: String)
+
+/**
+ * A query passed as a string.
+ * @param name where the query came from, used in error messages. Must be unique, as generated code is
+ * matched back to its source by name.
+ */
+data class InlineSource(val content: String, val name: String? = null)
