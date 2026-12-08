@@ -45,24 +45,26 @@ class RdfTranspiler : SourceTranspiler {
          val sourceName = e.fileName ?: files.first().sourceName
          return TranspileResult(emptyList(), listOf(CompilationMessage(e.location, e.message.orEmpty(), sourceName, Severity.ERROR)))
       } ?: return TranspileResult.EMPTY
-      val sources = if (import.files.isEmpty()) emptyList() else {
+      val generated = if (import.files.isEmpty()) emptyList() else {
          import.result.taxi.mapIndexed { index, taxi ->
             SourceCode(project.generatedSourceName("GeneratedFromRdf_$index.taxi"), taxi)
-         } + SourceCode(RdfAnnotations.SOURCE_NAME, RdfAnnotations.taxi)
+         }
       }
+      val annotations = if (import.files.isEmpty()) emptyList() else listOf(SourceCode(RdfAnnotations.SOURCE_NAME, RdfAnnotations.taxi))
       val lockFile = import.settings.lockPath?.let { path -> StateFile(path, import.result.lock.toJson()) }
       return TranspileResult(
-         sources,
-         needsDecisionWarnings(import) + breakingChangesError(project, import),
+         generated + annotations,
+         needsDecisionWarnings(project, import) + breakingChangesError(project, import),
          stateFiles = listOfNotNull(lockFile),
-         reportedWarnings = sources.associate { it.sourceName to setOf(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode) }
+         reportedWarnings = generated.associate { it.sourceName to setOf(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode) }
       )
    }
 
-   private fun needsDecisionWarnings(import: RdfProjectImport): List<CompilationMessage> {
+   private fun needsDecisionWarnings(project: TaxiPackageProject, import: RdfProjectImport): List<CompilationMessage> {
       val sourceName = (import.settings.profileFile ?: import.files.firstOrNull())?.sourceName
+      val settledIn = "Most decisions are settled with a setting in ${profileName(project, import.settings)}."
       return import.result.report.entries(ReportBucket.NEEDS_DECISION).map { entry ->
-         CompilationMessage(1, 0, entry.toText(), sourceName, Severity.WARNING)
+         CompilationMessage(1, 0, "${entry.toText()}. $settledIn", sourceName, Severity.WARNING)
       }
    }
 
@@ -96,11 +98,8 @@ class RdfTranspiler : SourceTranspiler {
     */
    private fun profileName(project: TaxiPackageProject, settings: RdfProjectSettings): String {
       settings.profileFile?.let { return project.nameInProject(it) }
-      val root = project.packageRootPath?.toAbsolutePath()?.normalize()
       val expected = settings.lockPath?.resolveSibling(RdfProjectSettings.PROFILE_FILE_NAME)
-      if (root == null || expected == null || !expected.startsWith(root)) {
-         return RdfProjectSettings.PROFILE_FILE_NAME
-      }
-      return root.relativize(expected).joinToString("/")
+         ?: return RdfProjectSettings.PROFILE_FILE_NAME
+      return project.nameInProject(expected)
    }
 }

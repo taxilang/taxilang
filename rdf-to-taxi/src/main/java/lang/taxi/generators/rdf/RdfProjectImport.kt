@@ -26,7 +26,7 @@ data class RdfProjectImport(
    companion object {
       /**
        * Converts the RDF files among [files], which also holds the profile and lock file if there are any
-       * (see [RdfProjectSettings.isSettingsFile]). Works only from the content given: nothing is read from disk.
+       * (see [RdfProjectSettings.FILE_NAMES]). Works only from the content given: nothing is read from disk.
        *
        * Null when there's nothing to convert or check: there are no RDF files among [files], and no lock file.
        *
@@ -35,7 +35,7 @@ data class RdfProjectImport(
        * no profile.
        */
       fun of(project: TaxiPackageProject, files: List<SourceCode>): RdfProjectImport? {
-         val (settingsFiles, rdfFiles) = files.partition { RdfProjectSettings.isSettingsFile(it.fileName) }
+         val (settingsFiles, rdfFiles) = files.partition { it.fileName in RdfProjectSettings.FILE_NAMES }
          val settings = RdfProjectSettings.find(project, rdfFiles, settingsFiles)
          if (rdfFiles.isEmpty() && settings.lock == null) {
             return null

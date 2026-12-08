@@ -149,7 +149,7 @@ fi:hasIssuer a owl:ObjectProperty , owl:FunctionalProperty ;
     rdfs:range fi:LegalEntity .
 ```
 
-With this profile beside it, in `ontology-import.conf`, which puts the terms in the `acme.fi` namespace:
+With this profile in the RDF directory, in `ontology-import.conf`, which puts the terms in the `acme.fi` namespace:
 
 ```hocon
 namespaces {
@@ -366,7 +366,7 @@ ranges, two terms that want the same name, or a class referred to but not declar
 part in is reported here (as `DOMAIN_MISSING`, say), and not again by the compiler:
 
 ```text
-DOMAIN_MISSING: An object property with no usable domain that no class's restrictions use. It's written, but no concept takes part in it. https://ontology.acme.example/fi/hasParty (no domain is stated, by it, a parent property or an inverse, and no class's restrictions use it, so no concept takes part in it)
+DOMAIN_MISSING: An object property with no usable domain that no class's restrictions use. It's written, but no concept takes part in it. https://ontology.acme.example/fi/hasParty (no domain is stated, by it, a parent property or an inverse, and no class's restrictions use it, so no concept takes part in it). Most decisions are settled with a setting in rdf/ontology-import.conf.
 ```
 
 The build still succeeds. Most are settled with a setting in the profile, such as `missingDomain`, `names` or `collapse`.

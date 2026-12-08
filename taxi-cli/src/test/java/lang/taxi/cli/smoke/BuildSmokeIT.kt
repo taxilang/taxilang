@@ -138,18 +138,6 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `a profile that sets lockFile fails the build, naming the profile`(cli: TaxiCli) {
-      val project = rdfProject(cli, "fi:Bond a owl:Class .")
-      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"locks/names.lock.json\"")
-      val result = cli.taxi("build", dir = project).shouldFail(1)
-      result.stderr.shouldContain(
-         "rdf/ontology-import.conf:1:1: error: lockFile isn't a setting. The lock file is always ontology-import.lock.json, in the same directory as the profile."
-      )
-      project.resolve("rdf/locks").shouldNotExist()
-      project.resolve("rdf/ontology-import.lock.json").shouldNotExist()
-   }
-
-   @Test
    fun `doesn't write the lock file when the project doesn't compile`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("taxi.conf").writeText(project.resolve("taxi.conf").text() + "sourceRoot: src/\n")

@@ -55,11 +55,6 @@ data class RdfProjectSettings(
       val FILE_NAMES = setOf(PROFILE_FILE_NAME, NameLock.FILE_NAME)
 
       /**
-       * Whether a file with this name may be the profile or the lock file.
-       */
-      fun isSettingsFile(fileName: String): Boolean = fileName in FILE_NAMES
-
-      /**
        * Finds the profile and lock file for [rdfFiles], which are [project]'s, among [settingsFiles].
        * Throws [RdfImportException], naming the file, when the profile or lock file can't be read, or is outside
        * the project.
@@ -74,7 +69,7 @@ data class RdfProjectSettings(
          val lockFile = inRdfDirectory(NameLock.FILE_NAME)
          val projectRoot = project.packageRootPath
          if (projectRoot != null) {
-            // Checked before either is read
+            // Checked before either file is parsed
             profileFile?.path?.let { requireInProject(it, projectRoot, profileFile.sourceName) { path -> "The import profile $path" } }
             lockPath?.let { requireInProject(it, projectRoot, lockFile?.sourceName ?: profileFile?.sourceName) { path -> "The lock file $path" } }
          }

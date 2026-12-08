@@ -19,7 +19,7 @@ object SourcesTypes {
 
    /**
     * RDF / OWL ontology files, converted to Taxi when the project loads.
-    * An optional `ontology-import.conf` import profile sits beside them.
+    * An optional `ontology-import.conf` import profile is in the directory the pattern starts from.
     */
    val RDF: SourcesType = "@taxi/rdf"
 

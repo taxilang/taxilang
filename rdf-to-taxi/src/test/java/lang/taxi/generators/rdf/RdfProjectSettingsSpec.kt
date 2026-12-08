@@ -92,7 +92,7 @@ class RdfProjectSettingsSpec : DescribeSpec({
          projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0\nadditionalSources: { \"@taxi/rdf\" = \"$glob\" }")
          files.forEach { file -> projectRoot.resolve(file).also { it.parent.createDirectories() }.writeText(turtle) }
          val project = TaxiPackageLoader.forDirectoryContainingTaxiFile(projectRoot).load()
-         val found = rdfFilesFound(project).partition { RdfProjectSettings.isSettingsFile(it.fileName) }
+         val found = rdfFilesFound(project).partition { it.fileName in RdfProjectSettings.FILE_NAMES }
          return projectRoot to RdfProjectSettings.find(project, found.second, found.first)
       }
 

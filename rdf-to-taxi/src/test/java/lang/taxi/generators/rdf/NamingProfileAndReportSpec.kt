@@ -226,12 +226,6 @@ class NamingProfileAndReportSpec : DescribeSpec({
          profile.unstatedCardinality shouldBe UnstatedCardinality.OPTIONAL
       }
 
-      it("N-03 refuses lockFile, as the lock file is always beside the profile") {
-         shouldThrow<RdfImportException> { RdfImportProfile.parse("lockFile: \"names.lock.json\"") }
-            .message shouldBe "lockFile isn't a setting. The lock file is always ontology-import.lock.json, in the same " +
-            "directory as the profile. Remove lockFile from the profile, and move the lock file there if it's somewhere else."
-      }
-
       it("N-03 doesn't resolve a setting from an environment variable or a system property") {
          val variable = System.getenv().keys.first { it.matches(Regex("[A-Z_]+")) }
          shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${$variable}") }

@@ -5,6 +5,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.collections.shouldContain
 import lang.taxi.Compiler
 import lang.taxi.ErrorCodes
@@ -144,6 +145,7 @@ class RdfTranspilerSpec : DescribeSpec({
       messages shouldHaveSize 2
       messages.single { it.startsWith("UNDECLARED_TERM: ") } shouldContain "https://ontology.acme.example/fi/Instrument"
       messages.single { it.startsWith("DOMAIN_MISSING: ") } shouldContain "https://ontology.acme.example/fi/hasParty"
+      messages.forEach { it shouldEndWith ". Most decisions are settled with a setting in rdf/${RdfProjectSettings.PROFILE_FILE_NAME}." }
    }
 
    it("reports a relationship no concept takes part in once, as a decision, not also as a compiler warning") {
@@ -163,6 +165,7 @@ class RdfTranspilerSpec : DescribeSpec({
 
       messages.map { it.detailMessage.substringBefore(':') } shouldContain "DOMAIN_MISSING"
       messages.map { it.sourceName }.toSet() shouldBe setOf(SourceNames.normalize(projectRoot.resolve("rdf/ontology.ttl").toUri()))
+      messages.forEach { it.detailMessage shouldEndWith ". Most decisions are settled with a setting in rdf/${RdfProjectSettings.PROFILE_FILE_NAME}." }
    }
 
    describe("keeping names stable") {
@@ -239,18 +242,6 @@ class RdfTranspilerSpec : DescribeSpec({
          error.detailMessage shouldContain "doesn't match the ontology"
          error.sourceName shouldBe profile.sourceName
          (error.line to error.char) shouldBe (1 to 0)
-      }
-
-      it("is an error on the profile when it sets lockFile") {
-         val profile = profile("""lockFile: "../locks/names.lock.json"""")
-
-         val result = transpile(ontology, profile)
-
-         val error = result.messages.single()
-         error.severity shouldBe Severity.ERROR
-         error.sourceName shouldBe profile.sourceName
-         error.detailMessage shouldContain "lockFile isn't a setting"
-         result.sources shouldBe emptyList()
       }
 
       it("doesn't warn about a missing lock file") {

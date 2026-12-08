@@ -161,12 +161,6 @@ data class RdfImportProfile(
       }
 
       private fun fromConfig(config: Config): RdfImportProfile {
-         if (config.hasPath("lockFile")) {
-            throw RdfImportException(
-               "lockFile isn't a setting. The lock file is always ${NameLock.FILE_NAME}, in the same directory as the " +
-                  "profile. Remove lockFile from the profile, and move the lock file there if it's somewhere else."
-            )
-         }
          val defaults = RdfImportProfile()
          val sourceDefaults = SourceSettings()
          val source = if (config.hasPath("source")) {

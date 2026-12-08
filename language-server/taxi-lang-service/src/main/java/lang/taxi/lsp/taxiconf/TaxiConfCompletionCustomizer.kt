@@ -96,7 +96,7 @@ class TaxiConfCompletionCustomizer : HoconCompletionCustomizer {
          additionalSource(
             SourcesTypes.RDF,
             "rdf/*.ttl",
-            "Location for RDF / OWL ontology files, converted to Taxi. An optional ontology-import.conf beside them sets how they're imported"
+            "Location for RDF / OWL ontology files, converted to Taxi. An optional ontology-import.conf, in the directory the pattern starts from, sets how they're imported"
          ),
          additionalSource(
             SourcesTypes.AVRO,
@@ -116,7 +116,7 @@ class TaxiConfCompletionCustomizer : HoconCompletionCustomizer {
          additionalSource(
             SourcesTypes.XSD,
             "xsd/*.xsd",
-            "Location for XSD schema files, converted to Taxi. An optional xsd.taxi.conf beside them says where to read the XSDs they import"
+            "Location for XSD schema files, converted to Taxi. An optional xsd.taxi.conf, in the directory the pattern starts from, says where to read the XSDs they import"
          ),
          additionalSource(
             SourcesTypes.WSDL,
