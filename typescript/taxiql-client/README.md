@@ -41,8 +41,6 @@ npm install @orbitalhq/taxiql-codegen
 
 ### Vanilla TS Usage with TaxiClient
 
-Once you've written your TaxiQL, you'll need to use 
-
 ```typescript
 import { TaxiClient } from "@orbitalhq/taxiql-client";
 import { taxiQl } from './generated/queries.ts';
@@ -67,9 +65,9 @@ To create a streaming subscription, you can use
 import { TaxiClient } from "@orbitalhq/taxiql-client";
 import { taxiQl } from './generated/queries.ts';
 
-const QUERY = taxiQl(`
-query StreamAnnouncement {
-   stream { demo.petflix.NewFilmReleaseAnnouncement } }
+const STREAM = taxiQl(`
+query StreamAnnouncements {
+   stream { demo.netflix.NewFilmReleaseAnnouncement }
 }`)
 
 const client = new TaxiClient({
@@ -78,8 +76,23 @@ const client = new TaxiClient({
   workspaceId: "your-workspace",
 });
 
-client.subscribe(QUERY).then(response => console.log(response));
+const subscription = client.subscribe(STREAM, {
+  next: announcement => console.log(announcement),
+  error: error => console.error(error.message),
+  complete: () => console.log('Stream ended'),
+});
+
+// Later
+subscription.unsubscribe();
 ```
+
+`subscribe` uses a WebSocket. Pass `'SSE'` as the third argument to use server-sent events instead.
+
+### Errors
+
+`query` rejects, and `subscribe` calls `error`, with an `Error` whose message says what went wrong:
+Orbital's compilation error for a query that doesn't compile, or the URL that couldn't be reached.
+A stream reports either `error` or `complete`, never both, and nothing after `unsubscribe()`.
 
 ### Configuration
 
@@ -126,7 +139,7 @@ query FindFilms {
    find { Film[] }
 }`)
 
-function UsersList() {
+function FilmList() {
   const { data, loading, error } = useQuery(QUERY);
 
   if (loading) return <p>Loading...</p>;
@@ -134,8 +147,8 @@ function UsersList() {
 
   return (
     <ul>
-      {data.users.map(user => (
-        <li key={user.id}>{user.name}</li>
+      {data?.map(film => (
+        <li key={film.film_id}>{film.title}</li>
       ))}
     </ul>
   );
@@ -152,15 +165,15 @@ query FindFilms {
    find { Film[] }
 }`)
 
-function UserProfile() {
-  const [fetchUser, { data, loading, error }] = useLazyQuery(query);
+function FilmCount() {
+  const [fetchFilms, { data, loading, error }] = useLazyQuery(QUERY);
 
   return (
     <div>
-      <button onClick={() => fetchUser()}>Fetch User</button>
+      <button onClick={() => fetchFilms()}>Fetch films</button>
       {loading && <p>Loading...</p>}
       {error && <p>Error: {error.message}</p>}
-      {data && <p>{data.user.name}</p>}
+      {data && <p>{data.length} films</p>}
     </div>
   );
 }
@@ -173,14 +186,12 @@ import { useSubscription } from "@orbitalhq/taxiql-client";
 
 const STREAM = taxiQl(`query TestStream { stream { demo.netflix.NewFilmReleaseAnnouncement } }`)
 
-function Messages() {
-  const { data } = useSubscription(STREAM);
+function LatestRelease() {
+  // data is the latest value from the stream
+  const { data, error } = useSubscription(STREAM);
 
-  return (
-    <div>
-      {data?.rating && <p>{data.rating.provider}</p>}
-    </div>
-  );
+  if (error) return <p>Error: {error.message}</p>;
+  return <p>{data?.announcement}</p>;
 }
 ```
 
@@ -191,13 +202,14 @@ import { useLazySubscription } from "@orbitalhq/taxiql-client";
 
 const STREAM = taxiQl(`query TestStream { stream { demo.netflix.NewFilmReleaseAnnouncement } }`)
 
-function Messages() {
-  const [executeQuery, { data }] = useLazySubscription(STREAM);
+function LatestReleaseOnDemand() {
+  const [startStream, { data }, unsubscribe] = useLazySubscription(STREAM);
 
   return (
     <div>
-      <button onClick={executeQuery}>Stream query</button>
-      {data?.rating && <p>{data.rating.provider}</p>}
+      <button onClick={startStream}>Start</button>
+      <button onClick={() => unsubscribe?.()}>Stop</button>
+      <p>{data?.announcement}</p>
     </div>
   );
 }
@@ -206,17 +218,15 @@ function Messages() {
 
 ## Build & Development
 
-To build the package, run:
-
 ```sh
 npm run build
+npm test
 ```
 
 ## TODO
 - [ ] Pagination (ie. `fetchMore` from Apollo)
 - [ ] Refetch in useQuery/useSubscription (though perhaps just point the user to the useLazy hooks?)
 - [ ] Allow `find` operations to be "streamed" back to the client
-- [ ] WS subscription implementation
 
 ## License
 
