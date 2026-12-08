@@ -16,13 +16,13 @@ import kotlin.io.path.isRegularFile
 import kotlin.io.path.nameWithoutExtension
 
 /**
- * Runs the [SourceTranspiler]s on the classpath, converting a project's files in other formats to Taxi.
- */
-/**
  * How a settings file is given to a transpiler once it's read: as JSON, which has no `include` or `${...}`.
  */
 private val SETTINGS_AS_READ: ConfigRenderOptions = ConfigRenderOptions.concise().setFormatted(true)
 
+/**
+ * Runs the [SourceTranspiler]s on the classpath, converting a project's files in other formats to Taxi.
+ */
 object SourceTranspilers : SourceTranspilerRunner(
    ServiceLoader.load(SourceTranspiler::class.java, SourceTranspiler::class.java.classLoader).toList()
 )
@@ -33,7 +33,9 @@ object SourceTranspilers : SourceTranspilerRunner(
  * Each transpiler is given the files under every key it reads, with its settings files and state files, in one call.
  * It's skipped when there are none. Entries no transpiler reads are left alone: they're for something else, such as
  * Orbital. Settings files are read here, by the rules `taxi.conf` follows (see [HoconFiles]), and given to the
- * transpiler already read. A settings file that can't be read is an error on that file, and its transpiler isn't run.
+ * transpiler already read. In a normal load, a settings file that can't be read is given to the transpiler as it is,
+ * and the transpiler says what's wrong with it. In a self-contained load, it's an error on that file, as is one that
+ * reaches outside the package, and its transpiler isn't run.
  *
  * What a transpiler returns is kept in memory, and reused while the project and the content of the files are
  * unchanged. Only the latest result for each transpiler and project is kept. A self-contained load neither uses nor
@@ -222,7 +224,8 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
 
    /**
     * [files], with each of [transpiler]'s settings files among them read (see [HoconFiles]) and given as the settings
-    * it holds. A settings file that can't be read is left out, with a message saying why.
+    * it holds. A settings file that can't be read is given as it is in a normal load, so its transpiler reports on it.
+    * When [selfContained], it's left out, with a message saying why, as is one that reaches outside the package.
     */
    private fun readSettings(
       transpiler: SourceTranspiler,
@@ -234,6 +237,7 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
       val read = files.mapNotNull { file ->
          if (!transpiler.isSettingsFile(file.fileName)) return@mapNotNull file
          val settings = HoconFiles.read(file, project.nameInProject(file), selfContained)
+         if (settings.config == null && !selfContained) return@mapNotNull file
          messages += settings.messages
          settings.config?.let { config -> file.copy(content = config.root().render(SETTINGS_AS_READ)) }
       }

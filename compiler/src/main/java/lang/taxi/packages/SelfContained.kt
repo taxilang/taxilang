@@ -3,12 +3,6 @@ package lang.taxi.packages
 import com.typesafe.config.Config
 import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
-import com.typesafe.config.ConfigIncludeContext
-import com.typesafe.config.ConfigIncluder
-import com.typesafe.config.ConfigIncluderClasspath
-import com.typesafe.config.ConfigIncluderFile
-import com.typesafe.config.ConfigIncluderURL
-import com.typesafe.config.ConfigObject
 import com.typesafe.config.ConfigParseOptions
 import com.typesafe.config.ConfigResolveOptions
 import com.typesafe.config.ConfigResolver
@@ -19,8 +13,6 @@ import lang.taxi.ErrorCodes
 import lang.taxi.messages.Severity
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
-import java.io.File
-import java.net.URL
 import java.nio.file.Path
 import kotlin.io.path.exists
 import kotlin.io.path.readText
@@ -49,9 +41,10 @@ internal object HoconFiles {
    /**
     * Reads [file], which messages call [name].
     *
-    * Normally it's read as Typesafe Config reads any file: an `include` is read (relative to the file, when it's on
-    * disk), and a `${...}` that doesn't name a key in the file is read from system properties and environment
-    * variables. A `${...}` that can't be resolved is an error.
+    * Normally it's read from its content as Typesafe Config reads any HOCON: an `include` is read, and a `${...}` that
+    * doesn't name a key in the file is read from system properties and environment variables. A `${...}` that can't be
+    * resolved is an error. As the content is read, not the file on disk, an `include` of a file by a relative path
+    * isn't found next to the file.
     *
     * When [selfContained], neither is read: an `include` adds nothing, and a `${...}` that doesn't name a key in the
     * file is an empty string. Each is an error, placed in the file.
@@ -62,12 +55,7 @@ internal object HoconFiles {
 
    private fun readNormally(file: SourceCode, name: String): Read {
       return try {
-         val path = file.path
-         val parsed = if (path != null) {
-            ConfigFactory.parseFile(path.toFile(), ConfigParseOptions.defaults().setAllowMissing(false))
-         } else {
-            ConfigFactory.parseString(file.content, ConfigParseOptions.defaults().setOriginDescription(name))
-         }
+         val parsed = ConfigFactory.parseString(file.content, ConfigParseOptions.defaults().setOriginDescription(name))
          Read(parsed.resolve(), emptyList())
       } catch (e: ConfigException) {
          Read(null, listOf(unreadable(file, name, e)))
@@ -89,10 +77,10 @@ internal object HoconFiles {
             if (lookups.isEmpty()) return Read(null, listOf(unreadable(file, name, e)))
          }
       }
-      val includeLines = linesStartingWith(file.content, "include")
-      val messages = includes.mapIndexed { index, what ->
+      // The HOCON library doesn't say where an include is, so the error is placed at the start of the file
+      val messages = includes.map { what ->
          notSelfContained(
-            file.sourceName, includeLines.getOrElse(index) { 1 },
+            file.sourceName, 1,
             "$name includes $what.",
             "Copy the settings it needs into $name."
          )
@@ -113,21 +101,6 @@ internal object HoconFiles {
       return CompilationMessage(line, 0, "Can't read $name: $reason", file.sourceName, Severity.ERROR)
    }
 
-   /** Records what's included, and includes nothing */
-   private class IncludesNothing(private val includes: MutableList<String>) :
-      ConfigIncluder, ConfigIncluderFile, ConfigIncluderURL, ConfigIncluderClasspath {
-      private fun record(what: String): ConfigObject {
-         includes += what
-         return ConfigFactory.empty().root()
-      }
-
-      override fun withFallback(fallback: ConfigIncluder): ConfigIncluder = this
-      override fun include(context: ConfigIncludeContext, what: String): ConfigObject = record("\"$what\"")
-      override fun includeFile(context: ConfigIncludeContext, what: File): ConfigObject = record("file(\"$what\")")
-      override fun includeURL(context: ConfigIncludeContext, what: URL): ConfigObject = record("url(\"$what\")")
-      override fun includeResources(context: ConfigIncludeContext, what: String): ConfigObject = record("classpath(\"$what\")")
-   }
-
    /**
     * Asked for each `${...}` that doesn't name a key in the file, which would otherwise be read from the environment.
     * Records the key, and gives an empty string.
@@ -140,10 +113,6 @@ internal object HoconFiles {
 
       override fun withFallback(fallback: ConfigResolver): ConfigResolver = this
    }
-
-   /** The line number of each line of [content] that starts with [word], in order */
-   private fun linesStartingWith(content: String, word: String): List<Int> =
-      content.lines().mapIndexedNotNull { index, line -> if (line.trimStart().startsWith(word)) index + 1 else null }
 
    /** The line number of the first `${key}` or `${?key}` in [content], or 1 when it can't be found */
    private fun lineOfSubstitution(content: String, key: String): Int {
@@ -168,12 +137,7 @@ internal class PackageBoundary(private val project: TaxiPackageProject, packageR
     */
    fun checkFile(file: Path): CompilationMessage? {
       if (contains(file)) return null
-      return notSelfContained(
-         SourceNames.normalize(file.toUri()),
-         1,
-         "${project.nameInProject(file)} is a link to ${realPath(file)}, which is outside the package.",
-         "Put the file itself in the package."
-      )
+      return outsideThroughLink(project.nameInProject(file), file)
    }
 
    /**
@@ -184,7 +148,7 @@ internal class PackageBoundary(private val project: TaxiPackageProject, packageR
       if (contains(directory)) return null
       return inTaxiConf(
          setting,
-         "taxi.conf's $setting (\"$value\") is ${realPath(directory)}, which is outside the package.",
+         "taxi.conf's $setting (\"$value\") is outside the package.",
          "Move the files into the package, and change $setting to match."
       )
    }
@@ -212,6 +176,17 @@ internal class PackageBoundary(private val project: TaxiPackageProject, packageR
    }
 
    companion object {
+      /**
+       * An error, placed in [file], that it's outside the package through a symbolic link. [name] is what the
+       * project calls it. Where the link goes isn't said, as it's somewhere on the machine loading the package.
+       */
+      fun outsideThroughLink(name: String, file: Path): CompilationMessage = notSelfContained(
+         SourceNames.normalize(file.toUri()),
+         1,
+         "$name is outside the package, through a symbolic link.",
+         "Copy what it links to into the package, in place of the link."
+      )
+
       /**
        * [path] with `..` and symbolic links followed, as far as it exists. The part that doesn't exist is added as it is.
        */

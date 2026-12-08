@@ -152,8 +152,9 @@ class BuildSmokeIT {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText("namespaces { broken")
       val result = cli.taxi("build", dir = project).shouldFail(1)
-      result.stderr.shouldContain(Regex("rdf/ontology-import.conf:\\d+:\\d+: error: Can't read rdf/ontology-import.conf"))
-      result.stderr.split("Can't read rdf/ontology-import.conf").size.shouldBe(2)
+      // Reported by the RDF converter, which is given the file as it is
+      result.stderr.shouldContain(Regex("rdf/ontology-import.conf:\\d+:\\d+: error: Can't read the import profile"))
+      result.stderr.split("Can't read").size.shouldBe(2)
       result.stderr.trim().lines().last().shouldBe("Build failed: 1 error")
       result.stderr.shouldNotContain("--debug")
    }
@@ -162,8 +163,9 @@ class BuildSmokeIT {
    fun `a profile can read environment variables and include other files`(cli: TaxiCli) {
       // Publishing refuses both, as a published package must be self-contained
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
-      project.resolve("rdf/ontology-import.conf").writeText("include \"namespaces.conf\"\nunstatedCardinality: \${SMOKE_CARDINALITY}")
-      project.resolve("rdf/namespaces.conf").writeText(PROFILE)
+      val namespaces = project.resolve("rdf/namespaces.conf")
+      namespaces.writeText(PROFILE)
+      project.resolve("rdf/ontology-import.conf").writeText("include file(\"$namespaces\")\nunstatedCardinality: \${SMOKE_CARDINALITY}")
       cli.taxi("build", dir = project, env = mapOf("SMOKE_CARDINALITY" to "optional")).shouldSucceed()
    }
 

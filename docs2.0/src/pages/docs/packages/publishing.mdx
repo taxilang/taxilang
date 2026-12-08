@@ -103,7 +103,7 @@ A few things to know:
   the clone fails as it would without credentials.
 * This is for https URLs. An ssh URL (`git@github.com:acme/private-taxi.git`) uses your ssh keys.
 * A username and token written into the URL (`https://alexhamilton:glpat-…@gitlab.com/…`) still works, but it's stored in `taxi.conf`,
-  and a package that does it can't be published.
+  for anyone who can read the project to see.
 
 ## Sharing projects with taxihub
 A taxihub is a registry of Taxi projects. Projects published to a taxihub can be used as dependencies by other projects.
@@ -270,11 +270,12 @@ Each of these is an error, which names the file and what it reached for, and `ta
 For example:
 
 ```text
-taxi.conf:5:1: error: taxi.conf reads `GH_PAT` from the environment. A published package must be self-contained: it can only use its own files and the packages it depends on. Write the value into taxi.conf instead. Keep credentials in ~/.taxi/taxi.conf, which is never part of a package.
+openapi/petstore.taxi.conf:2:1: error: openapi/petstore.taxi.conf reads `PETSTORE_URL` from the environment. A published package must be self-contained: it can only use its own files and the packages it depends on. Write the value into openapi/petstore.taxi.conf instead. Keep credentials in ~/.taxi/taxi.conf, which is never part of a package.
 ```
 
-`taxi build`, the editor and Orbital don't follow these rules, so a project can read the environment and include files while
-you work on it. Only publishing refuses them.
+`taxi build`, the editor and Orbital don't follow these rules, so while you work on a project its files can include other
+files, and its settings files can read the environment. Only publishing refuses them. The project's `taxi.conf` never reads
+the environment, even in `taxi build`: anything it needs from there goes in `~/.taxi/taxi.conf`.
 
 Keep secrets out of the project:
 

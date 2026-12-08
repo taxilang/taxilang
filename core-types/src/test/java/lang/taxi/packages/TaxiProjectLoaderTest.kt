@@ -1,0 +1,74 @@
+package lang.taxi.packages
+
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
+
+/**
+ * [TaxiProjectLoader] reads the taxi.conf of each package a project depends on, which anyone could have written, and
+ * the taxi.conf of the project being worked on.
+ */
+class TaxiProjectLoaderTest {
+   @field:TempDir
+   lateinit var folder: Path
+
+   private val home: String = System.getenv("HOME")
+
+   private fun taxiConf(content: String, directory: Path = folder): Path {
+      directory.createDirectories()
+      val taxiConf = directory.resolve("taxi.conf")
+      taxiConf.writeText("name: acme/orders\nversion: 1.0.0\n$content")
+      return taxiConf
+   }
+
+   /** The project, or the message it couldn't be loaded with */
+   private fun loaded(taxiConf: Path, searchPaths: List<Path> = emptyList()): String =
+      try {
+         TaxiProjectLoader(taxiConf, searchPaths).load().toString()
+      } catch (e: Exception) {
+         e.message.orEmpty()
+      }
+
+   @Test
+   fun `a package's taxi conf doesn't read the environment`() {
+      val taxiConf = taxiConf("""additionalSources: { "@taxi/openapi" = ${'$'}{HOME} }""")
+
+      loaded(taxiConf) shouldNotContain home
+   }
+
+   @Test
+   fun `a package's taxi conf doesn't read system properties`() {
+      val taxiConf = taxiConf("""dependencies: { "acme/x" = ${'$'}{user.home} }""")
+
+      loaded(taxiConf) shouldNotContain System.getProperty("user.home")
+   }
+
+   @Test
+   fun `a package's taxi conf can read another key in the same file`() {
+      val taxiConf = taxiConf("folder: \"dist\"\noutput: ${'$'}{folder}\"/taxi\"")
+
+      TaxiProjectLoader(taxiConf, emptyList()).load().output shouldBe "dist/taxi"
+   }
+
+   @Test
+   fun `a dependency's taxi conf doesn't include other files`() {
+      folder.resolve("more.conf").writeText("output: \"from-include\"")
+      val taxiConf = taxiConf("include \"more.conf\"")
+
+      TaxiProjectLoader(taxiConf, emptyList(), readIncludes = false).load().output shouldBe "dist/"
+      // The project being worked on can
+      TaxiProjectLoader(taxiConf, emptyList()).load().output shouldBe "from-include"
+   }
+
+   @Test
+   fun `the user's own taxi conf reads the environment`() {
+      val taxiConf = taxiConf("")
+      val userConf = taxiConf("credentials: [ { repositoryName: hub, token: ${'$'}{HOME} } ]", folder.resolve("user"))
+
+      TaxiProjectLoader(taxiConf, listOf(userConf)).load().credentials.single().token shouldBe home
+   }
+}

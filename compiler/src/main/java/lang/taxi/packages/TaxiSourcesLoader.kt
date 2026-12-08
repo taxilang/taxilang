@@ -9,8 +9,14 @@ import org.taxilang.packagemanager.DependencyFetcher
 import org.taxilang.packagemanager.PackageManager
 import org.taxilang.packagemanager.TaxiWorkspaceReader
 import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.file.FileVisitOption
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import kotlin.io.path.extension
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.readText
@@ -24,8 +30,9 @@ typealias TaxiConfFilePath = Path
  *
  * A project can be loaded **self-contained**, as it's published (see [loadSelfContained]): it may only use the files
  * in its own directory and the packages it depends on. A load that isn't self-contained (`taxi build`, the editor,
- * Orbital) can read anything, as the project's files say. Self-contained, each of these is an error placed in the
- * file that reaches for it, and isn't read:
+ * Orbital) can read anything, as the project's files say, except that a project's taxi.conf never reads the
+ * environment (see [TaxiPackageLoader.load]). Self-contained, each of these is an error placed in the file that
+ * reaches for it, and isn't read:
  * - an environment variable or system property (`${X}` or `${?X}`) in `taxi.conf` or a settings file. A `${...}`
  *   naming another key in the same file is fine
  * - an `include` in `taxi.conf` or a settings file
@@ -47,12 +54,10 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          val taxiSources = if (boundary != null && !boundary.contains(sourceRoot)) {
             outside += listOfNotNull(boundary.checkDirectory(sourceRoot, "sourceRoot", project.sourceRoot))
             emptyList()
+         } else if (boundary != null) {
+            taxiFilesInPackage(sourceRoot, boundary, outside)
          } else {
-            TaxiSourcesLoader(sourceRoot).load().filter { source ->
-               val problem = source.path?.let { boundary?.checkFile(it) }
-               problem?.let { outside += it }
-               problem == null
-            }
+            TaxiSourcesLoader(sourceRoot).load()
          }
          val transpiled = SourceTranspilers.transpile(project, selfContained)
          val sources = taxiSources + transpiled.sources
@@ -60,6 +65,33 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
             log().warn("No sources were found at $sourceRoot.")
          }
          return transpiled.copy(sources = sources, messages = outside + transpiled.messages)
+      }
+
+      /**
+       * The `.taxi` files under [sourceRoot] that are in the package, read. A file or directory that's outside the
+       * package, through a symbolic link, is an error added to [outside], and isn't read or walked.
+       */
+      private fun taxiFilesInPackage(sourceRoot: Path, boundary: PackageBoundary, outside: MutableList<CompilationMessage>): List<SourceCode> {
+         val inPackage = mutableListOf<Path>()
+         Files.walkFileTree(sourceRoot, setOf(FileVisitOption.FOLLOW_LINKS), Int.MAX_VALUE, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+               val problem = boundary.checkFile(dir) ?: return FileVisitResult.CONTINUE
+               outside += problem
+               return FileVisitResult.SKIP_SUBTREE
+            }
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+               if (attrs.isRegularFile && file.extension == "taxi") {
+                  val problem = boundary.checkFile(file)
+                  if (problem == null) inPackage.add(file) else outside.add(problem)
+               }
+               return FileVisitResult.CONTINUE
+            }
+
+            // Such as a directory that can't be listed, or a link back to a directory above it
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+         })
+         return inPackage.map { SourceCode.from(it.toFile()) }
       }
 
       /**
@@ -94,7 +126,8 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
        *
        * @param packageRoot the directory holding the package's taxi.conf
        * @param dependencyFetcher fetches the package's dependencies, given the package as taxi.conf describes it
-       * @throws MalformedTaxiConfFileException when taxi.conf can't be read, or doesn't describe a package
+       * @throws MalformedTaxiConfFileException when taxi.conf can't be read, doesn't describe a package, or is a link to
+       * a file outside the package
        */
       fun loadSelfContained(
          packageRoot: Path,

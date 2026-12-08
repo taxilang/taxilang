@@ -274,19 +274,19 @@ class PublishSmokeIT {
    }
 
    @Test
-   fun `won't publish a taxi conf that reads the environment, which taxi build reads`(cli: TaxiCli) {
+   fun `won't publish or build a taxi conf that reads the environment`(cli: TaxiCli) {
       FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
          val (project, _) = cli.gitProject(hub, moreConf = "output: \${SMOKE_OUTPUT}")
          val env = token + mapOf("SMOKE_OUTPUT" to "s3cr3t-output/")
-         val result = cli.taxi("publish", dir = project, env = env).shouldFail(1)
-         result.stderr.shouldContain(
-            "taxi.conf:5:1: error: taxi.conf reads `SMOKE_OUTPUT` from the environment. A published package must be " +
-               "self-contained: it can only use its own files and the packages it depends on."
-         )
-         result.output.shouldNotContain("s3cr3t-output")
+         listOf("publish", "build").forEach { command ->
+            val result = cli.taxi(command, dir = project, env = env).shouldFail(1)
+            result.stderr.shouldContain(
+               "taxi.conf reads \${SMOKE_OUTPUT}, which isn't a setting in the file. A project's taxi.conf never reads " +
+                  "environment variables or system properties."
+            )
+            result.output.shouldNotContain("s3cr3t-output")
+         }
          hub.requests.shouldBeEmpty()
-
-         cli.taxi("build", dir = project, env = env).shouldSucceed()
       }
    }
 
@@ -297,7 +297,7 @@ class PublishSmokeIT {
             file("more.conf", "output: \"dist/\"")
          }
          cli.taxi("publish", dir = project, env = token).shouldFail(1)
-            .stderr.shouldContain("taxi.conf:5:1: error: taxi.conf includes \"more.conf\". A published package must be self-contained")
+            .stderr.shouldContain("taxi.conf:1:1: error: taxi.conf includes \"more.conf\". A published package must be self-contained")
          hub.requests.shouldBeEmpty()
 
          cli.taxi("build", dir = project).shouldSucceed()
@@ -317,7 +317,7 @@ class PublishSmokeIT {
          commitAndTag(project, tag = "v0.1.0-linked")
 
          cli.taxi("publish", "--tag", "v0.1.0-linked", dir = project, env = token).shouldFail(1)
-            .stderr.shouldContain("rdf/fi.ttl:1:1: error: rdf/fi.ttl is a link to ${outside.toRealPath()}, which is outside the package.")
+            .stderr.shouldContain("rdf/fi.ttl:1:1: error: rdf/fi.ttl is outside the package, through a symbolic link.")
          hub.requests.shouldBeEmpty()
       }
    }

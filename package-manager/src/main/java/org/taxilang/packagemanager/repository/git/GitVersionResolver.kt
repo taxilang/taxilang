@@ -19,7 +19,7 @@ class GitVersionResolver : VersionResolver {
       val path = GitRepoTransport(session)
          .cloneRepo(URI(fullGitUrl))
       val taxiConf = path.resolve("taxi.conf")
-      val project = TaxiProjectLoader(taxiConf).load()
+      val project = TaxiProjectLoader(taxiConf, readIncludes = false).load()
       val result = VersionResult(request)
          .setVersion(project.version)
          .setRepository(GitRepositorySupport.GIT_REMOTE_REPOSITORY)

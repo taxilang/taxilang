@@ -260,7 +260,7 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
     */
    private fun createBundleZipAt(repoPath: Path): Path {
       val taxiConfPath = repoPath.resolve("taxi.conf")
-      val taxiConf = TaxiProjectLoader(taxiConfPath).load()
+      val taxiConf = TaxiProjectLoader(taxiConfPath, readIncludes = false).load()
       val bundle = TaxiPackageBundler.createBundle(repoPath, taxiConf.identifier)
       return bundle.zip
    }

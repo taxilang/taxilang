@@ -57,7 +57,7 @@ class TaxiDescriptorReader(
       val project = try {
          log().debug("Attempting to resolve ${resolveRequest.artifact}")
          val resolveResult = artifactResolver.resolveArtifact(session, resolveRequest)
-         val project = TaxiProjectLoader(resolveResult.artifact.file.toPath()).load()
+         val project = TaxiProjectLoader(resolveResult.artifact.file.toPath(), readIncludes = false).load()
          if (resolveResult.repository is WorkspaceRepository) {
             // A project in the workspace declares where its dependencies come from, as a pom does.
             // Repositories declared by downloaded packages aren't used.

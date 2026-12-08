@@ -271,7 +271,7 @@ class PackageManager(
    private fun loadProject(file: File): TaxiPackageProject {
       val taxiConf = processArchive(file).resolve("taxi.conf")
       require(taxiConf.exists()) { "it has no taxi.conf" }
-      return TaxiProjectLoader(taxiConf).load()
+      return TaxiProjectLoader(taxiConf, readIncludes = false).load()
    }
 
    private data class Failure(val kind: DependencyProblem.Kind, val message: String)
