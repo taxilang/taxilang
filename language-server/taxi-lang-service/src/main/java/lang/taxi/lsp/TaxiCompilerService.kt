@@ -162,7 +162,7 @@ class TaxiCompilerService(
     */
    fun findKnownSourcesWithSameFileName(uri: URI): List<URI> {
       val fileName = uri.toASCIIString().substringAfterLast('/')
-      return this.sources.keys.filter { knownUri ->
+      return synchronized(this) { sources.keys.toList() }.filter { knownUri ->
          knownUri != uri && knownUri.toASCIIString().substringAfterLast('/') == fileName
       }
    }

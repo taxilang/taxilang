@@ -19,8 +19,12 @@ import kotlin.io.path.writeText
  */
 internal object StateFiles {
 
-   /** True when [file] exists with exactly its content */
-   fun isCurrent(file: StateFile): Boolean = file.path.isRegularFile() && file.path.readText() == file.content
+   /**
+    * True when [file] exists with its content. Line endings aren't compared, as git can check a file out with
+    * different ones from those it was written with.
+    */
+   fun isCurrent(file: StateFile): Boolean =
+      file.path.isRegularFile() && file.path.readText().replace("\r\n", "\n") == file.content.replace("\r\n", "\n")
 
    /** Writes each of [files] that isn't current. Returns the files written */
    fun writeChanged(files: List<StateFile>): List<Path> {

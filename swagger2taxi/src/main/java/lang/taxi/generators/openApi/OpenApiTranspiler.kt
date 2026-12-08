@@ -40,7 +40,13 @@ class OpenApiTranspiler : SourceTranspiler {
        * The name of the settings file for a spec: `petstore.taxi.conf` for `petstore.yaml`.
        * A directory in [specName] is kept, so the settings file is beside the spec.
        */
-      fun settingsFileName(specName: String): String = specName.substringBeforeLast('.') + SETTINGS_FILE_SUFFIX
+      fun settingsFileName(specName: String): String = withoutExtension(specName) + SETTINGS_FILE_SUFFIX
+
+      /** [name] without its file extension. A dot in a directory name isn't an extension: `api.v1/petstore` is unchanged */
+      private fun withoutExtension(name: String): String {
+         val fileNameStart = name.lastIndexOfAny(charArrayOf('/', '\\')) + 1
+         return name.substring(0, fileNameStart) + name.substring(fileNameStart).substringBeforeLast('.')
+      }
    }
 
    override val sourcesTypes = setOf(SourcesTypes.OPENAPI, SourcesTypes.OPENAPI_LEGACY)
@@ -50,7 +56,7 @@ class OpenApiTranspiler : SourceTranspiler {
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       val (settingsFiles, specs) = files.partition { isSettingsFile(it.fileName) }
       val settingsBySpec = settingsFiles.associateBy { it.location.removeSuffix(SETTINGS_FILE_SUFFIX) }
-      return specs.map { spec -> transpile(project, spec, settingsBySpec[spec.location.substringBeforeLast('.')]) }.combined()
+      return specs.map { spec -> transpile(project, spec, settingsBySpec[withoutExtension(spec.location)]) }.combined()
    }
 
    private fun transpile(project: TaxiPackageProject, spec: SourceCode, settingsFile: SourceCode?): TranspileResult {

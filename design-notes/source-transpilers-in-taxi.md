@@ -182,6 +182,9 @@ A format's settings files (the RDF profile and name lock, `xsd.taxi.conf`, an Op
 Each transpiler declares the names it uses, and the loader passes in the source files with whichever of
 those settings files exist. That's also exactly the list the cache needs ([C-02](#c-02)).
 
+The XSD and WSDL converters are the exception for now. They read the files a schema imports from disk
+themselves, so a change to an imported file the entry's glob doesn't match isn't seen by the cache.
+
 RDF has to change to fit. Today it searches parent directories for its profile, and the profile can put
 the lock file anywhere (`lockFile`). Both become fixed names in the directory the glob starts from.
 

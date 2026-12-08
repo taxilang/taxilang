@@ -96,6 +96,15 @@ class StateFilesSpec : DescribeSpec({
          load(root, StateFileUse.CHECK).messages.shouldBeEmpty()
       }
 
+      it("passes a state file that differs only in its line endings, and doesn't write it again") {
+         val root = project("Alpha", "Beta")
+         lockFile(root).writeText("Alpha\r\nBeta")
+
+         load(root, StateFileUse.CHECK).messages.shouldBeEmpty()
+         load(root, StateFileUse.WRITE).writeStateFiles().shouldBeEmpty()
+         lockFile(root).readText() shouldBe "Alpha\r\nBeta"
+      }
+
       it("doesn't check a dependency's state files") {
          val dependencyRoot = project("Age")
          val dependency = TaxiPackageLoader.forDirectoryContainingTaxiFile(dependencyRoot).load()

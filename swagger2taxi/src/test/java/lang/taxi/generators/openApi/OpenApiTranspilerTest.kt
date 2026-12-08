@@ -237,6 +237,7 @@ components:
    @Test
    fun `a spec's settings file is named after it, in the same directory`() {
       OpenApiTranspiler.settingsFileName("openapi/petstore.yaml") shouldBe "openapi/petstore.taxi.conf"
+      OpenApiTranspiler.settingsFileName("api.v1/petstore") shouldBe "api.v1/petstore.taxi.conf"
    }
 
    @Test
