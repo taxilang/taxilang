@@ -183,6 +183,8 @@ ${properties.joinToString("\n") { (fieldName, typeDeclaration) -> "  $fieldName:
       val typescript = generatedTaxi
          .filter { !it.value.generatedInline }
          .toList()
+         // The same query written in two places has two (identical) anonymous result types, with one name
+         .distinctBy { it.second.name }
          .sortedBy { it.second.name }
          .map { it.second.code }
          .joinToString("\n")

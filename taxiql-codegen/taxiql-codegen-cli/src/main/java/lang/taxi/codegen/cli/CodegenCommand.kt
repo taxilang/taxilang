@@ -1,6 +1,7 @@
 package lang.taxi.codegen.cli
 
 import arrow.core.Either
+import com.fasterxml.jackson.databind.ObjectMapper
 import lang.taxi.CompilationError
 import lang.taxi.TaxiDocument
 import lang.taxi.codegen.BaseCodeGenerator
@@ -15,6 +16,7 @@ import picocli.CommandLine.Option
 import picocli.CommandLine.Spec
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.nio.file.InvalidPathException
 import java.nio.file.Paths
 import java.util.concurrent.Callable
@@ -64,6 +66,15 @@ class CodegenCommand : Callable<Int> {
    )
    private var sourceNames: Array<String> = arrayOf()
 
+   @Option(
+      names = ["--sources-file"],
+      description = [
+         "A JSON file of queries, as [{\"content\": \"<query>\", \"name\": \"<path:line:column>\"}].",
+         "Avoids the limit on command-line length"
+      ],
+   )
+   private var sourcesFile: File? = null
+
    private val workingDirectory: File = File(System.getProperty("user.dir"))
 
    override fun call(): Int {
@@ -86,7 +97,8 @@ class CodegenCommand : Callable<Int> {
             }
             workingDirectory.glob(pattern)
          }
-         val inlineSources = sources.mapIndexed { index, source -> InlineSource(source, sourceNames.getOrNull(index)) }
+         val inlineSources = sources.mapIndexed { index, source -> InlineSource(source, sourceNames.getOrNull(index)) } +
+            (sourcesFile?.let { readSourcesFile(it) } ?: emptyList())
 
          val errorsOrUpdates = codeGenerator.generateAndWrite(
             sourceGlob,
@@ -117,6 +129,18 @@ class CodegenCommand : Callable<Int> {
       }
 
       return 0
+   }
+
+   private fun readSourcesFile(file: File): List<InlineSource> {
+      val json = try {
+         ObjectMapper().readTree(file)
+      } catch (e: IOException) {
+         throw CliException("Could not read --sources-file $file: ${e.message}", ExitCode.USAGE)
+      }
+      if (!json.isArray) throw CliException("--sources-file $file must contain a JSON list", ExitCode.USAGE)
+      return json.map { source ->
+         InlineSource(source.path("content").asText(""), source.path("name").asText(null))
+      }
    }
 
    /**

@@ -82,7 +82,10 @@ abstract class BaseCodeGenerator {
       val result = if (messages.errors().isNotEmpty()) {
          messages.errors().left()
       } else {
-         generateCodeForQueries(src.queries, src, inlineSourceFiles).right()
+         // Queries saved in the schema are compiled in too, but aren't the app's to generate code for
+         val schemaQueryNames = schema.queries.map { it.name }.toSet()
+         val appQueries = src.queries.filterNot { it.name in schemaQueryNames }.toSet()
+         generateCodeForQueries(appQueries, src, inlineSourceFiles).right()
       }
       return result
    }

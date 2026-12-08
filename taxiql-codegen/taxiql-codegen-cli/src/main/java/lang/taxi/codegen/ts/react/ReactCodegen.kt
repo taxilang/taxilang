@@ -5,6 +5,7 @@ import lang.taxi.codegen.BaseCodeGenerator
 import lang.taxi.codegen.GeneratedCode
 import lang.taxi.codegen.ts.TypedQueryGenerator
 import lang.taxi.codegen.ts.TypescriptModelGenerator
+import lang.taxi.codegen.ts.TypescriptUtils
 import lang.taxi.query.TaxiQlQuery
 import lang.taxi.types.ArrayType
 import lang.taxi.types.QualifiedName
@@ -25,7 +26,7 @@ class ReactCodegen : BaseCodeGenerator() {
       val renamedReturnTypes = queries.map { query ->
          if (query.returnType.anonymous) {
             val typeNameToModify = unwrap(query.returnType).toQualifiedName()
-            typeNameToModify to QualifiedName.from("${query.name.typeName}Result")
+            typeNameToModify to QualifiedName.from("${TypescriptUtils.queryName(query)}Result")
          } else {
             query.returnType.toQualifiedName() to query.returnType.toQualifiedName()
          }

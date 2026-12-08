@@ -76,6 +76,20 @@ class CodegenCommandTest : DescribeSpec({
          result.err.shouldContain("Taxi project not found at does/not/exist/taxi.conf")
       }
 
+      it("reads queries from a sources file") {
+         val project = filmsProject()
+         val output = tempdir()
+         val sourcesFile = tempdir().resolve("sources.json")
+         sourcesFile.writeText("""[{"content": "query FindFilms {\n   find { Flim[] }\n}", "name": "src/App.tsx:3:20"}]""")
+         val result = run(
+            "--config", project.resolve("taxi.conf").path,
+            "--output", output.path,
+            "--sources-file", sourcesFile.path,
+         )
+         result.exitCode.shouldBe(2)
+         result.err.shouldContain("src/App.tsx:4:11 - Flim is not a defined type")
+      }
+
       it("rejects a different number of sources and source names") {
          val project = filmsProject()
          val result = run(

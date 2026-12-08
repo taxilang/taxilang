@@ -19,6 +19,7 @@ class TypedQueryGenerator {
     * associated taxiQl() functions
     */
    fun generate(queries: Map<TaxiQlQuery, TypescriptTypeName>, typesFilename: String = "types.ts", originalSources: List<CodePointCharStream> = emptyList()): GeneratedCode {
+      val queryCountBySource = queries.keys.groupingBy { it.compilationUnits.firstOrNull()?.source?.sourceName }.eachCount()
       val snippets = queries.entries.map { (query, returnTypeName) ->
 
          // When generating a typescript snippet from an inline tql() block, the code in the function
@@ -27,11 +28,17 @@ class TypedQueryGenerator {
          // Given the Taxi compiler has trimmed whitespace, we try to match up the source (from the compilation unit
          // of the query) to the actual source that was passed.
          // This lets us write the correct query string literal to the typescript file.
+         // A source holding several queries (eg. a .taxiql file) isn't the text of any one of them
          val sourceFilename = query.compilationUnits.firstOrNull()?.source?.sourceName
-         val originalSource = originalSources.firstOrNull { it.sourceName == sourceFilename }
-            ?.toString()?.replace("\r\n", "\n") // we need to normalise CRLF to LF as well
+         val originalSource = if (queryCountBySource[sourceFilename] == 1) {
+            originalSources.firstOrNull { it.sourceName == sourceFilename }
+               ?.toString()?.replace("\r\n", "\n") // we need to normalise CRLF to LF as well
+         } else null
          generateQuerySnippet(query, returnTypeName, typesFilename, originalSource)
       }
+      // The same query can be written in several places. Its text is one key in `queries` and one
+      // taxiQl() overload, and (anonymous queries being named from their text) one constant.
+      val distinctQueryTexts = snippets.distinctBy { it.querySource }
 
 
       // A code block that looks roughly like:
@@ -39,7 +46,7 @@ class TypedQueryGenerator {
       //   'find { Film[] }' : FindFilmResult,
       //   // etc.
       // }
-      val queriesConstBlock = snippets.joinToString(prefix = "export const queries = {\n  ", separator = ",\n  ", postfix = "\n}") { querySnippet ->
+      val queriesConstBlock = distinctQueryTexts.joinToString(prefix = "export const queries = {\n  ", separator = ",\n  ", postfix = "\n}") { querySnippet ->
          val querySourceLiteral = convertToTsStringLiteral(querySnippet.querySource)
          "$querySourceLiteral : ${querySnippet.constantName}"
       }
@@ -47,7 +54,7 @@ class TypedQueryGenerator {
       // A code block that looks roughly like:
       // export function tql(query: "hello world"):TypedQuery<HelloWorldResult>
       // export function tql(query: "hello world 2"):TypedQuery<HelloWorldResult2>
-      val taxiQlFunctionOverloadsBlock = snippets.joinToString("\n") { querySnippet->
+      val taxiQlFunctionOverloadsBlock = distinctQueryTexts.joinToString("\n") { querySnippet->
          val querySourceLiteral = convertToTsStringLiteral(querySnippet.querySource)
          val queryTypeTsName = querySnippet.queryTypeTsName.typeName
          "export function taxiQl(query: $querySourceLiteral): ${queryTypeTsName}<${querySnippet.returnTypeDeclaration}>"
@@ -68,7 +75,7 @@ class TypedQueryGenerator {
 
       val importBlock = imports.joinToString("\n")
 
-      val codeSnippetsAsConsts = snippets.joinToString("\n\n") { it.code }
+      val codeSnippetsAsConsts = snippets.distinctBy { it.constantName }.joinToString("\n\n") { it.code }
 
       val code = listOf(
          importBlock,
@@ -110,7 +117,7 @@ class TypedQueryGenerator {
       typesFilename: String = "types.ts",
       originalSource: String?
    ): QuerySnippet {
-      val queryName = query.name.typeName
+      val queryName = TypescriptUtils.queryName(query)
       val (queryType, returnType) = when {
          Arrays.isArray(query.returnType) -> QueryType.RequestResponse to "$returnTypeTsName[]"
          query.queryMode == QueryMode.STREAM -> QueryType.Stream to returnTypeTsName
