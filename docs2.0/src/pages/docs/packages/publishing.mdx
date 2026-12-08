@@ -90,6 +90,9 @@ A dependency in a private git repository is cloned with the credentials `git clo
 [credential helper](https://git-scm.com/docs/gitcredentials) (`git credential fill`) for them.
 So if `git clone` works for the repository on your machine, so does depending on it, and there's no token to write into `taxi.conf`.
 
+Only the `taxi` CLI does this, as it runs as you. The editor plugins, and servers that load Taxi projects (such as a taxihub),
+don't use git's credentials, so there a private git dependency needs its credentials in the URL, or isn't fetched.
+
 For example, to sign in to GitHub once and let git remember it:
 
 ```bash

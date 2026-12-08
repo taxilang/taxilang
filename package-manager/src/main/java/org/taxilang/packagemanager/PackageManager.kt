@@ -10,6 +10,7 @@ import lang.taxi.packages.TaxiProjectLoader
 import lang.taxi.utils.log
 import net.lingala.zip4j.ZipFile
 import org.eclipse.aether.DefaultRepositorySystemSession
+import org.eclipse.jgit.transport.CredentialsProvider
 import org.eclipse.aether.RepositorySystem
 import org.eclipse.aether.RepositorySystemSession
 import org.eclipse.aether.artifact.DefaultArtifact
@@ -325,8 +326,13 @@ class PackageManager(
    }
 
    companion object {
-      fun withDefaultRepositorySystem(config: ImporterConfig, workspaceReader: TaxiWorkspaceReader? = null): PackageManager {
-         val (system, session) = RepositorySystemProvider.build()
+      /** [gitCredentials] is what git dependencies are cloned with (see [RepositorySystemProvider.build]) */
+      fun withDefaultRepositorySystem(
+         config: ImporterConfig,
+         workspaceReader: TaxiWorkspaceReader? = null,
+         gitCredentials: CredentialsProvider? = null
+      ): PackageManager {
+         val (system, session) = RepositorySystemProvider.build(gitCredentials)
          return PackageManager(config, system, session, workspaceReader = workspaceReader)
       }
    }

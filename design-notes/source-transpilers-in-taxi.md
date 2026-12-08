@@ -404,6 +404,10 @@ library inside a converter that opens a URL by itself.
 Private git dependencies are fetched with git's own credential helper, as `git clone` is, rather than a
 token written into `taxi.conf`. That's why `taxi.conf` doesn't need the environment.
 
+Only the `taxi` CLI does this, as it runs as the person whose credentials they are. The package manager
+uses no git credentials unless its caller passes some, so the hub's worker, Orbital and the editor don't
+lend theirs to the projects they load.
+
 ### L-04 · Files Taxi doesn't load are packaged as they are
 
 :status[implemented]

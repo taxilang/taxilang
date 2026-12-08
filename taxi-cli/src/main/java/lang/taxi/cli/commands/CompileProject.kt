@@ -16,6 +16,7 @@ import lang.taxi.packages.StateFileUse
 import org.slf4j.LoggerFactory
 import org.taxilang.packagemanager.DependencyFetcher
 import org.taxilang.packagemanager.PackageManager
+import org.taxilang.packagemanager.repository.git.GitCredentialHelper
 import org.taxilang.packagemanager.TaxiConfigurationException
 import org.taxilang.packagemanager.TaxiDependencyResolutionException
 import java.nio.file.Files
@@ -105,7 +106,11 @@ private fun loadSources(projectEnvironment: TaxiProjectEnvironment, forPublishin
    val dependencyRoots = mutableListOf<Path>()
    // Notes where each dependency is, to tell its files from the project's
    fun dependencyFetcher(project: TaxiPackageProject): DependencyFetcher {
-      val packageManager = PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(project))
+      val packageManager = PackageManager.withDefaultRepositorySystem(
+         ImporterConfig.forProject(project),
+         // A private git dependency is cloned as `git clone` would, by the person running the build
+         gitCredentials = GitCredentialHelper()
+      )
       return object : DependencyFetcher {
          override fun fetchDependencies(projectConfig: TaxiPackageProject): List<TaxiPackageProject> =
             packageManager.fetchDependencies(projectConfig).also { dependencies ->

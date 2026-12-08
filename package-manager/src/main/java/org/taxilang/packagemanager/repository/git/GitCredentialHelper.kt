@@ -17,6 +17,9 @@ import java.util.concurrent.TimeoutException
  * (`git credential fill`). If `git clone` works for a private repository, so does depending on it, and no token has
  * to be written into taxi.conf.
  *
+ * Only for a program run by the person whose credentials they are, such as the `taxi` CLI. A server would be
+ * lending its own credentials to every project it loads.
+ *
  * It's only asked when a server asks for credentials, so public repositories never run git. When git isn't
  * installed, or has no credentials for the host, there are none, and the server's refusal is reported as usual.
  * git is never allowed to ask for them, on the terminal or in a window.
