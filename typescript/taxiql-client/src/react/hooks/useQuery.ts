@@ -30,7 +30,7 @@ export function useQuery<T>(query: TypedQuery<T>): QueryResult<T> {
 
     // Perform the TaxiQl query on mount
     const fetchData = async () => {
-      setQueryResult((prev) => ({ ...prev, loading: true, called: true })); // Set loading state before fetching
+      setQueryResult((prev) => ({ ...prev, error: null, loading: true, called: true })); // Set loading state before fetching
 
       try {
         const result = await client.query<T>(query, controller.signal);

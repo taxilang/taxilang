@@ -106,6 +106,39 @@ describe('WebSocket streams', () => {
     expect(events).toEqual(['error:[Error]: film.Flim is not a defined type']);
   });
 
+  it('reports a query that fails while running as an error', () => {
+    const {events, handlers} = recordingHandlers();
+    client().subscribe(query, handlers);
+    const socket = FakeWebSocket.last;
+    socket.open();
+
+    socket.receive({typeName: 'com.orbitalhq.errors.ErrorMessage', value: 'No data sources were found that can return Film'});
+    socket.serverClose(1000);
+    expect(events).toEqual(['error:No data sources were found that can return Film']);
+  });
+
+  it('reports a message that is not an object as an error', () => {
+    const {events, handlers} = recordingHandlers();
+    client().subscribe(query, handlers);
+    FakeWebSocket.last.open();
+
+    FakeWebSocket.last.onmessage?.({data: 'null'});
+    expect(events).toEqual(['error:Orbital sent an unexpected message: null']);
+  });
+
+  it('reports nothing after unsubscribing from an open stream', () => {
+    const {events, handlers} = recordingHandlers();
+    const subscription = client().subscribe(query, handlers);
+    const socket = FakeWebSocket.last;
+    socket.open();
+    socket.receive({value: {title: 'Jaws'}});
+
+    subscription.unsubscribe();
+    socket.serverClose(1000);
+    expect(socket.closedWith).toBe(1000);
+    expect(events).toEqual(['next:{"title":"Jaws"}']);
+  });
+
   it('reports a connection that never opened as an error naming the URL', () => {
     const {events, handlers} = recordingHandlers();
     client().subscribe(query, handlers);
@@ -153,7 +186,7 @@ describe('SSE streams', () => {
     expect(events).toEqual(['next:{"title":"Jaws"}', 'complete']);
   });
 
-  it('reports the message of an error event', () => {
+  it('reports the message of an error event, and closes', () => {
     const {events, handlers} = recordingHandlers();
     client().subscribe(query, handlers, 'SSE');
     const source = FakeEventSource.last;
@@ -161,7 +194,24 @@ describe('SSE streams', () => {
     source.onopen?.();
     source.onerror?.(new MessageEvent('error', {data: '{"message":"[Error]: film.Flim is not a defined type"}'}));
     source.onerror?.(new Event('error'));
+    expect(source.closed).toBe(true);
     expect(events).toEqual(['error:[Error]: film.Flim is not a defined type']);
+  });
+
+  it("doesn't report an exception from the caller's handler as bad JSON", () => {
+    const errors: string[] = [];
+    client().subscribe(query, {
+      next: () => {
+        throw new Error('bug in the app');
+      },
+      error: (e) => errors.push(e.message),
+    }, 'SSE');
+    const source = FakeEventSource.last;
+    source.onopen?.();
+
+    expect(() => source.onmessage?.({data: '{"title":"Jaws"}'})).toThrow('bug in the app');
+    expect(errors).toEqual([]);
+    expect(source.closed).toBe(false);
   });
 
   it('reports a connection that never opened as an error', () => {
@@ -202,6 +252,23 @@ describe('queries', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
 
     await expect(client().query(query)).rejects.toThrow(/Could not reach Orbital at http:\/\/orbital:9022\/api\/acme\/films\/taxiql\?clientQueryId=.*: Failed to fetch/);
+  });
+
+  it('rethrows a cancellation as is', async () => {
+    const controller = new AbortController();
+    const reason = new Error('navigated away');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => {
+      controller.abort(reason);
+      return Promise.reject(reason);
+    }));
+
+    await expect(client().query(query, controller.signal)).rejects.toBe(reason);
+  });
+
+  it('says when a successful response is not JSON', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', {status: 200})));
+
+    await expect(client().query(query)).rejects.toThrow(/isn't JSON from http:\/\/orbital:9022\/api\/acme\/films\/taxiql\?clientQueryId=.* \(the body was empty\)/);
   });
 
   it('explains an undefined query', async () => {

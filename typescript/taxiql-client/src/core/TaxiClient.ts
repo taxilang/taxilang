@@ -24,6 +24,9 @@ export type TransportMethod = 'WS' | 'SSE' | 'HTTP_MULTIPART'
 
 const NORMAL_CLOSURE = 1000;
 
+/** The type of the result Orbital sends over a WebSocket when a query fails while running */
+const ERROR_MESSAGE_TYPE = 'com.orbitalhq.errors.ErrorMessage';
+
 function requireQuery(query: TypedQuery<unknown> | undefined): asserts query is TypedQuery<unknown> {
   if (!query) {
     throw new Error('The query is undefined. If it came from taxiQl(...), run taxiql-codegen so queries.ts includes it.');
@@ -160,18 +163,26 @@ export class TaxiClient<TCacheShape = null> {
         signal
       });
     } catch (e: any) {
-      if (e?.name === 'AbortError') throw e;
+      // Cancelled by the caller (eg. useQuery on unmount): rethrow as is
+      if (signal?.aborted || e?.name === 'AbortError') throw e;
       throw new Error(`Could not reach Orbital at ${url}: ${e?.message ?? e}`);
     }
 
-    const body = await response.text();
+    let body: string;
+    try {
+      body = await response.text();
+    } catch (e: any) {
+      if (signal?.aborted || e?.name === 'AbortError') throw e;
+      throw new Error(`The connection to Orbital at ${url} failed while reading the response: ${e?.message ?? e}`);
+    }
     if (!response.ok) {
       throw new Error(errorMessageFrom(body) ?? `Orbital returned HTTP ${response.status} ${response.statusText} from ${url}`);
     }
     try {
       return JSON.parse(body) as T;
     } catch (e) {
-      throw new Error(`Orbital returned a response that isn't JSON from ${url}: ${body.slice(0, 200)}`);
+      const excerpt = body.trim() ? `: ${body.slice(0, 200)}` : ' (the body was empty)';
+      throw new Error(`Orbital returned a response that isn't JSON from ${url}${excerpt}`);
     }
   }
 
@@ -216,11 +227,15 @@ export class TaxiClient<TCacheShape = null> {
     };
 
     eventSource.onmessage = (event) => {
+      let value: T;
       try {
-        stream.next(JSON.parse(event.data));
+        value = JSON.parse(event.data);
       } catch (e) {
         stream.fail(new Error(`Orbital sent a message that isn't JSON: ${String(event.data).slice(0, 200)}`));
+        return;
       }
+      // Outside the try, so an exception from the caller's handler isn't reported as bad JSON
+      stream.next(value);
     };
 
     eventSource.onerror = (event) => {
@@ -271,8 +286,14 @@ export class TaxiClient<TCacheShape = null> {
         stream.fail(new Error(`Orbital sent a message that isn't JSON: ${String(event.data).slice(0, 200)}`));
         return;
       }
-      if (message?.responseStatus === 'ERROR') {
+      if (message === null || typeof message !== 'object') {
+        stream.fail(new Error(`Orbital sent an unexpected message: ${String(event.data).slice(0, 200)}`));
+      } else if (message.responseStatus === 'ERROR') {
+        // The query couldn't start, eg. it doesn't compile
         stream.fail(new Error(message.message ?? 'The query failed'));
+      } else if (message.typeName === ERROR_MESSAGE_TYPE) {
+        // The query failed while running. Orbital sends this as a result, then closes normally.
+        stream.fail(new Error(typeof message.value === 'string' ? message.value : 'The query failed'));
       } else {
         stream.next(message.value);
       }

@@ -32,7 +32,7 @@ export function useLazyQuery<T>(
     const controller = new AbortController();
     abortControllersRef.current.add(controller);
 
-    setQueryResult((prev) => ({ ...prev, loading: true, called: true }));
+    setQueryResult((prev) => ({ ...prev, error: null, loading: true, called: true }));
 
     try {
       const result = await client.query<T>(query, controller.signal);

@@ -57,7 +57,8 @@ export function internalUseSubscription<T>(
   setQueryResult: Dispatch<SetStateAction<QueryResult<T>>>,
   callbacks?: SubscriptionCallbacks<T>
 ): { unsubscribe: () => void } {
-  setQueryResult((prev) => ({ ...prev, loading: true, called: true }));
+  // A new stream starts without the previous one's error
+  setQueryResult((prev) => ({ ...prev, error: null, loading: true, called: true }));
 
   // Create subscription
   const subscription = client.subscribe<T>(

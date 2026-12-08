@@ -91,8 +91,14 @@ subscription.unsubscribe();
 ### Errors
 
 `query` rejects, and `subscribe` calls `error`, with an `Error` whose message says what went wrong:
-Orbital's compilation error for a query that doesn't compile, or the URL that couldn't be reached.
+Orbital's error for a query that doesn't compile or can't run, or the URL that couldn't be reached.
 A stream reports either `error` or `complete`, never both, and nothing after `unsubscribe()`.
+
+Two limits on streams:
+- Over a WebSocket, a query that fails after it has sent some results is reported only if Orbital
+  marks the failure, which it currently does for the first result only.
+- Over SSE, the browser can't tell a stream that ended from a dropped connection, so both are
+  reported as `complete`.
 
 ### Configuration
 
