@@ -9,6 +9,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import kotlin.io.path.appendText
+import kotlin.io.path.exists
 import kotlin.io.path.writeText
 
 class GitCredentialHelperTest {
@@ -58,6 +60,20 @@ class GitCredentialHelperTest {
    @Test
    fun `has no credentials for a host git has none for, and doesn't ask for them`() {
       helper().credentials(URIish("https://other.example/acme/orders.git")) shouldBe null
+   }
+
+   @Test
+   fun `doesn't run the program git is configured to ask for a password with`() {
+      val asked = directory.resolve("asked")
+      val askPass = directory.resolve("askpass.sh")
+      askPass.writeText("#!/bin/sh\ntouch '$asked'\necho secret\n")
+      askPass.toFile().setExecutable(true)
+      val helper = helper()
+      directory.resolve("gitconfig").appendText("\n[core]\n   askPass = $askPass\n")
+
+      helper.credentials(URIish("https://other.example/acme/orders.git")) shouldBe null
+
+      asked.exists() shouldBe false
    }
 
    @Test

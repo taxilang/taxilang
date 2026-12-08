@@ -5,6 +5,7 @@ import org.eclipse.jgit.errors.UnsupportedCredentialItem
 import org.eclipse.jgit.transport.CredentialItem
 import org.eclipse.jgit.transport.CredentialsProvider
 import org.eclipse.jgit.transport.URIish
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
@@ -18,7 +19,10 @@ import java.util.concurrent.TimeoutException
  *
  * It's only asked when a server asks for credentials, so public repositories never run git. When git isn't
  * installed, or has no credentials for the host, there are none, and the server's refusal is reported as usual.
- * git is never allowed to ask for them on the terminal.
+ * git is never allowed to ask for them, on the terminal or in a window.
+ *
+ * git isn't run in the project's directory. There it would read the project's own git config, which can name a
+ * command for git to run as a credential helper, and a project isn't always one the user wrote.
  *
  * @param environment added to git's environment, eg: to point it at another config file
  */
@@ -81,9 +85,14 @@ class GitCredentialHelper(private val environment: Map<String, String> = emptyMa
       return try {
          val process = ProcessBuilder("git", "credential", "fill")
             .redirectError(ProcessBuilder.Redirect.DISCARD)
+            // Not the working directory, which is the project's (see the class docs)
+            .directory(File(System.getProperty("java.io.tmpdir")))
             .apply {
-               // A build shouldn't stop to wait for a password
+               // A build shouldn't stop to wait for a password. Empty, these two stop git running the program
+               // that asks for one in a window, whichever of them or git's config names it
                environment()["GIT_TERMINAL_PROMPT"] = "0"
+               environment()["GIT_ASKPASS"] = ""
+               environment()["SSH_ASKPASS"] = ""
                environment()["GCM_INTERACTIVE"] = "never"
                environment().putAll(this@GitCredentialHelper.environment)
             }
