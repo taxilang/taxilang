@@ -15,6 +15,7 @@ import lang.taxi.linter.toLinterRules
 import lang.taxi.messages.Severity
 import lang.taxi.packages.ImporterConfig
 import lang.taxi.packages.PackageIdentifier
+import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
@@ -460,9 +461,10 @@ class Compiler(
       ): Compiler {
 
          val thePackageManager = if (packageManager == null) {
-            val rootProject = TaxiSourcesLoader.loadPackage(packageRootPath)
+            // Only the project's taxi.conf: its sources are loaded below
+            val rootProject = TaxiPackageLoader.forDirectoryOrFilePath(packageRootPath).load()
             PackageManager.withDefaultRepositorySystem(
-               ImporterConfig.forProject(rootProject.project)
+               ImporterConfig.forProject(rootProject)
             )
          } else packageManager
          val sources = TaxiSourcesLoader.loadPackageAndDependencies(packageRootPath, thePackageManager)
