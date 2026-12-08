@@ -5,6 +5,7 @@ import lang.taxi.CompilationError
 import lang.taxi.CompilationException
 import lang.taxi.CompilationMessage
 import lang.taxi.Compiler
+import lang.taxi.ImportSymbolFilters
 import lang.taxi.CompilerConfig
 import lang.taxi.CompilerTokenCache
 import lang.taxi.errors
@@ -387,9 +388,11 @@ class TaxiCompilerService(
       )
       val compiler = Compiler(
          charStreams,
-         tokenCache = tokenCache,
-         config = configWithTaxiProjectSettings,
-         reportedWarnings = reportedWarnings
+         emptyList(),
+         tokenCache,
+         configWithTaxiProjectSettings,
+         ImportSymbolFilters.IncludeEverything,
+         reportedWarnings
       )
       return Pair(charStreams, compiler)
    }

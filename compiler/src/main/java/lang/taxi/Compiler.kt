@@ -317,15 +317,28 @@ class Compiler(
    val importSources: List<TaxiDocument> = emptyList(),
    private val tokenCache: CompilerTokenCache = CompilerTokenCache(),
    val config: CompilerConfig = CompilerConfig(),
-   val importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything,
+   val importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
+) {
    /**
     * The codes of the compiler's warnings that loading the sources has already reported, by source name
     * (see [TaxiPackageSources.reportedWarnings]). They're left out of the compiler's messages.
     */
-   reportedWarnings: Map<String, Set<String>> = emptyMap()
-) {
-   private val reportedWarnings: Map<String, Set<String>> =
-      reportedWarnings.entries.associate { (sourceName, codes) -> SourceNames.normalize(sourceName) to codes }
+   private var reportedWarnings: Map<String, Set<String>> = emptyMap()
+
+   /**
+    * Compiles [inputs], leaving out the warnings in [reportedWarnings]: the codes of the compiler's warnings that
+    * loading the sources has already reported, by source name (see [TaxiPackageSources.reportedWarnings]).
+    */
+   constructor(
+      inputs: List<CharStream>,
+      importSources: List<TaxiDocument>,
+      tokenCache: CompilerTokenCache,
+      config: CompilerConfig,
+      importSymbolFilter: ImportSymbolFilter,
+      reportedWarnings: Map<String, Set<String>>
+   ) : this(inputs, importSources, tokenCache, config, importSymbolFilter) {
+      this.reportedWarnings = reportedWarnings.entries.associate { (sourceName, codes) -> SourceNames.normalize(sourceName) to codes }
+   }
 
    constructor(
       input: CharStream,
@@ -363,10 +376,11 @@ class Compiler(
       importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
    ) : this(
       project.sources.map { CharStreams.fromString(it.content, it.sourceName) },
-      config = config,
-      importSources = importSources,
-      importSymbolFilter = importSymbolFilter,
-      reportedWarnings = project.reportedWarnings
+      importSources,
+      CompilerTokenCache(),
+      config,
+      importSymbolFilter,
+      project.reportedWarnings
    ) {
       loadingMessages = project.messages
    }
