@@ -198,18 +198,21 @@ class TaxiCompilerService(
             setToken(token)
          }
       )
-      clearSources()
+      // The sources are kept until the new ones are loaded, so a request from the editor meanwhile
+      // (such as formatting) still finds its document
       try {
          // TODO.. starting to refactor to support mutliple taxi projects in VSCode
          this.taxiProjects = this.workspaceSourceService.loadProjects()
       } catch (e: MalformedTaxiConfFileException) {
          log().info("Cannot read taxi.conf file: ${e.path} - ${e.message}")
+         clearSources()
          cancelProgress("taxi.conf file is invalid")
          val message = FileDiagnosticMessage(e.path, e.message, e.lineNumber)
          taxiConfDiagnostics.emitNext(message, Sinks.EmitFailureHandler.FAIL_FAST)
          return
       } catch (e:Exception) {
          log().error("Exception thrown while reading taxi projects - ${e::class.simpleName} - ${e.message}", e)
+         clearSources()
          return
       }
 
@@ -232,6 +235,7 @@ class TaxiCompilerService(
       reportProjectProblems(this.workspaceSourceService.dependencyProblems(), this.workspaceSourceService.sourceMessages())
       reportedWarnings = this.workspaceSourceService.reportedWarnings()
 
+      clearSources()
       loadedSources
          .flatMap { it.second }
          .forEach { sourceCode ->
