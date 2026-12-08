@@ -33,7 +33,7 @@ import lang.taxi.types.SourceNames
 class RdfTranspiler : SourceTranspiler {
    override val sourcesTypes: Set<SourcesType> = setOf(SourcesTypes.RDF)
 
-   override fun isSettingsFile(fileName: String): Boolean = RdfProjectSettings.isSettingsFile(fileName)
+   override val settingsFileNames = RdfProjectSettings.FILE_NAMES
 
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       val import = try {

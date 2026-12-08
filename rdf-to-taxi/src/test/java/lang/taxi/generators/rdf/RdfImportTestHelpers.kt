@@ -80,7 +80,7 @@ fun rdfFilesFound(project: TaxiPackageProject): List<SourceCode> {
    var found = emptyList<SourceCode>()
    val recorder = object : SourceTranspiler {
       override val sourcesTypes = setOf(SourcesTypes.RDF)
-      override fun isSettingsFile(fileName: String) = RdfProjectSettings.isSettingsFile(fileName)
+      override val settingsFileNames = RdfProjectSettings.FILE_NAMES
       override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
          found = files
          return TranspileResult.EMPTY

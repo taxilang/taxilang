@@ -9,12 +9,10 @@ import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 import lang.taxi.utils.PathGlob
 import lang.taxi.utils.log
-import java.nio.file.Files
 import java.nio.file.Path
 import java.util.ServiceLoader
-import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
-import kotlin.io.path.name
+import kotlin.io.path.nameWithoutExtension
 
 /**
  * Runs the [SourceTranspiler]s on the classpath, converting a project's files in other formats to Taxi.
@@ -72,9 +70,9 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
 
    /**
     * Converts the files of a project on disk. Each `additionalSources` glob is found relative to the directory
-    * holding `taxi.conf`. The settings files a transpiler reads are found in the directories holding the matched
-    * files, the directory each glob starts from (before any wildcard), and each directory above them up to the
-    * project root.
+    * holding `taxi.conf`. Each transpiler is also given whichever of its settings files exist: those named
+    * [SourceTranspiler.settingsFileNames] in the directory each glob starts from (before any wildcard), and the one
+    * beside each matched file, ending [SourceTranspiler.settingsFileSuffix].
     * A key whose glob matches no files is a warning. Its transpiler is still given any settings files found.
     */
    fun transpile(project: TaxiPackageProject): TranspileResult {
@@ -86,7 +84,7 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
 
    /**
     * Converts the files of a project held as content, such as one sent to a server. [files] holds the files
-    * under each `additionalSources` key, including any settings files the transpiler for that key reads.
+    * under each `additionalSources` key, including any settings files the transpiler for that key declares.
     */
    fun transpile(project: TaxiPackageProject, files: Map<SourcesType, List<SourceCode>>): TranspileResult {
       return run(project) { transpiler ->
@@ -157,13 +155,16 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
          projectMessage(project, "taxi.conf names $key files (${globs.getValue(key)}), but none were found.", Severity.WARNING)
       }
       val matched = matchedByKey.values.flatten().distinct().sorted()
-      val directories = (matched.map { it.parent } + globs.values.map { PathGlob(root, it).fixedBaseDirectory })
-         .flatMap { directory -> generateSequence(directory) { it.parent }.takeWhile { it.startsWith(root) } }
-         .distinct()
-         .filter { it.isDirectory() }
-      val settingsFiles = directories
-         .flatMap { directory -> Files.list(directory).use { entries -> entries.toList() } }
-         .filter { it.isRegularFile() && transpiler.isSettingsFile(it.name) && it !in matched }
+      val forEntries = globs.values.flatMap { glob ->
+         val directory = PathGlob(root, glob).fixedBaseDirectory
+         transpiler.settingsFileNames.map { directory.resolve(it) }
+      }
+      val besideFiles = transpiler.settingsFileSuffix?.let { suffix ->
+         matched.map { it.resolveSibling(it.nameWithoutExtension + suffix) }
+      }.orEmpty()
+      val settingsFiles = (forEntries + besideFiles)
+         .map { it.normalize() }
+         .filter { it.isRegularFile() && it !in matched }
          .distinct()
          .sorted()
          .map { readFile(it) }

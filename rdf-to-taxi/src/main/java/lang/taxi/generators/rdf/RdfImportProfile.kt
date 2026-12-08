@@ -89,12 +89,6 @@ data class RdfImportProfile(
     */
    val missingDomain: String? = null,
    /**
-    * The lock file that records the name given to every term, so later builds keep them.
-    * Relative to the directory holding the profile. Its name must end `.lock.json`, and it must be in the RDF
-    * directory or a directory above it inside the project, or it wouldn't be found (see [RdfProjectSettings]).
-    */
-   val lockFile: String = NameLock.DEFAULT_FILE_NAME,
-   /**
     * When false (the default), the project doesn't compile when the RDF files would remove, rename or change the
     * kind of a declaration the lock file records.
     */
@@ -167,6 +161,12 @@ data class RdfImportProfile(
       }
 
       private fun fromConfig(config: Config): RdfImportProfile {
+         if (config.hasPath("lockFile")) {
+            throw RdfImportException(
+               "lockFile isn't a setting. The lock file is always ${NameLock.FILE_NAME}, in the same directory as the " +
+                  "profile. Remove lockFile from the profile, and move the lock file there if it's somewhere else."
+            )
+         }
          val defaults = RdfImportProfile()
          val sourceDefaults = SourceSettings()
          val source = if (config.hasPath("source")) {
@@ -187,7 +187,6 @@ data class RdfImportProfile(
             enums = config.stringListOrEmpty("enums"),
             collapse = config.stringListOrEmpty("collapse"),
             missingDomain = config.stringOrNull("missingDomain"),
-            lockFile = config.stringOrNull("lockFile") ?: defaults.lockFile,
             allowBreakingChanges = if (config.hasPath("allowBreakingChanges")) config.getBoolean("allowBreakingChanges") else defaults.allowBreakingChanges,
             missingRange = config.stringOrNull("missingRange")
          )

@@ -23,19 +23,26 @@ interface SourceTranspiler {
    val sourcesTypes: Set<SourcesType>
 
    /**
-    * Whether a file with this name holds settings this transpiler reads, such as `petstore.taxi.conf` for an
-    * OpenAPI spec. Settings files are found in the directories holding the project's files of this format,
-    * the directory the glob starts from, and each directory above them up to the project root.
-    * They're passed to [transpile] with the other files.
+    * Names of settings files for a whole `additionalSources` entry, such as `xsd.taxi.conf`. Each is looked for in
+    * the directory the entry's glob starts from, before any wildcard: `xsd/` for `xsd/**/*.xsd`.
     */
-   fun isSettingsFile(fileName: String): Boolean = false
+   val settingsFileNames: Set<String>
+      get() = emptySet()
+
+   /**
+    * The ending of a settings file that sits beside one source file, in place of the source file's extension.
+    * With `.taxi.conf`, the settings for `petstore.yaml` are in `petstore.taxi.conf`. Null when there are none.
+    */
+   val settingsFileSuffix: String?
+      get() = null
 
    /**
     * Converts [files] to Taxi.
     *
-    * [files] holds every file the project names under [sourcesTypes], and the settings files found for them
-    * (see [isSettingsFile]). It's never empty, but it can hold only settings files, when the project names
-    * no files of this format but has settings files for them.
+    * [files] holds every file the project names under [sourcesTypes], then whichever of the settings files this
+    * transpiler declares exist ([settingsFileNames] and [settingsFileSuffix]). [isSettingsFile] tells them apart.
+    * It's never empty, but it can hold only settings files, when the project names no files of this format but
+    * has settings files for them.
     *
     * A transpiler works only from the content it's given, and doesn't read the file system. A project's files
     * aren't always on disk, and the result is cached against the content of [files].
@@ -46,6 +53,13 @@ interface SourceTranspiler {
     */
    fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult
 }
+
+/**
+ * Whether a file with this name is one of the settings files [SourceTranspiler.settingsFileNames] and
+ * [SourceTranspiler.settingsFileSuffix] describe.
+ */
+fun SourceTranspiler.isSettingsFile(fileName: String): Boolean =
+   fileName in settingsFileNames || settingsFileSuffix?.let { fileName.endsWith(it) } == true
 
 data class TranspileResult(
    /**

@@ -299,7 +299,8 @@ additionalSources: {
 
 Each XSD is converted to Taxi whenever the project loads, and compiles with the project's `.taxi` files.
 
-A settings file named `xsd.taxi.conf` is optional. It applies to every XSD in the same directory:
+A settings file named `xsd.taxi.conf` is optional. Put it in the directory the pattern starts from (`xsd/` for
+`xsd/**/*.xsd`). It applies to every XSD the pattern finds:
 
 ```hocon
 // Read the XSD for this namespace from a local file, instead of the schemaLocation in the xs:import

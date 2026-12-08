@@ -9,6 +9,7 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
@@ -137,15 +138,15 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `a profile naming a lock file that wouldn't be found fails the build, naming the profile`(cli: TaxiCli) {
+   fun `a profile that sets lockFile fails the build, naming the profile`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"locks/names.lock.json\"")
       val result = cli.taxi("build", dir = project).shouldFail(1)
       result.stderr.shouldContain(
-         "rdf/ontology-import.conf:1:1: error: The profile names the lock file locks/names.lock.json, which wouldn't be found"
+         "rdf/ontology-import.conf:1:1: error: lockFile isn't a setting. The lock file is always ontology-import.lock.json, in the same directory as the profile."
       )
-      result.stderr.shouldContain("it must be in the RDF directory (rdf/) or a directory above it inside the project.")
       project.resolve("rdf/locks").shouldNotExist()
+      project.resolve("rdf/ontology-import.lock.json").shouldNotExist()
    }
 
    @Test
@@ -183,12 +184,13 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `a lock file outside the project fails the build`(cli: TaxiCli) {
+   fun `a lock file linked to a file outside the project fails the build`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
-      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"../../outside.lock.json\"")
+      val outside = Files.createTempFile("outside", ".lock.json")
+      Files.createSymbolicLink(project.resolve("rdf/ontology-import.lock.json"), outside)
       cli.taxi("build", dir = project).shouldFail(1)
          .stderr.shouldContain("is outside the project")
-      project.resolve("../outside.lock.json").shouldNotExist()
+      outside.text().shouldBe("")
    }
 
    @Test

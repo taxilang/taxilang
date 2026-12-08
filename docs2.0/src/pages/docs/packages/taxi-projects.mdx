@@ -160,9 +160,9 @@ Nothing is written to disk, so there's no generated Taxi to keep up to date.
 | [Avro](/docs/other-api-specs/avro) (`.avsc`)      | `@taxi/avro`     | `@orbital/avro`    | None                                                                |
 | [OpenAPI](/docs/other-api-specs/open-api)         | `@taxi/openapi`  | `@orbital/openapi` | Required: `<spec name>.taxi.conf` beside each spec                  |
 | [Protobuf](/docs/other-api-specs/protobuf) (`.proto`) | `@taxi/protobuf` | `@orbital/protobuf` | None                                                           |
-| [XSD](/docs/other-api-specs/xml#in-a-taxi-project) | `@taxi/xsd`     | `@orbital/xsd`     | Optional: `xsd.taxi.conf` in the same directory as the XSDs         |
+| [XSD](/docs/other-api-specs/xml#in-a-taxi-project) | `@taxi/xsd`     | `@orbital/xsd`     | Optional: `xsd.taxi.conf` in the directory the glob starts from     |
 | [WSDL](/docs/other-api-specs/soap)                | `@taxi/wsdl`     | `@orbital/wsdl`    | None                                                                |
-| [RDF / OWL](/docs/other-api-specs/rdf-owl)        | `@taxi/rdf`      |                    | Optional: `ontology-import.conf`                                    |
+| [RDF / OWL](/docs/other-api-specs/rdf-owl)        | `@taxi/rdf`      |                    | Optional: `ontology-import.conf` in the directory the glob starts from |
 
 Each format's page describes its settings file, under "In a Taxi project".
 

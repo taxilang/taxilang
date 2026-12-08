@@ -8,6 +8,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.writeText
 
 /**
  * Naming, the profile file, and the import report.
@@ -213,7 +214,6 @@ class NamingProfileAndReportSpec : DescribeSpec({
             }
             opaqueLocalName: "^FI[0-9]+$"
             unstatedCardinality: "optional"
-            lockFile: "names.lock.json"
             """.trimIndent()
          )
          profile.source shouldBe SourceSettings(language = "fr")
@@ -224,7 +224,31 @@ class NamingProfileAndReportSpec : DescribeSpec({
          profile.names shouldBe mapOf("https://ontology.acme.example/fi/FI_0000417" to "CouponRate")
          profile.opaqueLocalName shouldBe "^FI[0-9]+$"
          profile.unstatedCardinality shouldBe UnstatedCardinality.OPTIONAL
-         profile.lockFile shouldBe "names.lock.json"
+      }
+
+      it("N-03 refuses lockFile, as the lock file is always beside the profile") {
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("lockFile: \"names.lock.json\"") }
+            .message shouldBe "lockFile isn't a setting. The lock file is always ontology-import.lock.json, in the same " +
+            "directory as the profile. Remove lockFile from the profile, and move the lock file there if it's somewhere else."
+      }
+
+      it("N-03 doesn't resolve a setting from an environment variable or a system property") {
+         val variable = System.getenv().keys.first { it.matches(Regex("[A-Z_]+")) }
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${$variable}") }
+            .message shouldContain "Can't read the import profile"
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${user.home}") }
+         // A setting can still refer to another in the profile
+         RdfImportProfile.parse("ns: \"acme\"\ndefaultNamespace: \${ns}").defaultNamespace shouldBe "acme"
+      }
+
+      it("N-03 refuses to include other files or URLs") {
+         val other = Files.createTempFile("other", ".conf")
+         other.writeText("defaultNamespace: included")
+         listOf("include file(\"$other\")", "include \"$other\"", "include url(\"${other.toUri()}\")", "include classpath(\"reference.conf\")")
+            .forEach { include ->
+               shouldThrow<RdfImportException> { RdfImportProfile.parse(include) }
+                  .message shouldContain "can't include other files or URLs"
+            }
       }
 
       it("N-03 everything has a default") {

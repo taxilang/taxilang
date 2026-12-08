@@ -30,7 +30,8 @@ private class FakeTranspiler(
 ) : SourceTranspiler {
    val calls = mutableListOf<List<SourceCode>>()
 
-   override fun isSettingsFile(fileName: String): Boolean = fileName == "fake.conf"
+   override val settingsFileNames = setOf("fake.conf")
+   override val settingsFileSuffix = ".fake.conf"
 
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       calls.add(files)
@@ -70,12 +71,15 @@ class SourceTranspilersSpec : DescribeSpec({
    fun sourceName(path: Path) = SourceNames.normalize(path.toUri())
 
    describe("finding the files") {
-      it("passes the files the glob matches, with settings files beside them and in a parent directory") {
+      it("passes the files the glob matches, with the settings files for the entry and beside each file") {
          val root = project(
             """ "@taxi/fake" = "fake/**/*.fake" """,
-            "fake.conf" to "at the root",
+            "fake.conf" to "above the directory the glob starts from",
+            "fake/fake.conf" to "in the directory the glob starts from",
             "fake/orders/Order.fake" to "Order",
-            "fake/orders/fake.conf" to "beside",
+            "fake/orders/Order.fake.conf" to "beside Order",
+            "fake/orders/fake.conf" to "below the directory the glob starts from",
+            "fake/orders/Other.fake.conf" to "beside nothing",
             "fake/Customer.fake" to "Customer",
             "fake/unrelated.conf" to "not a settings file",
             "fake/orders/other.txt" to "not matched"
@@ -87,22 +91,9 @@ class SourceTranspilersSpec : DescribeSpec({
          transpiler.calls.single().map { it.sourceName } shouldBe listOf(
             sourceName(root.resolve("fake/Customer.fake")),
             sourceName(root.resolve("fake/orders/Order.fake")),
-            sourceName(root.resolve("fake.conf")),
-            sourceName(root.resolve("fake/orders/fake.conf"))
+            sourceName(root.resolve("fake/fake.conf")),
+            sourceName(root.resolve("fake/orders/Order.fake.conf"))
          )
-      }
-
-      it("doesn't look for settings files above the project root") {
-         val outside = Files.createTempDirectory("outside-project")
-         writeFile(outside, "fake.conf", "outside the project")
-         val root = outside.resolve("project")
-         writeFile(root, "taxi.conf", "name: acme/fake\nversion: 0.1.0\nadditionalSources: { \"@taxi/fake\" = \"*.fake\" }")
-         writeFile(root, "Order.fake", "Order")
-         val transpiler = FakeTranspiler()
-
-         SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
-
-         transpiler.calls.single().map { it.sourceName } shouldBe listOf(sourceName(root.resolve("Order.fake")))
       }
 
       it("reads the files under an older key") {
@@ -143,19 +134,12 @@ class SourceTranspilersSpec : DescribeSpec({
       }
 
       it("gives the transpiler its settings files when no files match, and warns about the key") {
-         val root = project(
-            """ "@taxi/fake" = "fake/*.fake" """,
-            "fake.conf" to "at the root",
-            "fake/fake.conf" to "in the directory the glob starts from"
-         )
+         val root = project(""" "@taxi/fake" = "fake/*.fake" """, "fake/fake.conf" to "in the directory the glob starts from")
          val transpiler = FakeTranspiler()
 
          val result = SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
 
-         transpiler.calls.single().map { it.sourceName } shouldBe listOf(
-            sourceName(root.resolve("fake.conf")),
-            sourceName(root.resolve("fake/fake.conf"))
-         )
+         transpiler.calls.single().map { it.sourceName } shouldBe listOf(sourceName(root.resolve("fake/fake.conf")))
          result.messages.single().detailMessage shouldBe "taxi.conf names @taxi/fake files (fake/*.fake), but none were found."
       }
 

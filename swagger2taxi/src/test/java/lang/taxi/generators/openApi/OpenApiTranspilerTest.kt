@@ -16,6 +16,7 @@ import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.generatedSourceName
+import lang.taxi.packages.isSettingsFile
 import lang.taxi.sources.SourceCode
 import org.junit.jupiter.api.Test
 import java.nio.file.Paths

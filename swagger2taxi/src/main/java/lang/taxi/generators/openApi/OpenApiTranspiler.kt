@@ -13,6 +13,7 @@ import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.fileName
+import lang.taxi.packages.isSettingsFile
 import lang.taxi.packages.location
 import lang.taxi.packages.nameInProject
 import lang.taxi.sources.SourceCode
@@ -44,7 +45,7 @@ class OpenApiTranspiler : SourceTranspiler {
 
    override val sourcesTypes = setOf(SourcesTypes.OPENAPI, SourcesTypes.OPENAPI_LEGACY)
 
-   override fun isSettingsFile(fileName: String): Boolean = fileName.endsWith(SETTINGS_FILE_SUFFIX)
+   override val settingsFileSuffix = SETTINGS_FILE_SUFFIX
 
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       val (settingsFiles, specs) = files.partition { isSettingsFile(it.fileName) }

@@ -16,6 +16,7 @@ import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.generatedSourceName
+import lang.taxi.packages.isSettingsFile
 import lang.taxi.sources.SourceCode
 import java.nio.file.Paths
 import java.util.ServiceLoader
@@ -96,10 +97,17 @@ class XsdTranspilerTest : DescribeSpec({
          error.detailMessage.shouldContain("project on disk")
       }
 
-      it("ignores a settings file in another directory") {
-         val settings = SourceCode("xsd.taxi.conf", "defaultModelModifiers = []")
+      it("ignores a settings file in a directory that doesn't hold the XSD") {
+         val settings = SourceCode("other/xsd.taxi.conf", "defaultModelModifiers = []")
          val result = transpiler.transpile(project, listOf(SourceCode("schemas/orders.xsd", ordersXsd), settings))
          result.sources.joinToString("\n") { it.content }.shouldContain("closed model PurchaseOrderType")
+      }
+
+      it("applies a settings file to the XSDs in the directories below it") {
+         val settings = SourceCode("schemas/xsd.taxi.conf", "defaultModelModifiers = []")
+         val result = transpiler.transpile(project, listOf(SourceCode("schemas/v1/orders.xsd", ordersXsd), settings))
+         result.messages.shouldBeEmpty()
+         result.sources.joinToString("\n") { it.content }.shouldNotContain("closed model PurchaseOrderType")
       }
 
       it("reads imports overridden in the settings file relative to its directory") {

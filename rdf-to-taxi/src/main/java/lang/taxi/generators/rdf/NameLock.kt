@@ -40,7 +40,7 @@ data class NameLock(
    val names: List<LockedName> = emptyList()
 ) {
    companion object {
-      const val DEFAULT_FILE_NAME = "ontology-import.lock.json"
+      const val FILE_NAME = "ontology-import.lock.json"
 
       /**
        * Written indented, with map keys sorted, so the same names always give the same bytes.

@@ -9,6 +9,7 @@ import lang.taxi.packages.TaxiSourcesLoader
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 import lang.taxi.packages.SourceTranspilers
+import lang.taxi.packages.isSettingsFile
 import lang.taxi.utils.PathGlob
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.services.LanguageClient

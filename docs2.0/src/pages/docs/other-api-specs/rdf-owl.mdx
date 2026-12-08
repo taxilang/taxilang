@@ -38,7 +38,7 @@ because ontologies refer to each other across files.
 
 The directory at the start of the glob, before any wildcard, is the RDF directory. For `rdf/**/*.ttl` it's `rdf/`.
 For a glob naming a single file, such as `ontology/fi.ttl`, it's that file's directory. The profile and lock file
-are found from it, so they stay put as you add or remove RDF files.
+are always in the RDF directory, with these names, so they stay put as you add or remove RDF files.
 
 ```text
 project/
@@ -261,8 +261,7 @@ declares its own subtype.
 Everything Taxi can't work out from the ontology goes in a profile file, `ontology-import.conf`. It's a HOCON file,
 like `taxi.conf`. The ontology and the profile together decide the Taxi.
 
-Taxi uses the `ontology-import.conf` in the RDF directory, or the nearest one in a parent directory, up to the one
-holding `taxi.conf`. Without one, the defaults below are used.
+Taxi uses the `ontology-import.conf` in the RDF directory. Without one, the defaults below are used.
 
 ```hocon
 source {
@@ -303,16 +302,14 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `enums` | Classes to import as enums. Each named individual becomes a constant. |
 | `collapse` | Classes to import as semantic types. Their subclasses become subtypes. |
 | `missingDomain`, `missingRange` | A class to use as the source or target when an object property has no usable domain or range. Without them, such a relationship has no source or no target. |
-| `lockFile` | The lock file, relative to the profile. Defaults to `ontology-import.lock.json`. Its name must end `.lock.json`, and it must be in the RDF directory or a directory above it inside the project. Anything else is an error, as the lock file wouldn't be found. |
 | `allowBreakingChanges` | `true` lets `taxi build` succeed, and update the lock file, when the RDF files break names the lock file records. `taxi publish` still needs that updated lock file committed in the tagged commit. Defaults to `false`. |
 
 An `enums` or `collapse` entry that isn't in the ontology is an error, so stale entries get noticed.
+So is a namespace Taxi can't read, such as one with a Taxi keyword in it (`fibo.external`) or a `-`.
 
 A profile is read on its own, as it travels with the package to whoever uses it. It can't `include` other files or URLs,
 and a `${...}` can only refer to another setting in the profile, not to an environment variable or system property.
 The profile and the lock file must both be in the project's directory.
-
-So is a namespace Taxi can't read, such as one with a Taxi keyword in it (`fibo.external`) or a `-`.
 
 ### Terms from other vocabularies
 
@@ -378,8 +375,8 @@ The build still succeeds. Most are settled with a setting in the profile, such a
 
 The ontology will keep changing. Other projects depend on the Taxi names, so a new release mustn't rename things by accident.
 
-The lock file, `ontology-import.lock.json`, records the Taxi name of every term. It sits beside the profile, or, with no
-profile, in the RDF directory. Each build takes names from the lock file before applying any
+The lock file, `ontology-import.lock.json`, records the Taxi name of every term. It's in the RDF directory, beside the
+profile. Each build takes names from the lock file before applying any
 naming rule. So if a label is reworded, the name stays the same. An entry in the profile's `names` still wins.
 
 A term marked `owl:deprecated true` is still converted, with `@Deprecated` and a line in its docs.

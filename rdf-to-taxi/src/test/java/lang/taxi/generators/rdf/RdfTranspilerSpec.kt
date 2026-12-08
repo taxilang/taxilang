@@ -81,7 +81,7 @@ class RdfTranspilerSpec : DescribeSpec({
       messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
       document.containsType("acme.fi.Bond") shouldBe true
       document.containsType("acme.party.LegalEntity") shouldBe true
-      sources.filesToKeep.map { it.path } shouldBe listOf(projectRoot.resolve("rdf/${NameLock.DEFAULT_FILE_NAME}"))
+      sources.filesToKeep.map { it.path } shouldBe listOf(projectRoot.resolve("rdf/${NameLock.FILE_NAME}"))
    }
 
    it("compiles two projects with RDF files that were loaded separately, keeping one copy of the annotations") {
@@ -155,7 +155,7 @@ class RdfTranspilerSpec : DescribeSpec({
    }
 
    describe("keeping names stable") {
-      fun lockPath(projectRoot: Path) = projectRoot.resolve("rdf/${NameLock.DEFAULT_FILE_NAME}")
+      fun lockPath(projectRoot: Path) = projectRoot.resolve("rdf/${NameLock.FILE_NAME}")
 
       /**
        * Loads the project, and writes the lock file it gives, as `taxi build` does.
@@ -230,19 +230,19 @@ class RdfTranspilerSpec : DescribeSpec({
          (error.line to error.char) shouldBe (1 to 0)
       }
 
-      it("is an error on the profile when it names a lock file that wouldn't be found") {
-         val profile = profile("""lockFile: "../locks/names.json"""")
+      it("is an error on the profile when it sets lockFile") {
+         val profile = profile("""lockFile: "../locks/names.lock.json"""")
 
          val result = transpile(ontology, profile)
 
          val error = result.messages.single()
          error.severity shouldBe Severity.ERROR
          error.sourceName shouldBe profile.sourceName
-         error.detailMessage shouldContain "The profile names the lock file ../locks/names.json, which wouldn't be found"
+         error.detailMessage shouldContain "lockFile isn't a setting"
          result.sources shouldBe emptyList()
       }
 
-      it("doesn't warn about a missing lock file when the profile doesn't name one") {
+      it("doesn't warn about a missing lock file") {
          transpile(ontology, profile("""defaultNamespace: "acme.fi"""")).messages shouldBe emptyList()
       }
 
