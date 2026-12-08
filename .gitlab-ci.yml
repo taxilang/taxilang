@@ -588,6 +588,7 @@ build-typescript:
       - *setup-nx
       - npx nx build taxiql-client
       - npx nx build taxiql-codegen
+      - npx nx test taxiql-client
    cache:
       key: ${CI_COMMIT_REF_SLUG}-typescript
       paths:

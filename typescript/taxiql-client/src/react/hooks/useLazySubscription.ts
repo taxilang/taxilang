@@ -1,4 +1,4 @@
-import {useCallback, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {QueryResult, TypedStream} from '../../types';
 import {internalUseSubscription, SubscriptionCallbacks} from './useSubscription';
 import {useTaxiClient} from './useTaxiClient';
@@ -24,7 +24,11 @@ export function useLazySubscription<T>(
     called: false,
   });
 
+  // Ends the stream when the component unmounts
+  useEffect(() => () => subscriptionRef.current?.unsubscribe(), []);
+
   const startQueryStream = useCallback(async () => {
+    subscriptionRef.current?.unsubscribe();
     subscriptionRef.current = internalUseSubscription(
       query,
       'WS',

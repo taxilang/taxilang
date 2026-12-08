@@ -74,8 +74,8 @@ export function internalUseSubscription<T>(
           };
         });
       },
-      error: (error: any) => {
-        setQueryResult((prev) => ({ ...prev, error: error.message ?? error, loading: false }));
+      error: (error: Error) => {
+        setQueryResult((prev) => ({ ...prev, error, loading: false }));
         callbacks?.onError?.(error)
       },
       complete: () => {

@@ -12,15 +12,69 @@ export interface TaxiClientConfig {
   workspaceId: string,
 }
 
-type QueryHandlers<T> = {
+export type QueryHandlers<T> = {
   next: (data: T) => void // Callback for when new data is received
-  error?: (err: any) => void // Optional callback for errors
+  error?: (err: Error) => void // Optional callback for errors
   complete?: () => void // Optional callback when the subscription ends
   _unsubscribe?: () => void // Optional internal callback when the stream is unsubscribed from
 };
 
 
 export type TransportMethod = 'WS' | 'SSE' | 'HTTP_MULTIPART'
+
+const NORMAL_CLOSURE = 1000;
+
+function requireQuery(query: TypedQuery<unknown> | undefined): asserts query is TypedQuery<unknown> {
+  if (!query) {
+    throw new Error('The query is undefined. If it came from taxiQl(...), run taxiql-codegen so queries.ts includes it.');
+  }
+}
+
+/** The `message` from an Orbital error response (JSON), if there is one */
+function errorMessageFrom(body: string): string | undefined {
+  try {
+    const message = JSON.parse(body)?.message;
+    return typeof message === 'string' && message ? message : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Makes sure a stream reports exactly one outcome (an error or completion), and nothing at all
+ * once the caller has unsubscribed. Without this, the close event that follows an error, or the
+ * events from a connection closed during React StrictMode's double mount, are reported too.
+ */
+class StreamState<T> {
+  private ended = false;
+
+  constructor(private readonly handlers: QueryHandlers<T>, private readonly close: () => void) {
+  }
+
+  next(value: T) {
+    if (!this.ended) this.handlers.next(value);
+  }
+
+  fail(error: Error) {
+    this.end(() => this.handlers.error?.(error));
+  }
+
+  complete() {
+    this.end(() => this.handlers.complete?.());
+  }
+
+  unsubscribe() {
+    this.end();
+    this.handlers._unsubscribe?.();
+  }
+
+  private end(report?: () => void) {
+    if (this.ended) return;
+    this.ended = true;
+    this.close();
+    report?.();
+  }
+}
 
 // TODO: TCacheShape, and a caching mechanism still needs to be implemented
 //       (see the ApolloClient for prior art)
@@ -29,7 +83,6 @@ export class TaxiClient<TCacheShape = null> {
   private readonly wsOrbitalServerUrl: string;
   private readonly orgId: string;
   private readonly workspaceId: string;
-  private readonly eventSources: Map<string, EventSource> = new Map();
   // private cache: any;
 
   constructor(config: TaxiClientConfig) {
@@ -73,12 +126,7 @@ export class TaxiClient<TCacheShape = null> {
    */
   subscribe<T>(
     query: TypedQuery<T>,
-    handlers: {
-      next: (data: T) => void
-      error?: (err: any) => void
-      complete?: () => void
-      _unsubscribe?: () => void
-    },
+    handlers: QueryHandlers<T>,
     transportMethod: TransportMethod = 'WS'
   ): { unsubscribe: () => void } {
     return this.streamTaxiQlQuery<T>(query, handlers, transportMethod)
@@ -94,36 +142,37 @@ export class TaxiClient<TCacheShape = null> {
    * One time execution of queries for 'find'
    */
   private async executeTaxiQlQuery<T>(query: TypedQuery<T>, signal?: AbortSignal): Promise<T> {
-    if (query === undefined) {
-      throw Error('No query match found, make sure you have the codegen script running.')
-    }
+    requireQuery(query);
     const clientId = nanoid();
 
-    const url = new URL(`${this.apiUrl(this.orbitalServerUrl, 'taxiql')}?clientQueryId=${clientId}`);
+    const url = `${this.apiUrl(this.orbitalServerUrl, 'taxiql')}?clientQueryId=${clientId}`;
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        // The body is the raw TaxiQL source, not JSON
-        'Content-Type': 'text/plain',
-        'Accept': 'application/json',
-      },
-      body: query.taxiQl,
-      signal
-    });
-
-    let result: T | Error
+    let response: Response;
     try {
-      result = await response.json();
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          // The body is the raw TaxiQL source, not JSON
+          'Content-Type': 'text/plain',
+          'Accept': 'application/json',
+        },
+        body: query.taxiQl,
+        signal
+      });
     } catch (e: any) {
-      throw Error(e)
+      if (e?.name === 'AbortError') throw e;
+      throw new Error(`Could not reach Orbital at ${url}: ${e?.message ?? e}`);
     }
 
-    if (response.status !== 200) {
-      throw Error((result as Error).message)
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(errorMessageFrom(body) ?? `Orbital returned HTTP ${response.status} ${response.statusText} from ${url}`);
     }
-
-    return result as T;
+    try {
+      return JSON.parse(body) as T;
+    } catch (e) {
+      throw new Error(`Orbital returned a response that isn't JSON from ${url}: ${body.slice(0, 200)}`);
+    }
   }
 
   /**
@@ -155,55 +204,40 @@ export class TaxiClient<TCacheShape = null> {
     query: TypedQuery<T>,
     handlers: QueryHandlers<T>
   ): { unsubscribe: () => void } {
-    const clientQueryId = nanoid();  // Generate a unique ID for this subscription
-    const sseUrl = `${this.apiUrl(this.orbitalServerUrl, 'taxiql')}?clientQueryId=${clientQueryId}&query=${encodeURIComponent(query.taxiQl)}`;
+    requireQuery(query);
+    const clientQueryId = nanoid();
+    const baseUrl = this.apiUrl(this.orbitalServerUrl, 'taxiql');
+    const eventSource = new EventSource(`${baseUrl}?clientQueryId=${clientQueryId}&query=${encodeURIComponent(query.taxiQl)}`);
+    const stream = new StreamState(handlers, () => eventSource.close());
+    let opened = false;
 
-    // Check if we already have an EventSource for this clientQueryId
-    if (!this.eventSources.has(clientQueryId)) {
-      const eventSource = new EventSource(sseUrl);
+    eventSource.onopen = () => {
+      opened = true;
+    };
 
-      eventSource.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          handlers.next(data);
-        } catch (err) {
-          console.error("Error parsing SSE data:", err);
-          handlers.error?.(err);
-        }
-      };
+    eventSource.onmessage = (event) => {
+      try {
+        stream.next(JSON.parse(event.data));
+      } catch (e) {
+        stream.fail(new Error(`Orbital sent a message that isn't JSON: ${String(event.data).slice(0, 200)}`));
+      }
+    };
 
-      eventSource.onerror = (error) => {
-        // TODO: how do we actually do error handling here (other than a connection error, which is already a hack)??
-        if (eventSource.readyState !== EventSource.OPEN) {
-          handlers.error?.(new Error('A connection error occurred'))
-        } else {
-          // Note: We're now sending errors down as an error message, so
-          // assume that all onerror signals are just completion.
-          console.log(
-            'Received error event  - treating this as a close signal',
-          );
-          handlers.complete?.();
-        }
-      };
-
-      eventSource.onopen = () => {
-        console.log("SSE connected to Orbital server");
-      };
-
-      // Store the eventSource instance in the map with clientQueryId as the key
-      this.eventSources.set(clientQueryId, eventSource);
-    }
+    eventSource.onerror = (event) => {
+      if (event instanceof MessageEvent && event.data) {
+        // Orbital sends a failed query as an event named "error"
+        stream.fail(new Error(errorMessageFrom(event.data) ?? 'The query failed'));
+      } else if (opened) {
+        // The server closed the stream once the query finished. EventSource would reconnect,
+        // and run the query again, so close it instead.
+        stream.complete();
+      } else {
+        stream.fail(new Error(`Could not connect to Orbital at ${baseUrl}`));
+      }
+    };
 
     return {
-      unsubscribe: () => {
-        const eventSource = this.eventSources.get(clientQueryId);
-        if (eventSource) {
-          eventSource.close();
-          console.log("SSE disconnected from Orbital server");
-          this.eventSources.delete(clientQueryId);  // Remove it from the map
-          handlers._unsubscribe?.()
-        }
-      },
+      unsubscribe: () => stream.unsubscribe(),
     };
   }
 
@@ -217,40 +251,48 @@ export class TaxiClient<TCacheShape = null> {
     query: TypedQuery<T>,
     handlers: QueryHandlers<T>
   ): { unsubscribe: () => void } {
-    const websocket = new WebSocket(this.apiUrl(this.wsOrbitalServerUrl, 'query/taxiql'));
+    requireQuery(query);
+    const url = this.apiUrl(this.wsOrbitalServerUrl, 'query/taxiql');
+    const websocket = new WebSocket(url);
     const clientQueryId = nanoid();
+    const stream = new StreamState(handlers, () => websocket.close(NORMAL_CLOSURE));
+    let opened = false;
 
     websocket.onopen = () => {
-      console.log(`WebSocket connected for query ${clientQueryId}`);
+      opened = true;
       websocket.send(JSON.stringify({ query: query.taxiQl, clientQueryId }));
     };
 
     websocket.onmessage = (event) => {
+      let message: any;
       try {
-        const { value } = JSON.parse(event.data);
-        handlers.next(value);
-      } catch (err) {
-        console.error(`Error parsing WebSocket data for query ${clientQueryId}:`, err);
-        handlers.error?.(err);
+        message = JSON.parse(event.data);
+      } catch (e) {
+        stream.fail(new Error(`Orbital sent a message that isn't JSON: ${String(event.data).slice(0, 200)}`));
+        return;
+      }
+      if (message?.responseStatus === 'ERROR') {
+        stream.fail(new Error(message.message ?? 'The query failed'));
+      } else {
+        stream.next(message.value);
       }
     };
 
-    websocket.onerror = (error) => {
-      console.error(`WebSocket error for query ${clientQueryId}:`, error);
-      handlers.error?.(error);
-    };
-
-    websocket.onclose = () => {
-      console.log(`WebSocket closed for query ${clientQueryId}`);
-      handlers.complete?.();
+    // A WebSocket error event says nothing about the cause, and is always followed by a close
+    // event with a code, so failures are reported from onclose.
+    websocket.onclose = (event) => {
+      const reason = event.reason ? `: ${event.reason}` : '';
+      if (event.code === NORMAL_CLOSURE) {
+        stream.complete();
+      } else if (!opened) {
+        stream.fail(new Error(`Could not connect to Orbital at ${url} (code ${event.code}${reason})`));
+      } else {
+        stream.fail(new Error(`The connection to Orbital at ${url} closed unexpectedly (code ${event.code}${reason})`));
+      }
     };
 
     return {
-      unsubscribe: () => {
-        console.log(`Unsubscribing WebSocket for query ${clientQueryId}`);
-        websocket.close();
-        handlers._unsubscribe?.();
-      },
+      unsubscribe: () => stream.unsubscribe(),
     };
   }
 
@@ -267,6 +309,7 @@ export class TaxiClient<TCacheShape = null> {
     query: TypedQuery<T>,
     handlers: QueryHandlers<T>
   ): { unsubscribe: () => void } {
+    requireQuery(query);
     // Create an AbortController to allow stopping the request when unsubscribing
     const controller = new AbortController();
     const { signal } = controller;
@@ -313,7 +356,7 @@ export class TaxiClient<TCacheShape = null> {
                 handlers.next(result.data);
               } catch (err) {
                 // Call the `error` handler if JSON parsing fails
-                handlers.error?.(err);
+                handlers.error?.(err instanceof Error ? err : new Error(String(err)));
               }
             }
           }

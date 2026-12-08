@@ -8,12 +8,8 @@ export function useTaxiClient(
   const context = React.useContext(getTaxiContext());
   const client = override || context.client;
   if (!client) {
-    console.log(`
-      Could not find "client" in the context or passed in as an option.
-      Wrap the root component in an <TaxiProvider>, or pass an TaxiClient
-      instance in via options.
-    `)
+    throw new Error('No TaxiClient found. Wrap your app in <TaxiProvider client={...}>, or pass a client to this hook.');
   }
 
-  return client!;
+  return client;
 }
