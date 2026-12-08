@@ -4,7 +4,9 @@ import com.google.common.base.Throwables
 import com.typesafe.config.Config
 import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
+import com.typesafe.config.ConfigResolveOptions
 import io.github.config4k.extract
+import lang.taxi.sources.SourceCode
 import lang.taxi.utils.log
 import org.apache.commons.lang3.SystemUtils
 import java.lang.reflect.InvocationTargetException
@@ -46,7 +48,18 @@ class TaxiPackageLoader(val taxiConfFilePath: Path? = null) {
       return this
    }
 
-   fun load(): TaxiPackageProject {
+   /**
+    * Reads the project from its taxi.conf, with the user's own `~/.taxi/taxi.conf` (and any file given to
+    * [withConfigFileAt]) filling in what it leaves out.
+    *
+    * A `${...}` that doesn't name a key is read from system properties and environment variables. One that can't be
+    * found is left, and is only an error when the setting it's in is read.
+    *
+    * When [selfContained], the project's taxi.conf is read as a published package's is: its `include`s add
+    * nothing, and it reads nothing from the environment (a `${...}` that doesn't name a key in the file is an empty
+    * string). [TaxiSourcesLoader.loadSelfContained] reports each as an error. The user's own files are read as usual.
+    */
+   fun load(selfContained: Boolean = false): TaxiPackageProject {
 
       log().debug("Searching for config files at ${pathsToSearch.joinToString(" , ")}")
       val pathsToLoad = pathsToSearch.filter { it.toFile().exists() }
@@ -55,7 +68,12 @@ class TaxiPackageLoader(val taxiConfFilePath: Path? = null) {
          .map { path ->
             log().debug("Reading config at $path")
             val config = try {
-               ConfigFactory.parseFile(path.toFile())
+               if (selfContained && path == taxiConfFilePath) {
+                  val read = HoconFiles.read(SourceCode.from(path), "taxi.conf", selfContained = true)
+                  read.config ?: throw MalformedTaxiConfFileException(path, read.messages.joinToString(" ") { it.detailMessage }, read.messages.firstOrNull()?.line)
+               } else {
+                  ConfigFactory.parseFile(path.toFile())
+               }
             } catch (e: ConfigException) {
                throw MalformedTaxiConfFileException(
                   path,
@@ -69,7 +87,12 @@ class TaxiPackageLoader(val taxiConfFilePath: Path? = null) {
             config
          }.toMutableList()
       configs.add(ConfigFactory.load())
-      val config = configs.reduceRight(Config::withFallback)
+      val config = try {
+         configs.reduceRight(Config::withFallback).resolve(ConfigResolveOptions.defaults().setAllowUnresolved(true))
+      } catch (e: ConfigException) {
+         val path = e.origin()?.filename()?.let { Path.of(it) } ?: pathsToLoad.firstOrNull() ?: Path.of("taxi.conf")
+         throw MalformedTaxiConfFileException(path, e.message ?: e::class.simpleName!!, lineNumber = e.origin()?.lineNumber())
+      }
 
       val loaded: TaxiPackageProject = try {
          config.extract()

@@ -23,7 +23,7 @@ import org.xml.sax.SAXParseException
  * The XSDs can have a settings file named `xsd.taxi.conf` in the directory the project's pattern starts from
  * (`xsd/` for `xsd/**/*.xsd`), read as an [XsdReaderConfig]. The settings apply to every XSD the pattern finds.
  * File paths in it are relative to that directory, so a settings file that sets `xsdImportOverrides` must be in a
- * project on disk. A settings file can't include other files.
+ * project on disk.
  *
  * Each XSD is converted on its own. The Taxi generated from `src/xsd/orders.xsd` is named
  * `GeneratedFrom_src/xsd/orders.xsd_<n>.taxi` (the file's path from the project root), in the project's source

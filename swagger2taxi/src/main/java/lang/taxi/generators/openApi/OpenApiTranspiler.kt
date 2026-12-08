@@ -24,8 +24,6 @@ import lang.taxi.sources.SourceCode
  * Each spec needs a settings file beside it, named for the spec: `petstore.yaml` reads `petstore.taxi.conf`.
  * See [OpenApiSpecSettings] for what it holds.
  *
- * A settings file can't include other files.
- *
  * Each spec is converted on its own. The Taxi generated from `src/openapi/petstore.yaml` is named
  * `GeneratedFrom_src/openapi/petstore.yaml_<n>.taxi` (the spec's path from the project root), in the project's
  * source directory, though no such file is written.

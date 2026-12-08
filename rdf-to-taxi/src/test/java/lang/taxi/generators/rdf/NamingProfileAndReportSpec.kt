@@ -226,23 +226,8 @@ class NamingProfileAndReportSpec : DescribeSpec({
          profile.unstatedCardinality shouldBe UnstatedCardinality.OPTIONAL
       }
 
-      it("N-03 doesn't resolve a setting from an environment variable or a system property") {
-         val variable = System.getenv().keys.first { it.matches(Regex("[A-Z_]+")) }
-         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${$variable}") }
-            .message shouldContain "Can't read the import profile"
-         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${user.home}") }
-         // A setting can still refer to another in the profile
+      it("N-03 a setting can refer to another in the profile") {
          RdfImportProfile.parse("ns: \"acme\"\ndefaultNamespace: \${ns}").defaultNamespace shouldBe "acme"
-      }
-
-      it("N-03 refuses to include other files or URLs") {
-         val other = Files.createTempFile("other", ".conf")
-         other.writeText("defaultNamespace: included")
-         listOf("include file(\"$other\")", "include \"$other\"", "include url(\"${other.toUri()}\")", "include classpath(\"reference.conf\")")
-            .forEach { include ->
-               shouldThrow<RdfImportException> { RdfImportProfile.parse(include) }
-                  .message shouldContain "can't include other files or URLs"
-            }
       }
 
       it("N-03 everything has a default") {

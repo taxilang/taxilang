@@ -135,25 +135,6 @@ class RdfProjectSettingsSpec : DescribeSpec({
 
          settings.lockPath shouldBe projectRoot.resolve("ontology").resolve(NameLock.FILE_NAME)
       }
-
-      it("refuses a lock file that is a link to a file outside the project") {
-         val projectRoot = Files.createTempDirectory("rdf-project").toRealPath()
-         val outside = Files.createTempFile("outside", ".json")
-         outside.writeText(NameLock().toJson())
-         Files.createSymbolicLink(projectRoot.resolve("rdf").createDirectories().resolve(NameLock.FILE_NAME), outside)
-
-         shouldThrow<RdfImportException> { settingsOf("rdf/*.ttl", "rdf/fi.ttl", parent = projectRoot) }
-            .message.shouldContain("is outside the project")
-      }
-
-      it("refuses a profile outside the project, when the RDF files are outside it") {
-         val parent = Files.createTempDirectory("rdf-parent").toRealPath()
-         parent.resolve("shared").createDirectories().resolve(RdfProjectSettings.PROFILE_FILE_NAME).writeText("""defaultNamespace: "shared"""")
-         parent.resolve("shared/fi.ttl").writeText(turtle)
-
-         shouldThrow<RdfImportException> { settingsOf("../shared/*.ttl", parent = parent.resolve("project").createDirectories()) }
-            .message.shouldContain("The import profile")
-      }
    }
 
    describe("working out a file's syntax") {

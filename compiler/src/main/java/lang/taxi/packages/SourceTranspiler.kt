@@ -26,6 +26,9 @@ interface SourceTranspiler {
    /**
     * Names of settings files for a whole `additionalSources` entry, such as `xsd.taxi.conf`. Each is looked for in
     * the directory the entry's glob starts from, before any wildcard: `xsd/` for `xsd/**/*.xsd`.
+    *
+    * Settings files are HOCON, like `taxi.conf`. They're read by whoever loads the project, by the same rules as
+    * `taxi.conf`, and given to [transpile] already read (see [transpile]).
     */
    val settingsFileNames: Set<String>
       get() = emptySet()
@@ -38,12 +41,23 @@ interface SourceTranspiler {
       get() = null
 
    /**
+    * Names of the files this transpiler keeps in the project, such as a lock file (see [TranspileResult.stateFiles]).
+    * Each is looked for where [settingsFileNames] are, and given to [transpile] as it is on disk, so the transpiler
+    * can read what the last conversion wrote.
+    */
+   val stateFileNames: Set<String>
+      get() = emptySet()
+
+   /**
     * Converts [files] to Taxi.
     *
-    * [files] holds every file the project names under [sourcesTypes], then whichever of the settings files this
-    * transpiler declares exist ([settingsFileNames] and [settingsFileSuffix]). [isSettingsFile] tells them apart.
-    * It's never empty, but it can hold only settings files, when the project names no files of this format but
-    * has settings files for them.
+    * [files] holds every file the project names under [sourcesTypes], then whichever of the settings files and state
+    * files this transpiler declares exist ([settingsFileNames], [settingsFileSuffix] and [stateFileNames]).
+    * [isSettingsFile] and [isStateFile] tell them apart. It's never empty, but it can hold only settings files and
+    * state files, when the project names no files of this format but has those.
+    *
+    * A settings file is given already read: its content is the settings it holds, written as JSON, with every
+    * `include` and `${...}` already dealt with. Reading it again, however it's read, gives the same settings.
     *
     * A transpiler works only from the content it's given, and doesn't read the file system. A project's files
     * aren't always on disk, and the result is cached against the content of [files].
@@ -61,6 +75,11 @@ interface SourceTranspiler {
  */
 fun SourceTranspiler.isSettingsFile(fileName: String): Boolean =
    fileName in settingsFileNames || settingsFileSuffix?.let { fileName.endsWith(it) } == true
+
+/**
+ * Whether a file with this name is one of the files the transpiler keeps in the project ([SourceTranspiler.stateFileNames]).
+ */
+fun SourceTranspiler.isStateFile(fileName: String): Boolean = fileName in stateFileNames
 
 data class TranspileResult(
    /**
@@ -83,7 +102,7 @@ data class TranspileResult(
     * Empty when the project isn't on disk, as there's nowhere to keep them.
     *
     * A transpiler never writes them itself. Whoever loads the project says whether they're only read, written, or
-    * checked (see [StateFileUse]). To be read next time, each must also be one of the transpiler's settings files.
+    * checked (see [StateFileUse]). To be read next time, each must be one of [SourceTranspiler.stateFileNames].
     */
    val stateFiles: List<StateFile> = emptyList(),
    /**

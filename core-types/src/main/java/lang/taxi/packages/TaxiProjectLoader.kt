@@ -2,6 +2,7 @@ package lang.taxi.packages
 
 import com.typesafe.config.Config
 import com.typesafe.config.ConfigFactory
+import com.typesafe.config.ConfigResolveOptions
 import io.github.config4k.extract
 import lang.taxi.utils.log
 import org.apache.commons.lang3.SystemUtils
@@ -37,7 +38,10 @@ class TaxiProjectLoader(
             config
          }.toMutableList()
       configs.add(ConfigFactory.load())
+      // A ${...} that doesn't name a key is read from system properties and environment variables. One that can't
+      // be found is left, and is only an error when the setting it's in is read
       val config = configs.reduceRight(Config::withFallback)
+         .resolve(ConfigResolveOptions.defaults().setAllowUnresolved(true))
       return config.extract<TaxiPackageProject>()
          .copy(taxiConfFile = taxiConfPath)
    }
