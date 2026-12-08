@@ -1,11 +1,11 @@
 ---
 version: next
 aggregateVersion: 'next'
-releaseDate: 2026-12-07
+releaseDate: 2026-12-08
 title: next release notes
 ---
 ## next
-2026-12-07
+2026-12-08
 
 * feat(cli)!: publish to taxihub, and remove Nexus support ([a9ff438](https://gitlab.com/taxi-lang/taxi-lang/commit/a9ff43881e67539263c04cc503bf11b9efe42b39))
 
