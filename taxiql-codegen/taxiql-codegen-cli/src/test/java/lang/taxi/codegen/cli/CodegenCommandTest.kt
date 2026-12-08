@@ -146,6 +146,12 @@ class CodegenCommandTest : DescribeSpec({
          result.err.shouldContain("Could not reach Orbital at http://localhost:$port/api/acme/films/schemas: connection refused")
       }
 
+      it("reports an invalid Orbital URL without a stack trace") {
+         val result = run("--config", "http://localhost:9022/api/my org/films/schemas", "--source", "find { Film }")
+         result.exitCode.shouldBe(2)
+         result.err.shouldContain("isn't a valid URL")
+      }
+
       it("rejects a different number of sources and source names") {
          val project = filmsProject()
          val result = run(

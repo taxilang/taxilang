@@ -87,6 +87,9 @@ function validate(config: CodegenConfig, configPath: string) {
             problems.push(`"orbital.${key}" must be set`);
          }
       }
+      if (config.orbital.orbitalServerUrl && !/^https?:\/\//.test(config.orbital.orbitalServerUrl)) {
+         problems.push(`"orbital.orbitalServerUrl" must start with http:// or https:// (it's ${config.orbital.orbitalServerUrl})`);
+      }
    } else if (typeof config.taxiConf !== 'string' || !config.taxiConf) {
       problems.push('set "orbital" to the Orbital workspace to compile against, or "taxiConf" to a local Taxi project');
    }

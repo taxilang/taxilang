@@ -163,6 +163,11 @@ describe('the CLI', () => {
       orbital: {orbitalServerUrl: 'http://localhost:9022', orgId: 'default', workspaceId: 'default'}}`);
     expect(await main([])).toBe(1);
     expect(error.mock.calls[1][0]).toContain('set "orbital" or "taxiConf", not both');
+
+    write('codegen.config.ts', `export default {documents: ['./src/**/*.ts'], outputDir: './src/generated',
+      orbital: {orbitalServerUrl: 'localhost:9022', orgId: 'default', workspaceId: 'default'}}`);
+    expect(await main([])).toBe(1);
+    expect(error.mock.calls[2][0]).toContain('"orbital.orbitalServerUrl" must start with http:// or https://');
   });
 
   it('rejects an unknown command', async () => {

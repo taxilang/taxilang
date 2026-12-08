@@ -56,7 +56,12 @@ abstract class BaseCodeGenerator {
    private fun loadRemoteTaxi(schemaUrl: String): Pair<List<CompilationError>,TaxiDocument> {
       val timed = measureTimedValue {
          log().info("Loading the schema from $schemaUrl")
-         val sources = OrbitalSchemaSource.fetch(URI.create(schemaUrl))
+         val url = try {
+            URI.create(schemaUrl)
+         } catch (e: IllegalArgumentException) {
+            throw RemoteSchemaException("$schemaUrl isn't a valid URL: ${e.message}", e)
+         }
+         val sources = OrbitalSchemaSource.fetch(url)
          Compiler(sources).compileWithMessages()
       }
       val (messages, doc) = timed.value
