@@ -1,8 +1,5 @@
 package lang.taxi.packages
 
-import com.google.common.cache.Cache
-import com.google.common.cache.CacheBuilder
-import com.google.common.hash.Hashing
 import com.typesafe.config.ConfigRenderOptions
 import lang.taxi.CompilationMessage
 import lang.taxi.messages.Severity
@@ -37,13 +34,23 @@ object SourceTranspilers : SourceTranspilerRunner(
  * the transpiler as it is, and the transpiler says what's wrong with it. In a self-contained load, or for a
  * dependency, it's an error on that file, as is one that reaches outside the package, and its transpiler isn't run.
  *
- * What a transpiler returns is kept in memory, and reused while the project and the content of the files are
- * unchanged. Only the latest result for each transpiler and project is kept. A self-contained load neither uses nor
- * keeps it.
+ * What a transpiler returns is kept, and reused while the files it's given and what it reads from the project are
+ * unchanged (see [TranspilerCache]). For a project on disk it's kept in the project's `.taxi` folder too, so the
+ * next process to load the project uses it. Only the latest result for each transpiler and project is kept.
+ * A self-contained load neither uses nor keeps it.
+ *
+ * Known gap: the WSDL and XSD converters also read files their files import, from disk. A change to an imported
+ * file that the project's pattern doesn't match isn't noticed, so the old result is used until something else
+ * changes, or the project's `.taxi` folder is deleted.
  *
  * Use [SourceTranspilers], which runs the transpilers on the classpath.
  */
-open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
+open class SourceTranspilerRunner internal constructor(
+   val transpilers: List<SourceTranspiler>,
+   taxiVersion: String?
+) {
+   constructor(transpilers: List<SourceTranspiler>) : this(transpilers, TranspilerCache.TAXI_VERSION)
+
    init {
       // Each entry is converted by one transpiler, so two can't read the same key
       transpilers.flatMap { transpiler -> transpiler.sourcesTypes.map { it to transpiler } }
@@ -54,19 +61,8 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
          }
    }
 
-   /**
-    * One entry per transpiler per project: the project's taxi.conf file when it has one, otherwise its identifier.
-    */
-   private data class CacheKey(val transpilerClass: String, val project: Any)
-
-   /**
-    * What's needed to know a transpiler's earlier result is still right: everything it may read from the project,
-    * and the name and content of each file it's given.
-    * The version of the transpiler's module isn't part of it, as it can't change while the process runs.
-    */
-   private data class Fingerprint(val project: TaxiPackageProject, val fileHashes: List<Pair<String, String>>)
-
-   private data class CachedResult(val fingerprint: Fingerprint, val result: TranspileResult)
+   /** Where a load keeps what transpilers return */
+   private enum class Caching { NONE, IN_MEMORY, IN_MEMORY_AND_ON_DISK }
 
    /**
     * The files to give a transpiler, and any messages about finding and reading them. When one is an error, the
@@ -77,17 +73,7 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
       val messages: List<CompilationMessage> = emptyList()
    )
 
-   /**
-    * Each transpiler's latest result for each project, reused while the project and the files it's given are
-    * unchanged.
-    *
-    * Known gap: the WSDL and XSD converters also read files their files import, from disk. A change to an imported
-    * file that the project's pattern doesn't match isn't noticed, so the old result is used until something
-    * else changes.
-    */
-   private val cache: Cache<CacheKey, CachedResult> = CacheBuilder.newBuilder()
-      .maximumSize(500)
-      .build()
+   private val cache = TranspilerCache(taxiVersion)
 
    /**
     * Converts the files of a project on disk. Each `additionalSources` glob is found relative to the directory
@@ -99,7 +85,8 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
     *
     * When [selfContained], the project may only use its own files: a glob that reaches outside the project's
     * directory, a file that's a link to one outside it, and a settings file that reads the environment or includes
-    * another file are each an error, and aren't read. The cache isn't used.
+    * another file are each an error, and aren't read. What transpilers return isn't kept, and nothing kept is used.
+    * Files in the project's `.taxi` folder are never given to a transpiler.
     *
     * When [dependency], the project is a package someone else wrote: its settings files are read as in a self-contained
     * load, never reading the environment or an `include`, whatever [selfContained] is.
@@ -107,7 +94,8 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
    fun transpile(project: TaxiPackageProject, selfContained: Boolean = false, dependency: Boolean = false): TranspileResult {
       val projectRoot = project.packageRootPath
       val boundary = if (selfContained && projectRoot != null) PackageBoundary(project, projectRoot) else null
-      return run(project, useCache = !selfContained) { transpiler ->
+      val caching = if (selfContained) Caching.NONE else Caching.IN_MEMORY_AND_ON_DISK
+      return run(project, caching) { transpiler ->
          if (projectRoot == null) FoundFiles(emptyList()) else readFiles(transpiler, project, projectRoot, boundary, readSelfContained = selfContained || dependency)
       }
    }
@@ -115,15 +103,15 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
    /**
     * Converts the files of a project held as content, such as one sent to a server. [files] holds the files
     * under each `additionalSources` key, including any settings files and state files the transpiler for that key
-    * declares.
+    * declares. What transpilers return is only kept in memory.
     */
    fun transpile(project: TaxiPackageProject, files: Map<SourcesType, List<SourceCode>>): TranspileResult {
-      return run(project, useCache = true) { transpiler ->
+      return run(project, Caching.IN_MEMORY) { transpiler ->
          readSettings(transpiler, project, transpiler.sourcesTypes.flatMap { files[it].orEmpty() }.distinctBy { it.sourceName }, selfContained = false)
       }
    }
 
-   private fun run(project: TaxiPackageProject, useCache: Boolean, filesFor: (SourceTranspiler) -> FoundFiles): TranspileResult {
+   private fun run(project: TaxiPackageProject, caching: Caching, filesFor: (SourceTranspiler) -> FoundFiles): TranspileResult {
       return transpilers.fold(TranspileResult.EMPTY) { result, transpiler ->
          val found = try {
             filesFor(transpiler)
@@ -134,7 +122,7 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
          }
          val withMessages = result + TranspileResult(emptyList(), found.messages)
          val cantRun = found.files.isEmpty() || found.messages.any { it.severity == Severity.ERROR }
-         if (cantRun) withMessages else withMessages + transpileCached(transpiler, project, found.files, useCache)
+         if (cantRun) withMessages else withMessages + transpileCached(transpiler, project, found.files, caching)
       }
    }
 
@@ -142,15 +130,12 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
       transpiler: SourceTranspiler,
       project: TaxiPackageProject,
       files: List<SourceCode>,
-      useCache: Boolean
+      caching: Caching
    ): TranspileResult {
-      val key = CacheKey(transpiler::class.java.name, project.taxiConfFile ?: project.identifier)
-      val fingerprint = Fingerprint(
-         project,
-         files.map { it.sourceName to Hashing.sha256().hashString(it.content, Charsets.UTF_8).toString() }
-      )
-      if (useCache) {
-         cache.getIfPresent(key)?.takeIf { it.fingerprint == fingerprint }?.let { return it.result }
+      val onDisk = caching == Caching.IN_MEMORY_AND_ON_DISK
+      val key = if (caching == Caching.NONE) null else cache.key(transpiler, project, files)
+      if (key != null) {
+         cache.get(transpiler, project, key, onDisk)?.let { return it }
       }
       val result = try {
          transpiler.transpile(project, files)
@@ -160,9 +145,9 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
          log().warn(message, e)
          return TranspileResult(emptyList(), listOf(projectMessage(project, message)))
       }
-      if (useCache) {
+      if (key != null) {
          // Replaces the result for any earlier version of the files
-         cache.put(key, CachedResult(fingerprint, result))
+         cache.put(transpiler, project, key, result, onDisk)
       }
       return result
    }
@@ -198,9 +183,11 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
             problem?.let { messages += it }
             problem == null
          }
+      // Taxi's own folder, which a glob such as **/*.json would otherwise match
+      val taxiFolder = root.resolve(PROJECT_TAXI_FOLDER)
       val matchedByKey = globs.mapValues { (_, glob) ->
          // A recursive glob also matches directories
-         PathGlob(root, glob).mapEachDirectoryEntry { it }.keys.filter { it.isRegularFile() }
+         PathGlob(root, glob).mapEachDirectoryEntry { it }.keys.filter { it.isRegularFile() && !it.startsWith(taxiFolder) }
       }
       messages += matchedByKey.filterValues { it.isEmpty() }.keys.map { key ->
          projectMessage(project, "taxi.conf names $key files (${globs.getValue(key)}), but none were found.", Severity.WARNING)

@@ -3068,6 +3068,9 @@
       "glob": "kotlin/reflect/reflect.kotlin_builtins"
     },
     {
+      "glob": "lang/taxi/packages/taxi-version.properties"
+    },
+    {
       "glob": "logback-test.scmo"
     },
     {

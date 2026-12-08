@@ -121,6 +121,13 @@
       </dependency>
    </dependencies>
    <build>
+      <resources>
+         <!-- Gives the version of Taxi at run time (see TranspilerCache) -->
+         <resource>
+            <directory>src/main/resources</directory>
+            <filtering>true</filtering>
+         </resource>
+      </resources>
       <plugins>
          <plugin>
             <groupId>org.antlr</groupId>

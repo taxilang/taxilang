@@ -14,7 +14,10 @@ import java.nio.file.Path
  * `META-INF/services/lang.taxi.packages.SourceTranspiler`, so a transpiler is used wherever its
  * module is on the classpath. The compiler can't depend on those modules, as they depend on the compiler.
  *
- * A transpiler is run by [SourceTranspilers], which finds the files, and caches the result.
+ * A transpiler is run by [SourceTranspilers], which finds the files, and caches the result, on disk too (see
+ * [TranspilerCache]). A result is kept until the files change or Taxi's version does. A development build of Taxi
+ * keeps the same version (such as `1.75.0-SNAPSHOT`) each time it's rebuilt, so after changing a transpiler, delete
+ * the `.taxi` folder of a project you try it on, or its files won't be converted again.
  */
 interface SourceTranspiler {
    /**
@@ -65,7 +68,10 @@ interface SourceTranspiler {
     * loader can't read is an error on that file, and the transpiler isn't run.
     *
     * A transpiler works only from the content it's given, and doesn't read the file system. A project's files
-    * aren't always on disk, and the result is cached against the content of [files].
+    * aren't always on disk, and the result is cached against the content of [files]. From [project], it only uses
+    * where the project is ([TaxiPackageProject.taxiConfFile] and what's worked out from it), its
+    * [TaxiPackageProject.sourceRoot], and its `additionalSources` entries for [sourcesTypes]: the cache is kept
+    * against those, so a change to anything else in the project doesn't convert the files again.
     * A problem converting a file is returned as a message placed in that file, not thrown.
     *
     * A source given for several projects, with the same name and content, is kept once when the projects are
