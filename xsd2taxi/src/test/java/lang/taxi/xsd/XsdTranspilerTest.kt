@@ -13,6 +13,7 @@ import io.kotest.matchers.string.shouldNotContain
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspiler
+import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.generatedSourceName
@@ -87,7 +88,7 @@ class XsdTranspilerTest : DescribeSpec({
          )
       }
 
-      it("gives an error on a settings file held only as content that sets import overrides, and doesn't convert the XSDs beside it") {
+      it("gives an error on a settings file held only as content that sets import overrides, and doesn't convert the XSDs") {
          val settings = SourceCode("schemas/xsd.taxi.conf", """xsdImportOverrides { "http://example.com/common" = "/etc/common.xsd" }""")
          val result = transpiler.transpile(project, listOf(SourceCode("schemas/orders.xsd", ordersXsd), settings))
          result.sources.shouldBeEmpty()
@@ -97,15 +98,23 @@ class XsdTranspilerTest : DescribeSpec({
          error.detailMessage.shouldContain("project on disk")
       }
 
-      it("ignores a settings file in a directory that doesn't hold the XSD") {
-         val settings = SourceCode("other/xsd.taxi.conf", "defaultModelModifiers = []")
-         val result = transpiler.transpile(project, listOf(SourceCode("schemas/orders.xsd", ordersXsd), settings))
-         result.sources.joinToString("\n") { it.content }.shouldContain("closed model PurchaseOrderType")
-      }
-
-      it("applies a settings file to the XSDs in the directories below it") {
+      it("applies the settings file to every XSD, including those in the directories below it") {
          val settings = SourceCode("schemas/xsd.taxi.conf", "defaultModelModifiers = []")
          val result = transpiler.transpile(project, listOf(SourceCode("schemas/v1/orders.xsd", ordersXsd), settings))
+         result.messages.shouldBeEmpty()
+         result.sources.joinToString("\n") { it.content }.shouldNotContain("closed model PurchaseOrderType")
+      }
+
+      it("in a project on disk, uses only the settings file in the directory the pattern starts from") {
+         val projectOnDisk = project.copy(
+            taxiConfFile = Paths.get("/project/taxi.conf"),
+            additionalSources = mapOf(SourcesTypes.XSD to "xsd/**/*")
+         )
+         fun onDisk(path: String, content: String) = SourceCode("file:///project/$path", content, Paths.get("/project/$path"))
+         // The pattern also matches a settings file further down, which is ignored
+         val nested = onDisk("xsd/v1/xsd.taxi.conf", "defaultModelModifiers = [ NOT_A_MODIFIER ]")
+         val settings = onDisk("xsd/xsd.taxi.conf", "defaultModelModifiers = []")
+         val result = transpiler.transpile(projectOnDisk, listOf(onDisk("xsd/v1/orders.xsd", ordersXsd), nested, settings))
          result.messages.shouldBeEmpty()
          result.sources.joinToString("\n") { it.content }.shouldNotContain("closed model PurchaseOrderType")
       }
@@ -150,7 +159,7 @@ class XsdTranspilerTest : DescribeSpec({
          result.messages.single().detailMessage.shouldContain("common.xsd")
       }
 
-      it("gives an error on a settings file that can't be read, and doesn't convert the XSDs beside it") {
+      it("gives an error on a settings file that can't be read, and doesn't convert the XSDs") {
          val settings = SourceCode("schemas/xsd.taxi.conf", "defaultModelModifiers = [ NOT_A_MODIFIER ]")
          val result = transpiler.transpile(project, listOf(SourceCode("schemas/orders.xsd", ordersXsd), settings))
          result.sources.shouldBeEmpty()

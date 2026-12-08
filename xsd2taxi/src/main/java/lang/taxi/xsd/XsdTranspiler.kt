@@ -10,20 +10,20 @@ import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TranspileResult
-import lang.taxi.packages.directory
 import lang.taxi.packages.fileName
 import lang.taxi.packages.isSettingsFile
 import lang.taxi.packages.nameInProject
 import lang.taxi.sources.SourceCode
+import lang.taxi.utils.PathGlob
 import org.xml.sax.SAXParseException
 
 /**
  * Converts the XSD files a project names under `@taxi/xsd` (or the older `@orbital/xsd`) to Taxi.
  *
  * The XSDs can have a settings file named `xsd.taxi.conf` in the directory the project's pattern starts from
- * (`xsd/` for `xsd/**/*.xsd`), read as an [XsdReaderConfig]. The settings apply to every XSD in that directory
- * and the directories below it. File paths in it are relative to that directory, so a settings file that sets
- * `xsdImportOverrides` must be in a project on disk. A settings file can't include other files.
+ * (`xsd/` for `xsd/**/*.xsd`), read as an [XsdReaderConfig]. The settings apply to every XSD the pattern finds.
+ * File paths in it are relative to that directory, so a settings file that sets `xsdImportOverrides` must be in a
+ * project on disk. A settings file can't include other files.
  *
  * Each XSD is converted on its own. The Taxi generated from `src/xsd/orders.xsd` is named
  * `GeneratedFrom_src/xsd/orders.xsd_<n>.taxi` (the file's path from the project root), in the project's source
@@ -50,31 +50,33 @@ class XsdTranspiler : SourceTranspiler {
 
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       val (settingsFiles, xsds) = files.partition { isSettingsFile(it.fileName) }
-      // A settings file applies to the XSDs in its directory and below. The nearest applies, when there's more than one
-      fun settingsFor(xsd: SourceCode): SourceCode? = settingsFiles
-         .filter { settingsFile -> isWithin(xsd.directory, settingsFile.directory) }
-         .maxByOrNull { it.directory.length }
-      val settings = xsds.mapNotNull { settingsFor(it) }.distinct().associateWith { readSettings(it) }
-      val settingsErrors = settings.mapNotNull { (settingsFile, config) ->
-         config.exceptionOrNull()?.let { e ->
-            transpileError(
-               settingsFile,
-               "The XSD settings file $SETTINGS_FILE_NAME couldn't be used, so the XSDs beside it weren't converted: ${e.message ?: e.toString()}",
-               e
-            )
-         }
+      if (xsds.isEmpty()) return TranspileResult.EMPTY
+      val settingsFile = settingsFile(project, settingsFiles)
+      val config = settingsFile?.let { readSettings(it) } ?: Result.success(XsdReaderConfig.EMPTY)
+      // When the settings file has an error, no XSD is converted. The error is reported once, on the settings file.
+      config.exceptionOrNull()?.let { e ->
+         return transpileError(
+            settingsFile!!,
+            "The XSD settings file $SETTINGS_FILE_NAME couldn't be used, so the XSDs weren't converted: ${e.message ?: e.toString()}",
+            e
+         )
       }
-      // An XSD whose settings file has an error isn't converted. The error is reported once, on the settings file.
-      val converted = xsds.mapNotNull { xsd ->
-         val config = settingsFor(xsd)?.let { settings.getValue(it) } ?: Result.success(XsdReaderConfig.EMPTY)
-         config.getOrNull()?.let { transpile(project, xsd, it) }
-      }
-      return (settingsErrors + converted).combined()
+      return xsds.map { xsd -> transpile(project, xsd, config.getOrThrow()) }.combined()
    }
 
-   /** Whether [directory] is [parent], or a directory below it */
-   private fun isWithin(directory: String, parent: String): Boolean =
-      parent.isEmpty() || directory == parent || (directory.startsWith(parent) && directory[parent.length] in "/\\")
+   /**
+    * The settings file in the directory the project's pattern starts from. In a project on disk, any other file
+    * named [SETTINGS_FILE_NAME] that the pattern matches is ignored.
+    */
+   private fun settingsFile(project: TaxiPackageProject, settingsFiles: List<SourceCode>): SourceCode? {
+      val root = project.packageRootPath ?: return settingsFiles.firstOrNull()
+      val expected = sourcesTypes.mapNotNull { project.additionalSources[it] }
+         .map { glob -> PathGlob(root, glob).fixedBaseDirectory.resolve(SETTINGS_FILE_NAME) }
+      return settingsFiles.firstOrNull { file ->
+         val path = file.path
+         path == null || path.toAbsolutePath().normalize() in expected
+      }
+   }
 
    private fun transpile(project: TaxiPackageProject, xsd: SourceCode, config: XsdReaderConfig): TranspileResult {
       val generated = try {
