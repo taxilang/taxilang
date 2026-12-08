@@ -232,7 +232,9 @@ class TaxiCompilerService(
             if (sourceCode.path != null) {
                updateSource(sourceCode.path!!.toUri(), sourceCode.content)
             } else {
-               updateSource(sourceCode.normalizedSourceName, sourceCode.content)
+               // Not the overload for editor content: a source converted from another file has no path,
+               // and keeping it would bring it back on later reloads after that file is deleted
+               updateSource(URI.create(SourceNames.normalize(sourceCode.normalizedSourceName)), sourceCode.content)
             }
          }
       // Unsaved changes in the editor win over what's on disk

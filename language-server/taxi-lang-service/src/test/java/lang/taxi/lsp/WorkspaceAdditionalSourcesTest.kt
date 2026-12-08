@@ -201,6 +201,42 @@ class WorkspaceAdditionalSourcesTest {
    }
 
    @Test
+   fun `adding a directory whose name has a dot loads the sources in it`() {
+      writeProject(taxiConf)
+      writeFile("openapi/petstore.taxi.conf", "defaultNamespace: com.acme.pets")
+      val compilerService = TaxiCompilerService()
+      compilerService.initialize(sourceService())
+      compilerService.compile().documentOrEmpty.containsType("acme.Extra").shouldBeFalse()
+
+      val file = writeFile("src/v1.0/extra.taxi", "namespace acme\nmodel Extra { id : String }")
+      TaxiWorkspaceService(compilerService).didChangeWatchedFiles(
+         DidChangeWatchedFilesParams(listOf(FileEvent(file.parent.toUri().toString().trimEnd('/'), FileChangeType.Created)))
+      )
+
+      compilerService.compilationResults.blockFirst(Duration.ofSeconds(30))
+      compilerService.lastCompilation()!!.documentOrEmpty.containsType("acme.Extra").shouldBeTrue()
+   }
+
+   @Test
+   fun `deleting a converted file removes its types, and they stay removed on later reloads`() {
+      writeProject(taxiConf)
+      writeFile("openapi/petstore.taxi.conf", "defaultNamespace: com.acme.pets")
+      val compilerService = TaxiCompilerService()
+      compilerService.initialize(sourceService())
+      compilerService.compile().documentOrEmpty.containsType("com.acme.Person").shouldBeTrue()
+
+      val avroFile = projectRoot().resolve("avro/person.avsc")
+      avroFile.toFile().delete()
+      TaxiWorkspaceService(compilerService).didChangeWatchedFiles(
+         DidChangeWatchedFilesParams(listOf(FileEvent(avroFile.toUri().toString(), FileChangeType.Deleted)))
+      )
+      compilerService.compilationResults.blockFirst(Duration.ofSeconds(30))
+      compilerService.lastCompilation()!!.documentOrEmpty.containsType("com.acme.Person").shouldBeFalse()
+
+      compilerService.reloadSourcesAndCompile().documentOrEmpty.containsType("com.acme.Person").shouldBeFalse()
+   }
+
+   @Test
    fun `unsaved changes in the editor are kept when the sources are loaded again`() {
       writeProject(taxiConf)
       writeFile("openapi/petstore.taxi.conf", "defaultNamespace: com.acme.pets")

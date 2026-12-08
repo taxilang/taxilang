@@ -17,6 +17,7 @@ import org.eclipse.lsp4j.WorkspaceSymbolParams
 import org.eclipse.lsp4j.jsonrpc.messages.Either
 import org.eclipse.lsp4j.services.WorkspaceService
 import java.net.URI
+import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.concurrent.CompletableFuture
 
@@ -81,8 +82,9 @@ class TaxiWorkspaceService(private val compilerService: TaxiCompilerService) : W
    /**
     * Adding or removing a `.taxi` file or a taxi.conf reloads the sources. Edits to them don't, as they reach
     * the compiler through the editor (didChange, and didSave for taxi.conf).
-    * So does adding or removing a directory (a path without a file extension, or one holding known sources),
-    * as a client may report only the directory when one is deleted or renamed.
+    * So does adding or removing a directory, as a client may report only the directory when one is added,
+    * deleted or renamed. A deleted directory can't be looked at, so it's a path without a file extension,
+    * or one holding known sources.
     * Any change to a file on disk that a project converts from another format (such as an OpenAPI spec),
     * or to its settings, reloads the sources, so that it's converted again.
     */
@@ -92,11 +94,13 @@ class TaxiWorkspaceService(private val compilerService: TaxiCompilerService) : W
       val fileName = uri.path.orEmpty().substringAfterLast('/')
       return when {
          fileName.endsWith(".taxi") || fileName == "taxi.conf" -> addedOrRemoved
-         addedOrRemoved && (!fileName.contains('.') || compilerService.hasSourcesUnder(uri)) -> true
+         addedOrRemoved && (!fileName.contains('.') || compilerService.hasSourcesUnder(uri) || isDirectory(uri)) -> true
          uri.scheme == "file" -> compilerService.isProjectInputFile(Paths.get(uri))
          else -> addedOrRemoved
       }
    }
+
+   private fun isDirectory(uri: URI): Boolean = uri.scheme == "file" && Files.isDirectory(Paths.get(uri))
 
    override fun didChangeConfiguration(params: DidChangeConfigurationParams) {
       receivedEvents.add(params)

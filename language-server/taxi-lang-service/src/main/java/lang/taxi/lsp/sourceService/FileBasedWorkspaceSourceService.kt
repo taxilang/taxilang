@@ -2,13 +2,13 @@ package lang.taxi.lsp.sourceService
 
 import lang.taxi.CompilationMessage
 import lang.taxi.packages.ImporterConfig
-import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
+import lang.taxi.packages.SourceTranspilers
 import lang.taxi.utils.PathGlob
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.services.LanguageClient
@@ -16,9 +16,7 @@ import org.taxilang.packagemanager.DependencyProblem
 import org.taxilang.packagemanager.PackageManager
 import java.io.File
 import java.net.URI
-import java.nio.file.FileSystems
 import java.nio.file.Path
-import java.util.ServiceLoader
 
 /**
  * Responsible in a LSP service for deciding where to discover sources from.
@@ -35,12 +33,6 @@ open class FileBasedWorkspaceSourceService(
 ) : WorkspaceSourceService {
 
    companion object {
-      /**
-       * The converters for files in other formats on the classpath: the same ones the compiler runs when it loads a project.
-       */
-      private val transpilers: List<SourceTranspiler> =
-         ServiceLoader.load(SourceTranspiler::class.java, SourceTranspiler::class.java.classLoader).toList()
-
       class Factory : WorkspaceSourceServiceFactory {
          override fun build(params: InitializeParams, client: LanguageClient): WorkspaceSourceService {
             val rootUri = params.rootUri
@@ -78,10 +70,10 @@ open class FileBasedWorkspaceSourceService(
          val projectRoot = project.packageRootPath?.toAbsolutePath()?.normalize() ?: return@any false
          if (!file.startsWith(projectRoot)) return@any false
          val relativePath = projectRoot.relativize(file)
-         transpilers.any { transpiler ->
+         SourceTranspilers.transpilers.any { transpiler ->
             val globs = transpiler.sourcesTypes.mapNotNull { project.additionalSources[it] }
             globs.isNotEmpty() && (transpiler.isSettingsFile(file.fileName.toString()) || globs.any { glob ->
-               FileSystems.getDefault().getPathMatcher("glob:${PathGlob.expandGlobWithBaseDirectory(glob)}").matches(relativePath)
+               PathGlob(projectRoot, glob).matches(relativePath)
             })
          }
       }
