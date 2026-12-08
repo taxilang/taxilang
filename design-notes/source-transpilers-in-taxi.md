@@ -3,13 +3,11 @@ title: Source transpilers in Taxi
 description: Move the loading of a project's Avro, OpenAPI, Protobuf, XSD and WSDL files from Orbital into Taxi, as RDF now does, and cache what they convert to.
 status: proposed
 updated: 2026-12-07
-tags: [packages, additional-sources, language-server, rdf, openapi, avro, caching]
+tags: [packages, additional-sources, language-server, rdf, openapi, avro, caching, publishing, taxihub]
 ---
 
 > [!NOTE]
-> The Taxi side is built: the interface, the cache, a transpiler for each format, the CLI and the language
-> server. The Orbital and taxihub steps ([D-02](#d-02), [S-04](#s-04), and what's still to do in the
-> [order of work](#order-of-work)) aren't.
+> RDF already works this way, once taxi-lang!717 is on develop. Nothing else in this note is built.
 
 ## Summary
 
@@ -25,26 +23,38 @@ The converters are all in Taxi already (`avro-to-taxi`, `swagger2taxi`, `protobu
 `SourceGenerator`s that `TaxiSourceTranspiler` in `schema-server-core` runs.
 
 This note moves the loaders into Taxi, behind the `SourceTranspiler` interface RDF uses, and adds a cache
-for the converted Taxi. The rule it follows:
+for the converted Taxi. It also says how a project is loaded for publishing, so that `taxi publish` and
+taxihub get the same answer without knowing anything about the formats. The rules it follows:
 
 > **If `taxi.conf` declares it, Taxi decides what it means.** Orbital decides what happens when it runs.
+>
+> **Only a format's own module knows about that format.** The CLI, the hub and the compiler only see the
+> transpiler interface.
 
 | Spec | Subject | Status |
 |---|---|---|
-| [D-01](#d-01) | Taxi loads the files a project keeps in other formats | :status[implemented] |
+| [D-01](#d-01) | Taxi loads the files a project keeps in other formats | :status[proposed] |
 | [D-02](#d-02) | What stays in Orbital | :status[proposed] |
-| [S-01](#s-01) | The loader reads the files and passes them in | :status[implemented] |
-| [S-02](#s-02) | A transpiler returns messages placed in the original file | :status[implemented] |
-| [S-03](#s-03) | A `@taxi/` key with no transpiler is an error | :status[implemented] |
+| [S-01](#s-01) | The loader reads the files and passes them in | :status[proposed] |
+| [S-02](#s-02) | A transpiler returns messages placed in the original file | :status[proposed] |
+| [S-03](#s-03) | A `@taxi/` key with no transpiler is an error | :status[rejected] |
 | [S-04](#s-04) | Settings live in the project | :status[proposed] |
-| [S-05](#s-05) | A transpiler reads its `@taxi/` key and its older `@orbital/` key | :status[implemented] |
-| [C-01](#c-01) | One cache, in the loader | :status[implemented] |
-| [C-02](#c-02) | The cache key is what the transpiler read | :status[implemented] |
-| [C-03](#c-03) | One cache entry per transpiler per project | :status[implemented] |
-| [C-04](#c-04) | A cache on disk for the CLI | :status[open] |
+| [S-05](#s-05) | A transpiler declares the keys it reads | :status[proposed] |
+| [S-06](#s-06) | A transpiler declares its state files; the loader reads, writes or checks them | :status[proposed] |
+| [S-07](#s-07) | Declarations generated code needs come from a dependency | :status[proposed] |
+| [S-08](#s-08) | Only a format's module knows about the format | :status[proposed] |
+| [L-01](#l-01) | Taxi can load a project self-contained | :status[proposed] |
+| [L-02](#l-02) | What self-contained rules out | :status[proposed] |
+| [L-03](#l-03) | `taxi publish` and taxihub both load self-contained | :status[proposed] |
+| [L-04](#l-04) | Files Taxi doesn't load are packaged as they are | :status[proposed] |
+| [L-05](#l-05) | No network while loading self-contained | :status[deferred] |
+| [C-01](#c-01) | One cache, in the loader | :status[proposed] |
+| [C-02](#c-02) | The cache key is what the transpiler read | :status[proposed] |
+| [C-03](#c-03) | One cache entry per transpiler per project | :status[proposed] |
+| [C-04](#c-04) | The cache is on disk, in the project's `.taxi` folder | :status[proposed] |
 | [C-05](#c-05) | Converted Taxi published with the package | :status[deferred] |
 | [H-01](#h-01) | Every host carries every transpiler | :status[proposed] |
-| [H-02](#h-02) | The language server stops depending on Orbital | :status[implemented] |
+| [H-02](#h-02) | The language server stops depending on Orbital | :status[proposed] |
 
 ## Where things are today
 
@@ -72,6 +82,14 @@ depend on Orbital, keep a copy of its logic, or give a different answer:
   and in the editor can fail in the CLI, or compile without the types those files declare.
 - **taxihub converts nothing.** Its worker has no converters, so a published package's types from other
   formats are missing from the hub's compiled schema and search.
+- **RDF is handled by name outside its module.** Because the interface only returns sources, every
+  caller that needs more reaches past it into `rdf-to-taxi`:
+  - `CompileProject.kt` in `taxi-cli`, used by `taxi build` and `taxi publish`, reads RDF's profile,
+    writes or checks its lock file, fails on its breaking changes, prints its decisions, and hides one
+    compiler warning about generated RDF code.
+  - taxihub's `PackageSources` imports `RdfAnnotations` to know which source every RDF package shares.
+  - `rdf-to-taxi` enforces rules that belong to whoever loads the project: files must be inside the
+    project, and the profile can't read the environment. The next format would need its own copy.
 - **Nothing is cached.** Every load converts every file again: in the editor whenever the workspace
   reloads, in Orbital whenever a project changes, and in `taxi build` twice for RDF (once for the name
   lock, once in the loader; see taxi-lang!718).
@@ -80,7 +98,7 @@ depend on Orbital, keep a copy of its logic, or give a different answer:
 
 ### D-01 · Taxi loads the files a project keeps in other formats
 
-:status[implemented]
+:status[proposed]
 
 Each format's loader moves into its Taxi converter module as a `SourceTranspiler`, found with
 `java.util.ServiceLoader` and run by `TaxiSourcesLoader` (the compiler can't depend on the converter
@@ -116,18 +134,6 @@ What happens when Orbital runs the schema stays in Orbital:
 
 `TaxiSourceTranspiler` is left running only the custom function generators.
 
-> [!NOTE] Source maps
-> Orbital's loaders keep the converter's source map with the package (`@taxi/sourcemaps`). Two things
-> read it at run time: `AvroFormatSpec`, to find the Avro schema a type came from, and `SoapInvoker`, to
-> find a service's WSDL.
->
-> `TranspileResult` carries the source map, and `TaxiPackageSources` has the one for the project and its
-> dependencies. `SourceMap` and `MemberRef` moved from `lang-to-taxi-api` into the compiler for this, in
-> the same package, so nothing that imports them changes.
->
-> Generated sources and the names converters are given use each file's path from the project root, as
-> Orbital's do, so the source map has the same keys as today.
-
 ## The transpiler interface
 
 Change these before porting another format. RDF is the only user today, so changing it is cheap now and
@@ -135,7 +141,7 @@ expensive later.
 
 ### S-01 · The loader reads the files and passes them in
 
-:status[implemented]
+:status[proposed]
 
 Today a transpiler is given the project and reads the files itself:
 
@@ -152,11 +158,8 @@ the file system:
 
 ```kotlin
 interface SourceTranspiler {
-   /** The `additionalSources` keys this transpiler reads. The first is the name to use. */
-   val sourcesTypes: List<SourcesType>
-
-   /** Whether a file with this name holds settings this transpiler reads. */
-   fun isSettingsFile(fileName: String): Boolean = false
+   /** The `additionalSources` keys this transpiler reads, such as `@taxi/rdf`. See S-05. */
+   val sourcesTypes: Set<SourcesType>
 
    fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult
 }
@@ -166,34 +169,21 @@ Orbital can then call the same transpiler for packages pushed as content, and dr
 logic.
 
 A format's settings files (the RDF profile and name lock, `xsd.taxi.conf`, an OpenAPI spec's
-`<spec>.taxi.conf`) have to be passed in too.
+`<spec>.taxi.conf`) have to be passed in too. They're found by naming convention, as they are today:
 
-A transpiler says which file names are its settings files (`isSettingsFile`). The loader looks for them in
-each directory holding a matched file, and in each directory above it up to the project root, and passes
-them in with the matched files. When a glob matches no files but settings files are found, the transpiler
-is still called with those, so RDF can report every name its lock file records as removed. That's a short, exact list, and it's the list the cache needs
-([C-02](#c-02)). Passing every file under the directory the glob starts from was the other candidate. It
-was turned down because a glob such as `**/*.yaml` starts at the project root, so every file in the
-project would be read and hashed.
+- **Next to a source file:** `petstore.yaml` has its settings in `petstore.taxi.conf`.
+- **For the whole entry:** a fixed file name in the directory the entry's glob starts from, such as
+  `xsd.taxi.conf`, or RDF's `ontology-import.conf`.
 
-`SourceTranspilers` runs the transpilers. It has one entry point for a project on disk, and one that takes
-the files as content, which is the one Orbital calls for a pushed package.
+Each transpiler declares the names it uses, and the loader passes in the source files with whichever of
+those settings files exist. That's also exactly the list the cache needs ([C-02](#c-02)).
 
-> [!WARNING] Two formats still read files they weren't given
-> The XSD and WSDL converters find imported files by location, and changing that means changing the
-> converters, which is out of scope.
->
-> - **WSDL** is converted from its path when the project is on disk, so the XSDs it imports are found
->   beside it. A WSDL held only as content isn't converted: it's an error on the WSDL.
-> - **XSD** imports with a full URL, or listed in `xsdImportOverrides`, are read from there. An import
->   with a relative location fails, as it does in Orbital today.
->
-> The cache key doesn't cover those imported files. Editing an imported XSD without touching the file
-> that imports it serves the old conversion until the process restarts.
+RDF has to change to fit. Today it searches parent directories for its profile, and the profile can put
+the lock file anywhere (`lockFile`). Both become fixed names in the directory the glob starts from.
 
 ### S-02 · A transpiler returns messages placed in the original file
 
-:status[implemented]
+:status[proposed]
 
 ```kotlin
 data class TranspileResult(
@@ -207,26 +197,15 @@ file they came from. The editor shows them on that file, `taxi build` reports th
 other messages, and Orbital shows them in its problems list. Avro and OpenAPI already produce source maps,
 which give the positions.
 
-Before this, they went to a log line (OpenAPI's "Converted OpenAPI spec … with n errors") or a thrown
-exception.
-
-What's built: a file that can't be converted gives an error on that file, and the project's other files
-still convert. Messages a converter reports are passed on with their severity. Most are placed at the
-start of the file, because the converters don't say where in the file a problem is. Only XSD and RDF
-parse errors have a line and column. Placing the rest needs the converters to report positions, which is
-outside this work. Problems with the project as a whole go on `taxi.conf`: a transpiler that throws, a
-pattern that matches no files, and a `@taxi/` key nothing reads ([S-03](#s-03)).
-
-Files are read as UTF-8 text. A file in another encoding isn't supported.
-
-A transpiler can also return `filesToKeep`: files it wants written into the project, so the next
-conversion gives the same result. RDF's name lock is the only one. Only `taxi build` writes them, once the
-project compiles without errors, and only when their content changed. The editor, Orbital and plain
-loading only read them. A project that isn't on disk has nowhere to write them, so it gets none.
+Today these go to a log line (OpenAPI's "Converted OpenAPI spec … with n errors") or a thrown exception.
 
 ### S-03 · A `@taxi/` key with no transpiler is an error
 
-:status[implemented]
+:status[rejected]
+
+Turned down: a key's prefix says nothing about whether a transpiler reads it. A transpiler can read a key
+under any prefix ([S-05](#s-05)), and some `additionalSources` entries aren't converted at all. The
+original proposal is kept below.
 
 `ServiceLoader` makes the result depend on what's on the classpath. If a project names `@taxi/openapi`
 and no OpenAPI transpiler is present, the types just aren't there, with no message. That's what happens
@@ -251,66 +230,215 @@ bookkeeping folder.
 Change: the registry sync writes the normal `<spec>.taxi.conf` next to the spec it pulls, and the
 manifest provider is deleted.
 
-### S-05 · A transpiler reads its `@taxi/` key and its older `@orbital/` key
+### S-05 · A transpiler declares the keys it reads
 
-:status[implemented]
+:status[proposed]
 
-The formats were keyed `@orbital/avro`, `@orbital/openapi`, `@orbital/protobuf`, `@orbital/xsd` and
-`@orbital/wsdl`. The names to use are now `@taxi/avro` and so on, as RDF moved from `@orbital/rdf` to
-`@taxi/rdf` (vyne!2530).
+Each transpiler declares the `additionalSources` keys it reads ([S-01](#s-01)). The loader gives each
+entry to the transpiler that declares its key, and leaves entries no transpiler declares alone. Those
+belong to someone else, such as Orbital's `@orbital/config` or `@orbital/function-jar`.
 
-RDF made a clean break, because RDF projects had no users. OpenAPI and Avro projects do. So a transpiler
-lists every key it reads (`sourcesTypes`): the `@taxi/` name first, then the older `@orbital/` name.
-Existing projects keep working unchanged, and can move to the new name when they like. A project that has
-both keys for one format gets the files of both converted together.
+Nothing in Taxi depends on a key's prefix. Moving a format from `@orbital/openapi` to `@taxi/openapi`
+is decided format by format: for example, the OpenAPI transpiler can declare both keys while projects
+move over, then drop the old one. RDF already made a clean break (`@orbital/rdf` to `@taxi/rdf`,
+vyne!2530), because RDF projects had no users. OpenAPI and Avro projects do.
 
-The earlier candidate, Orbital renaming the old keys for one release, was turned down: it leaves the CLI
-and the editor unable to load a project Orbital can.
+Two transpilers declaring the same key is an error when the loader starts.
 
-One difference between the names: with `@taxi/protobuf`, a proto `import` is found relative to the
-directory the glob starts from, as protobuf tools expect. With `@orbital/protobuf` it's relative to the
-project root, as Orbital did it.
+### S-06 · A transpiler declares its state files; the loader reads, writes or checks them
+
+:status[proposed]
+
+Some formats keep state between conversions in the project. RDF's lock file records the Taxi name given
+to every term, so a reworded label never renames a type. Today `taxi-cli` knows the lock file exists,
+where it is, and when to write it.
+
+Instead, a transpiler returns the state it would write, and the loader decides what to do with it:
+
+```kotlin
+data class TranspileResult(
+   val sources: List<SourceCode>,
+   val messages: List<CompilationMessage>,
+   /** Files the transpiler keeps in the project, with the content this conversion gives them. */
+   val stateFiles: List<StateFile>,
+)
+
+data class StateFile(val path: Path, val content: String)
+```
+
+The caller tells the loader which of three things to do with state files:
+
+| Use | What the loader does | Who uses it |
+|---|---|---|
+| **Read** | Passes the existing files in. Never writes them. | the editor, Orbital |
+| **Write** | Writes each file whose content changed, once the project compiles. | `taxi build` |
+| **Check** | Fails if a file is missing or its content differs, naming the file and saying to run `taxi build`. | `taxi publish`, taxihub |
+
+Rules that decide whether a change is allowed, such as RDF failing on a renamed term unless the profile
+allows breaking changes, stay in the transpiler. It reports them as error messages ([S-02](#s-02)), so
+every caller fails the same way without knowing why.
+
+`taxi publish` also requires every state file to be in the tagged commit, because the hub clones the tag.
+That check is about state files in general, so it needs no knowledge of RDF.
+
+### S-07 · Declarations generated code needs come from a dependency
+
+:status[proposed]
+
+Code generated from RDF uses annotations such as `@Iri`. Today the RDF transpiler adds their
+declarations to every project that uses it, so two such packages compiled together declare them twice,
+and taxihub drops one copy by name. That's special handling for one emitter.
+
+Instead, the declarations are an ordinary Taxi package, published to taxihub, that a project depends on
+like any other. A transpiler emits only the code converted from the project's own files.
+
+If a project's generated code needs the package and `taxi.conf` doesn't depend on it, the build fails.
+The transpiler reports it ([S-02](#s-02)), naming the dependency to add, rather than leaving the
+compiler to report unknown annotations. This is how Maven works: a missing dependency is the user's to
+add, not something the build adds silently.
+
+> [!NOTE] Alternative considered
+> A transpiler could add the dependency itself. Turned down for now: the dependencies a project compiles
+> with would no longer be the ones its `taxi.conf` lists, which makes `taxi.conf` hard to reason about.
+> Open to other ideas.
+
+Still to decide: the package's name, and how it's available before the public taxihub is live (for
+example, published to a local hub first).
+
+### S-08 · Only a format's module knows about the format
+
+:status[proposed]
+
+Nothing outside `rdf-to-taxi` (or, later, `swagger2taxi` and the rest) imports from it, except the
+`ServiceLoader` entry that finds the transpiler. A test in each host fails if one does: `taxi-cli`,
+`compiler`, the language server and taxihub's worker.
+
+What moves out of `taxi-cli`'s `CompileProject.kt` and into `rdf-to-taxi`, behind [S-02](#s-02) and
+[S-06](#s-06):
+
+- Reading the profile, and where the lock file goes.
+- Reporting terms that need a decision. These become warning messages placed in the RDF file.
+- Failing on breaking changes. This becomes an error message.
+- Hiding the compiler's warning about a relationship no concept takes part in, which repeats a decision
+  RDF already reported. RDF decides which of the two to keep, so callers don't filter compiler messages.
+
+`CompileProject.kt` is left compiling the project, printing messages, and passing the state file use to
+the loader.
+
+## Loading a project for publishing
+
+A published package is compiled away from the machine that wrote it: by taxihub, and later by everyone who
+depends on it. It has to give the same result there. These rules make sure of it, in Taxi, so the CLI and
+the hub don't each keep a copy.
+
+### L-01 · Taxi can load a project self-contained
+
+:status[proposed]
+
+`TaxiSourcesLoader` takes one more option: load the project **self-contained**. A self-contained project
+uses only the files committed in the package and the packages it depends on. Anything else it reaches for
+is an error that names the file and what it reached for, for example:
+
+> taxi.conf reads `GH_PAT` from the environment. A published package must be self-contained: it can only
+> use its own files and the packages it depends on.
+
+Every rule is applied by the loader, not by a transpiler. Because of [S-01](#s-01), a transpiler only
+sees the files the loader passes in, so a new format gets the rules without doing anything.
+
+A normal load (`taxi build`, the editor, Orbital) isn't self-contained, and works as it does today.
+
+### L-02 · What self-contained rules out
+
+:status[proposed]
+
+- **Environment variables and system properties** in `taxi.conf` and in a format's settings files (`${X}`
+  and `${?X}`). A `${...}` naming another key in the same file is fine.
+- **`include`** in `taxi.conf` and in settings files.
+- **Files outside the package**, through a path, a glob or a symbolic link. This replaces `ProjectPaths`
+  in `rdf-to-taxi`.
+
+The network isn't covered yet ([L-05](#l-05)).
+
+Settings files are parsed by the loader, with the same rules as `taxi.conf`, and passed to the transpiler
+already read. That way no transpiler can parse them differently.
+
+This replaces two changes made on taxi-lang!727 that applied these rules to every load, not just
+self-contained ones: the import profile refusing the environment (123bf3d8), and the unmerged
+`PackageHocon` change to `taxi.conf`. Those broke reasonable local use, such as a credential read from the
+environment in `~/.taxi/taxi.conf`.
+
+### L-03 · `taxi publish` and taxihub both load self-contained
+
+:status[proposed]
+
+- **`taxi publish`** loads the project self-contained, with state files checked ([S-06](#s-06)), before it
+  calls the hub. Problems show on the publisher's machine with a message saying what to change.
+- **taxihub** loads the published commit the same way, with the same Taxi code. It keeps no rules of its
+  own about formats or config, so a package that skips the CLI fails with the same message.
+
+The hub's worker also runs with no secrets in its environment, and can reach only the git hosts and the
+hub. That isn't a second copy of the rules. It's a backstop for code that bypasses the loader, such as a
+library inside a converter that opens a URL by itself.
+
+Private git dependencies are fetched with git's own credential helper, as `git clone` is, rather than a
+token written into `taxi.conf`. That's why `taxi.conf` doesn't need the environment.
+
+### L-04 · Files Taxi doesn't load are packaged as they are
+
+:status[proposed]
+
+A package contains every file in the project that git doesn't ignore, including Orbital's config files
+(`auth.conf`, `connections.conf`, `env.conf`, `services.conf`). Those are meant to read the environment:
+each place Orbital runs supplies its own secrets. Taxi doesn't evaluate them, and neither does taxihub,
+so self-contained loading doesn't touch them. They're published as they are, and read later by Orbital.
+
+The user's own `~/.taxi/taxi.conf` isn't part of any project, so it's never published, and can read the
+environment.
+
+The line is whether Taxi evaluates a file. If it does, the file follows [L-02](#l-02) when loading
+self-contained. If it doesn't, whatever reads it later decides.
+
+### L-05 · No network while loading self-contained
+
+:status[deferred]
+
+A format that can name another file by URL, such as `owl:imports` in RDF or an OpenAPI `$ref`, could
+fetch it while taxihub compiles the package. Ruling that out means changes inside each converter, for a
+risk that's mostly limited to RDF. Left until the actual risk is clearer. Worth checking first whether
+`rdf-to-taxi` fetches `owl:imports` today.
 
 ## Caching
 
 ### C-01 · One cache, in the loader
 
-:status[implemented]
+:status[proposed]
 
-`TaxiSourcesLoader` caches what transpilers return. Transpilers don't each build their own cache. The
-cache lives in memory for as long as the process does, so the language server and Orbital, which run for
-a long time, get the most out of it.
+`TaxiSourcesLoader` caches what transpilers return. Transpilers don't each build their own cache. Where
+it's stored is [C-04](#c-04).
 
-`SourceTranspilers`, which the loader calls, holds the cache.
-
-`taxi build` converts each file once, through the loader. It used to convert RDF a second time for the
-name lock. Now everything the build needed from that is in the `TranspileResult`: breaking name changes
-are an error on the lock file, each term needing a decision is a warning, and the lock file is one of the
-result's `filesToKeep` ([S-02](#s-02)). The build loads, compiles, then writes those files.
+Caching also removes the double conversion in `taxi build` (taxi-lang!718): the name-lock step and the
+loader ask for the same conversion, and the second is served from the cache.
 
 ### C-02 · The cache key is what the transpiler read
 
-:status[implemented]
+:status[proposed]
 
 The key is:
 
-- the transpiler;
-- the project, as read from `taxi.conf`, which includes its `additionalSources` entries;
+- the transpiler, and the version of the module it's in;
+- the project's `additionalSources` entry;
 - the name and content hash of every file passed in ([S-01](#s-01)), settings files included.
 
-The key covers the content, not file paths or modification times. A file saved unchanged hits the cache,
-and so does the same dependency used by two projects. The version of the transpiler's module isn't in the
-key yet: it can't change while a process runs, so it only matters for a cache on disk ([C-04](#c-04)),
-which must add it. A stored entry holds the whole `TranspileResult`, messages
+The key covers the content, not file paths or modification times. A file saved unchanged hits the cache. Upgrading Taxi changes the version, so nothing
+converted by an older converter is reused. A stored entry holds the whole `TranspileResult`, messages
 included, so a cached load reports the same problems as a fresh one.
 
 Because transpilers read nothing except what they're given, the key covers everything that can change the
-output. That's the main reason [S-01](#s-01) comes first. XSD and WSDL imports are the exception (see
-[S-01](#s-01)). A conversion that throws isn't cached, so the next load tries again.
+output. That's the main reason [S-01](#s-01) comes first.
 
 ### C-03 · One cache entry per transpiler per project
 
-:status[implemented]
+:status[proposed]
 
 A cache entry is one transpiler's whole conversion for one project. RDF has to convert an ontology
 together, because terms in one file refer to terms in others. Changing one file converts that project's
@@ -319,15 +447,32 @@ files of that format again. Other formats and other projects are unaffected.
 Caching each file separately for converters that work file by file (Avro, OpenAPI) would make an edit
 cheaper still. It's left out until the editor shows it's needed.
 
-### C-04 · A cache on disk for the CLI
+### C-04 · The cache is on disk, in the project's `.taxi` folder
 
-:status[open]
+:status[proposed]
 
-The memory cache does nothing for `taxi build`, which starts a new process each run. On something the
-size of FIBO, conversion is most of the build.
+The cache is stored in a `.taxi` folder at the project's root, next to `taxi.conf`. It's on disk so that
+`taxi build`, which starts a new process each run, gets it too. On something the size of FIBO,
+conversion is most of the build. The editor and Orbital use the same folder, so a project converted by
+one is converted for all of them.
 
-Candidate: the same key ([C-02](#c-02)) indexes files under `~/.taxi/cache/transpiled/`, used by the CLI.
-Still to decide: whether the language server and Orbital use it too, and how old entries are removed.
+Keeping it in the project rather than under `~/.taxi` means:
+
+- deleting the folder clears the cache for that project, and nothing else;
+- old entries don't build up. The folder holds only the latest entry per transpiler ([C-03](#c-03)), and
+  each new entry replaces the last.
+
+Rules:
+
+- **It's never published.** `taxi init` adds `.taxi/` to `.gitignore`. A self-contained load
+  ([L-01](#l-01)) never reads the cache, so a cache committed by mistake can't supply Taxi that doesn't
+  match the package's files, on taxihub or anywhere else. `taxi publish` warns if `.taxi/` isn't ignored.
+- **Dependencies are cached next to the dependency**, in its folder under `~/.taxi/repository`, rather than
+  in each project that uses it. A published version never changes, so it's converted once on each machine.
+- **Writes are atomic.** The editor and `taxi build` can write the same entry at the same time. Because the
+  key is the content, they write the same thing, and the last one wins.
+- **A project folder that can't be written is fine.** Orbital often reads projects from a read-only
+  mount. The loader then converts without caching, and logs that once.
 
 ### C-05 · Converted Taxi published with the package
 
@@ -344,68 +489,48 @@ each machine converts a dependency once anyway.
 :status[proposed]
 
 The `taxi` CLI (Java and native), the standalone language server, taxihub's worker and Orbital's schema
-server each depend on every converter module. With [S-03](#s-03), a host that leaves one out gets a clear
-error instead of missing types.
+server each depend on every converter module.
 
 The native CLI needs reachability metadata for each transpiler's `ServiceLoader` entry and its reflection,
 as RDF's has. Each format gets a smoke test that builds a project using it, on both CLI versions.
 
-What's built: the `taxi` CLI and the standalone language server carry all six. taxihub's worker and
-Orbital's schema server don't yet.
-
-WSDL is the exception on the native CLI. Its converter generates Java classes and compiles them while it
-runs, which a native binary can't do, so `taxi build` there reports an error on the WSDL file. On the
-Java CLI it needs a JDK, not a JRE. Fixing that means changing how `soap-to-taxi` reads a WSDL.
-
-A host that packs its dependencies into one jar has to merge the `META-INF/services` files, or only one
-transpiler is found. The language server's jar does this.
-
 ### H-02 · The language server stops depending on Orbital
 
-:status[implemented]
+:status[proposed]
 
-`taxi-lang-server-standalone` no longer depends on `schema-server-core`, and with it `vyne-spring`, jOOQ,
-`kafka-avro-serializer` and `soap-connector`. It depends on the Taxi converter modules instead.
-`TranspilingWorkspaceSourceService` is gone: the plain `FileBasedWorkspaceSourceService` loads through
-`TaxiSourcesLoader`, which runs the transpilers. The VS Code and IntelliJ extensions get every format
-without Orbital.
-
-The server also shows conversion problems on the file they're about, and reloads a project when one of
-its files in another format, or a settings file, changes on disk. It didn't before.
+Once every format is ported, `taxi-lang-server-standalone` drops `schema-server-core`, `vyne-spring`,
+jOOQ, `kafka-avro-serializer` and `soap-connector`, and depends on the Taxi converter modules instead.
+`TranspilingWorkspaceSourceService` goes: the plain `FileBasedWorkspaceSourceService` loads through
+`TaxiSourcesLoader`, which runs the transpilers. The VS Code and IntelliJ extensions then get every
+format without Orbital.
 
 ## Order of work
 
-Done, in Taxi:
+1. **Change the interface and load self-contained** ([S-01](#s-01), [S-02](#s-02), [S-05](#s-05),
+   [S-06](#s-06), [S-07](#s-07), [S-08](#s-08), [L-01](#l-01) to [L-04](#l-04)). Move `RdfTranspiler` to
+   it, and take RDF out of `taxi-cli`. This replaces taxi-lang!727, keeping what still holds from it (the
+   public `transpile` entry point, retry messages, docs fixes). taxihub!24 shrinks to loading the
+   commit self-contained and mapping errors. Done when FIBO publishes to a local hub and Orbital uses it as
+   a dependency, and nothing outside `rdf-to-taxi` imports from it.
+2. **Add the cache** ([C-01](#c-01) to [C-04](#c-04)) in `TaxiSourcesLoader`. Then take out
+   the double conversion in `taxi build`.
+3. **Port the formats** ([D-01](#d-01)), one MR each: Avro, Protobuf, OpenAPI, XSD, then WSDL. Each comes
+   with transpiler tests and a CLI smoke test ([H-01](#h-01)). Decide how each one's key moves to `@taxi/`
+   ([S-05](#s-05)).
+4. **Make the registry sync write `<spec>.taxi.conf`** ([S-04](#s-04)) and delete
+   `RegistryManifestOpenApiSpecProvider`.
+5. **Remove the ported loaders from Orbital** ([D-02](#d-02)), and call Taxi's transpilers for packages
+   pushed as content, which brings back what vyne!2531 drops.
+6. **Remove Orbital from the language server** ([H-02](#h-02)).
+7. **Add every converter to the taxihub worker** ([H-01](#h-01)).
 
-1. **The interface** ([S-01](#s-01), [S-02](#s-02), [S-03](#s-03), [S-05](#s-05)), with `RdfTranspiler`
-   moved to it.
-2. **The cache** ([C-01](#c-01), [C-02](#c-02), [C-03](#c-03)).
-3. **The formats** ([D-01](#d-01)): Avro, Protobuf, OpenAPI, XSD and WSDL, each with transpiler tests and
-   a CLI smoke test ([H-01](#h-01)).
-4. **Orbital removed from the language server** ([H-02](#h-02)).
-5. **One conversion in `taxi build`** ([C-01](#c-01)). RDF's name lock, breaking changes and terms
-   needing a decision come back in the `TranspileResult`, so the build only loads and compiles.
-
-Still to do:
-
-1. **Make the registry sync write `<spec>.taxi.conf`** ([S-04](#s-04)) and delete
-   `RegistryManifestOpenApiSpecProvider`. In Orbital.
-2. **Remove the ported loaders from Orbital** ([D-02](#d-02)), and call `SourceTranspilers` for packages
-   pushed as content, which brings back what vyne!2531 drops. This has to land with the Taxi upgrade:
-   once Orbital is on a Taxi that reads the `@orbital/` keys, its own loaders would convert the same
-   files a second time.
-3. **Add every converter to the taxihub worker** ([H-01](#h-01)). Until then taxihub rejects a package
-   that uses a `@taxi/` key, with the error from [S-03](#s-03).
-4. **Decide on the disk cache** ([C-04](#c-04)).
-
-Until Orbital's loaders are removed there are two ways of loading these files. That's acceptable only
-while the move is under way.
+Until step 5 is done there are two ways of loading these files, Taxi's for RDF and Orbital's for the
+rest. That's acceptable only while the move is under way.
 
 ## Not in scope
 
 - Changing what the converters produce. This moves where they're called from, not their output.
 - `taxi import` and a possible `taxi convert`, for people who want Taxi text written out from a native
   format.
-- Moving the built-in annotation files (such as RDF's) into taxihub packages. Planned separately. Until
-  then, each RDF project keeps its own copy of the annotations, and duplicates are removed on load.
-  New formats shouldn't copy that approach.
+- Moving Taxi's other built-in declarations into taxihub packages. RDF's annotations move as part of
+  [S-07](#s-07); the rest are planned separately.

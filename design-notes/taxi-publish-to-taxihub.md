@@ -211,7 +211,9 @@ checks.
 1. The project is inside a git repository and has an `origin` remote (or `--repository`).
 2. No tracked file under `path` has uncommitted changes. Untracked files, and changes elsewhere in
    the repository, are ignored: they aren't in the commit the hub clones.
-3. The project compiles locally, with its dependencies. `--skip-local-build` turns this off.
+3. The project compiles locally, with its dependencies, loaded self-contained with its state files
+   checked (see [Loading a project for publishing](source-transpilers-in-taxi.md#loading-a-project-for-publishing)).
+   `--skip-local-build` turns this off.
 
 The CLI doesn't check that the tag has been pushed. The hub clones the tag itself, and reports a
 missing tag (`TAG_NOT_FOUND`) or one that has moved (`TAG_SHA_MISMATCH`) as the job's error.
