@@ -1,6 +1,7 @@
 package lang.taxi.generators.rdf
 
 import lang.taxi.CompilationMessage
+import lang.taxi.ErrorCodes
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.StateFile
@@ -29,6 +30,8 @@ import lang.taxi.sources.SourceCode
  *   unless the profile sets `allowBreakingChanges`. This includes deleting every RDF file while the lock file
  *   remains. As the lock file is only written when the project compiles, it stays as it was.
  * - Each term that needs a decision is a warning, on the profile, or on the first RDF file when there's no profile.
+ *   A relationship no concept takes part in is one of these (`DOMAIN_MISSING`), so the compiler's own warning about
+ *   it in the generated Taxi is left out: the decision says how to settle it in the profile.
  */
 class RdfTranspiler : SourceTranspiler {
    override val sourcesTypes: Set<SourcesType> = setOf(SourcesTypes.RDF)
@@ -51,7 +54,8 @@ class RdfTranspiler : SourceTranspiler {
       return TranspileResult(
          sources,
          needsDecisionWarnings(import) + breakingChangesError(project, import),
-         stateFiles = listOfNotNull(lockFile)
+         stateFiles = listOfNotNull(lockFile),
+         reportedWarnings = sources.associate { it.sourceName to setOf(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode) }
       )
    }
 

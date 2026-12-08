@@ -58,7 +58,8 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          val loaded = loadPackage(packageRootPath, project, allDependencies, stateFiles)
          return loaded.copy(
             messages = (loaded.messages + dependencies.messages).distinct(),
-            sourceMap = loaded.sourceMap.combine(dependencies.sourceMap)
+            sourceMap = loaded.sourceMap.combine(dependencies.sourceMap),
+            reportedWarnings = (TranspileResult(emptyList(), reportedWarnings = loaded.reportedWarnings) + dependencies).reportedWarnings
          )
       }
 
@@ -123,7 +124,8 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
             projectSources.messages + stateFileErrors,
             projectSources.sourceMap,
             projectSources.stateFiles,
-            stateFiles
+            stateFiles,
+            projectSources.reportedWarnings
          )
       }
 

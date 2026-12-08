@@ -85,13 +85,22 @@ data class TranspileResult(
     * A transpiler never writes them itself. Whoever loads the project says whether they're only read, written, or
     * checked (see [StateFileUse]). To be read next time, each must also be one of the transpiler's settings files.
     */
-   val stateFiles: List<StateFile> = emptyList()
+   val stateFiles: List<StateFile> = emptyList(),
+   /**
+    * Warnings the compiler would give about [sources] that [messages] already report, in the original file and
+    * with what to do about them: the codes of those warnings, by the name of the source they'd be about.
+    * They're left out when the project compiles, so each problem is reported once.
+    */
+   val reportedWarnings: Map<String, Set<String>> = emptyMap()
 ) {
    operator fun plus(other: TranspileResult) = TranspileResult(
       sources + other.sources,
       messages + other.messages,
       sourceMap.combine(other.sourceMap),
-      stateFiles + other.stateFiles
+      stateFiles + other.stateFiles,
+      (reportedWarnings.keys + other.reportedWarnings.keys).associateWith { sourceName ->
+         reportedWarnings[sourceName].orEmpty() + other.reportedWarnings[sourceName].orEmpty()
+      }
    )
 
    companion object {

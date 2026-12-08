@@ -27,7 +27,13 @@ data class TaxiPackageSources(
    /**
     * What loading did with [stateFiles], and whether [writeStateFiles] writes them.
     */
-   val stateFileUse: StateFileUse = StateFileUse.READ
+   val stateFileUse: StateFileUse = StateFileUse.READ,
+   /**
+    * Compiler warnings that [messages] already report, so compiling these sources leaves them out: their codes, by
+    * the name of the source they're about (see [TranspileResult.reportedWarnings]). For the project and its
+    * dependencies.
+    */
+   val reportedWarnings: Map<String, Set<String>> = emptyMap()
 ) {
    /**
     * When the project was loaded with [StateFileUse.WRITE], writes each of [stateFiles] whose content on disk

@@ -10,6 +10,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
 import lang.taxi.CompilationException
 import lang.taxi.Compiler
+import lang.taxi.ErrorCodes
 import lang.taxi.generators.SourceMap
 import lang.taxi.messages.Severity
 import lang.taxi.sources.SourceCode
@@ -340,6 +341,23 @@ class SourceTranspilersSpec : DescribeSpec({
       messages.map { it.detailMessage } shouldBe transpiled.messages.map { it.detailMessage }
       document.containsType("Order") shouldBe true
       shouldThrow<CompilationException> { Compiler(sources).compile() }
+   }
+
+   it("leaves out the compiler's warnings that loading already reported, only for the source and code given") {
+      val project = TaxiPackageProject("acme/fake", "0.1.0")
+      fun warnings(reportedWarnings: Map<String, Set<String>>): List<String?> {
+         val generated = SourceCode("generated.taxi", "relationship isIssuedBy -> Issuer[]")
+         val mine = SourceCode("mine.taxi", "type IssuerId inherits String\nconcept Issuer { IssuerId }\nrelationship isOwnedBy -> Issuer[]")
+         val sources = TaxiPackageSources(
+            project, listOf(generated, mine), null,
+            reportedWarnings = reportedWarnings
+         )
+         return Compiler(sources).compileWithMessages().first.filter { it.severity == Severity.WARNING }.map { it.sourceName }
+      }
+
+      warnings(emptyMap()) shouldBe listOf("generated.taxi", "mine.taxi")
+      warnings(mapOf("generated.taxi" to setOf(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode))) shouldBe listOf("mine.taxi")
+      warnings(mapOf("generated.taxi" to setOf("SOME_OTHER_CODE"))) shouldBe listOf("generated.taxi", "mine.taxi")
    }
 
    it("reports the messages from loading when the sources have syntax errors") {

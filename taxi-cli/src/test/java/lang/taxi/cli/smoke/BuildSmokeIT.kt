@@ -263,7 +263,7 @@ class BuildSmokeIT {
       result.stderr.shouldContain("https://ontology.acme.example/fi/hasCode")
       // DOMAIN_MISSING already says no concept takes part in hasParty, so the compiler's warning isn't shown too
       result.stderr.shouldNotContain("No concept takes part in relationship")
-      result.stdout.shouldContain("Compilation succeeded\n")
+      result.stdout.shouldContain("Compilation succeeded with 2 warnings\n")
    }
 
    @Test

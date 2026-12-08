@@ -7,6 +7,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.collections.shouldContain
 import lang.taxi.Compiler
+import lang.taxi.ErrorCodes
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspilers
 import lang.taxi.packages.SourcesTypes
@@ -143,6 +144,15 @@ class RdfTranspilerSpec : DescribeSpec({
       messages shouldHaveSize 2
       messages.single { it.startsWith("UNDECLARED_TERM: ") } shouldContain "https://ontology.acme.example/fi/Instrument"
       messages.single { it.startsWith("DOMAIN_MISSING: ") } shouldContain "https://ontology.acme.example/fi/hasParty"
+   }
+
+   it("reports a relationship no concept takes part in once, as a decision, not also as a compiler warning") {
+      val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .\nfi:hasParty a owl:ObjectProperty .")
+
+      val (messages, _) = Compiler(TaxiSourcesLoader.loadPackage(projectRoot)).compileWithMessages()
+
+      messages.map { it.detailMessage.substringBefore(':') } shouldContain "DOMAIN_MISSING"
+      messages.filter { it.errorCode == ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode } shouldBe emptyList()
    }
 
    it("places a warning about a term on the first RDF file when there's no profile") {
