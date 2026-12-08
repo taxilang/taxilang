@@ -1,90 +1,92 @@
 # @orbitalhq/taxiql-codegen
 
-A tool for generating types from `taxiql` tags and for typing the responses of queries executed using the `@orbitalhq/orbital-client` SDK.
+Generates TypeScript for the TaxiQL queries in your app, so each query's result is typed. The generated
+code is used with [`@orbitalhq/taxiql-client`](https://www.npmjs.com/package/@orbitalhq/taxiql-client).
 
-## Installation
-
-You can install `@orbitalhq/taxiql-codegen` via npm:
+## Install
 
 ```sh
-npm install @orbitalhq/taxiql-codegen --save-dev
+npm install @orbitalhq/taxiql-client
+npm install --save-dev @orbitalhq/taxiql-codegen
 ```
 
-## Usage
+Use the same version of both. The codegen runs on macOS (Apple silicon) and Linux (x64): its compiler
+is a native binary, installed as an optional dependency (`@orbitalhq/taxiql-codegen-cli-darwin` or
+`-linux`), so don't install with `--omit=optional`.
 
-### Running the Code Generator
+## Set up
 
-Once installed, you can run the code generator using:
+```sh
+npx taxiql-codegen init
+```
+
+This creates `codegen.config.ts`:
+
+| Setting | Description |
+|---|---|
+| `documents` | Globs for the files to read queries from: `taxiQl(...)` calls in JS/TS files, and whole `.taxi` / `.taxiql` files |
+| `taxiConf` | The Taxi project (its `taxi.conf`) the queries are compiled against |
+| `outputDir` | Where `queries.ts` and `types.ts` are written |
+| `watch` | Optional. Keep running and regenerate on changes (`--watch` / `--no-watch` override it) |
+
+## Write a query
+
+Wrap each query in `taxiQl(...)`, imported from the generated `queries.ts`:
+
+```typescript
+import { taxiQl } from './generated/queries';
+
+const FILMS = taxiQl(`
+query FindFilms {
+   find { Film[] }
+}`);
+```
+
+Then generate the code:
 
 ```sh
 npx taxiql-codegen
 ```
 
-By default, the tool looks for a configuration file named `codegen.config.ts` in the root of your project.
+`FILMS` is now a `TypedQuery<Film[]>`, so `client.query(FILMS)` and `useQuery(FILMS)` return typed results.
+`taxiQl()` finds a query by its exact text, so run the codegen again after changing one. Until then,
+TypeScript reports the call as an error.
 
-### Specifying a Custom Configuration File
+## Run it while you work
 
-If you need to provide a custom configuration file, you can specify it using the `--config` flag:
-
-```sh
-npx taxiql-codegen --config path/to/custom-config.ts
+```json
+{
+  "scripts": {
+    "codegen": "taxiql-codegen",
+    "codegen:watch": "taxiql-codegen --watch",
+    "build": "taxiql-codegen && tsc -b && vite build"
+  }
+}
 ```
 
-## Scripts
+Run `npm run codegen:watch` alongside your dev server. It regenerates whenever a file matching
+`documents` (including a new one) or the Taxi project changes, and carries on after errors.
 
-### Building the Project
+Errors in a query are reported where they are, as `file:line:column`, and the command exits with a
+non-zero code.
+
+## Options
+
+```
+npx taxiql-codegen [init] [--config <file>] [--watch | --no-watch]
+```
+
+Run `npx taxiql-codegen --help` for details.
+
+## Developing this package
 
 ```sh
 npm run build
-```
-
-This bundles the TypeScript source files using `esbuild` and outputs the result to `dist/build.js`.
-
-### Running Test Queries
-
-```sh
-npm run run:test-queries
-```
-
-This compiles and executes the test queries.
-
-### Running Tests
-
-```sh
 npm test
 ```
 
-This runs unit tests using `vitest`.
-
-### Publishing
-
-Before publishing the package, the `prepublishOnly` script ensures the project is built:
-
-```sh
-npm run prepublishOnly
-```
-
-## Dependencies
-
-### Peer Dependencies
-
-- `@orbitalhq/taxiql-client`: The client library required for executing TaxiQL queries.
-
-### Optional Dependencies
-
-> [!WARNING]
-> Running npm install without optional depdency install (`--no-optional`) will mean the binaries required to generate the codegen will be missing.
-
-Platform-specific CLI binaries:
-
-- `@orbitalhq/taxiql-codegen-cli-darwin` (macOS)
-- `@orbitalhq/taxiql-codegen-cli-linux` (Linux)
-
-## TODO
-
-- [ ] Ensure commented out `taxiQl` tags aren't extracted for type generation
+See [DEVELOPING.md](../DEVELOPING.md) for building the native binary.
 
 ## License
 
-This project is licensed under the Apache-2.0 License.
-
+Apache-2.0

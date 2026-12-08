@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "codegen": "taxiql-codegen"
+    "codegen": "taxiql-codegen",
+    "codegen:watch": "taxiql-codegen --watch"
   },
   "dependencies": {
     "@orbitalhq/taxiql-client": "file:../../taxiql-client",

@@ -92,11 +92,11 @@ The codegen reads the queries in `src/`, compiles them against the films project
 `queries.ts` and `types.ts`. Its settings are in `codegen.config.ts`.
 
 ```bash
-npm run codegen
+npm run codegen          # once
+npm run codegen:watch    # and again whenever a query or the films project changes
 ```
 
-It watches `src/` and regenerates when a query changes. Generated types only match a query whose text is identical, so keep it running (or
-rerun it) after editing a query.
+`taxiQl()` matches a query by its exact text, so regenerate after editing one.
 
 ## License
 
