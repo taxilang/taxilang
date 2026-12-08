@@ -48,11 +48,6 @@ data class RdfProjectSettings(
       const val PROFILE_FILE_NAME = "ontology-import.conf"
 
       /**
-       * The names of the profile and the lock file.
-       */
-      val FILE_NAMES = setOf(PROFILE_FILE_NAME, NameLock.FILE_NAME)
-
-      /**
        * Finds the profile and lock file for [rdfFiles], which are [project]'s, among [settingsFiles].
        * Throws [RdfImportException], naming the file, when the profile or lock file can't be read.
        */

@@ -11,6 +11,8 @@ import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.sources.SourceCode
 import lang.taxi.packages.fileName
+import lang.taxi.packages.isSettingsFile
+import lang.taxi.packages.isStateFile
 import org.eclipse.rdf4j.rio.RDFFormat
 import java.nio.file.Files
 import java.nio.file.Path
@@ -92,7 +94,8 @@ class RdfProjectSettingsSpec : DescribeSpec({
          projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0\nadditionalSources: { \"@taxi/rdf\" = \"$glob\" }")
          files.forEach { file -> projectRoot.resolve(file).also { it.parent.createDirectories() }.writeText(turtle) }
          val project = TaxiPackageLoader.forDirectoryContainingTaxiFile(projectRoot).load()
-         val found = rdfFilesFound(project).partition { it.fileName in RdfProjectSettings.FILE_NAMES }
+         val transpiler = RdfTranspiler()
+         val found = rdfFilesFound(project).partition { transpiler.isSettingsFile(it.fileName) || transpiler.isStateFile(it.fileName) }
          return projectRoot to RdfProjectSettings.find(project, found.second, found.first)
       }
 
