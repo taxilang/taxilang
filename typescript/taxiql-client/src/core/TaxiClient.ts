@@ -23,6 +23,8 @@ export type QueryHandlers<T> = {
 export type TransportMethod = 'WS' | 'SSE' | 'HTTP_MULTIPART'
 
 const NORMAL_CLOSURE = 1000;
+// WebSocket.CONNECTING
+const WS_CONNECTING = 0;
 
 /** The type of the result Orbital sends over a WebSocket when a query fails while running */
 const ERROR_MESSAGE_TYPE = 'com.orbitalhq.errors.ErrorMessage';
@@ -270,7 +272,15 @@ export class TaxiClient<TCacheShape = null> {
     const url = this.apiUrl(this.wsOrbitalServerUrl, 'query/taxiql');
     const websocket = new WebSocket(url);
     const clientQueryId = nanoid();
-    const stream = new StreamState(handlers, () => websocket.close(NORMAL_CLOSURE));
+    const stream = new StreamState(handlers, () => {
+      if (websocket.readyState === WS_CONNECTING) {
+        // Closing a socket that's still connecting makes the browser log a warning (React StrictMode
+        // does this on every mount), so close it once it opens instead, without sending the query
+        websocket.onopen = () => websocket.close(NORMAL_CLOSURE);
+      } else {
+        websocket.close(NORMAL_CLOSURE);
+      }
+    });
     let opened = false;
 
     websocket.onopen = () => {

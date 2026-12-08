@@ -12,6 +12,7 @@ class FakeWebSocket {
   onclose?: (event: { code: number, reason: string }) => void;
   sent: string[] = [];
   closedWith?: number;
+  readyState = 0;
 
   constructor(readonly url: string) {
     FakeWebSocket.last = this;
@@ -27,6 +28,7 @@ class FakeWebSocket {
 
   // Server-side events
   open() {
+    this.readyState = 1;
     this.onopen?.();
   }
 
@@ -162,12 +164,14 @@ describe('WebSocket streams', () => {
     const subscription = client().subscribe(query, handlers);
     const socket = FakeWebSocket.last;
 
-    // As in React StrictMode: unmounted before the socket opened
+    // As in React StrictMode: unmounted before the socket opened. It's closed once it opens,
+    // without sending the query.
     subscription.unsubscribe();
+    expect(socket.closedWith).toBeUndefined();
+    socket.open();
     expect(socket.closedWith).toBe(1000);
-    socket.onerror?.();
-    socket.serverClose(1006);
-    socket.receive({value: {title: 'Jaws'}});
+    expect(socket.sent).toEqual([]);
+    socket.serverClose(1000);
     expect(events).toEqual([]);
   });
 });
