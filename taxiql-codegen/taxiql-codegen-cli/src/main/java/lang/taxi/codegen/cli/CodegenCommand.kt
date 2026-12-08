@@ -6,6 +6,7 @@ import lang.taxi.CompilationError
 import lang.taxi.TaxiDocument
 import lang.taxi.codegen.BaseCodeGenerator
 import lang.taxi.codegen.InlineSource
+import lang.taxi.codegen.RemoteSchemaException
 import lang.taxi.codegen.ts.react.ReactCodegen
 import lang.taxi.errors
 import lang.taxi.utils.glob
@@ -34,7 +35,10 @@ class CodegenCommand : Callable<Int> {
 
    @Option(
       names = ["-c", "--config"],
-      description = ["Path to taxi.conf file, or URL to fetch Taxi schema"]
+      description = [
+         "Path to a Taxi project's taxi.conf, or the schemas URL of an Orbital workspace",
+         "(http://host/api/{orgId}/{workspaceId}/schemas)"
+      ]
    )
    private var configLocation: String = "taxi.conf"
 
@@ -88,6 +92,8 @@ class CodegenCommand : Callable<Int> {
             codeGenerator.loadTaxi(configLocation)
          } catch (e: FileNotFoundException) {
             throw CliException(e.message ?: "Taxi project not found at $configLocation", ExitCode.USAGE)
+         } catch (e: RemoteSchemaException) {
+            throw CliException(e.message!!, ExitCode.USAGE)
          }
          exitOnErrors(errors, taxiSchema)
 

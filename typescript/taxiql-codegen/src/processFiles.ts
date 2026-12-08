@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import runBinary from './binaryUtil.js';
+import {orbitalSchemaUrl} from './loadConfig.js';
 import resolveFiles from './resolveFiles.js';
 import taxiExtractor from './taxiExtractor.js';
 
@@ -10,9 +11,12 @@ import taxiExtractor from './taxiExtractor.js';
  * Generates the code for the queries in the config's documents once. Rejects if it fails.
  */
 export default async function processFiles(config: CodegenConfig): Promise<void> {
-   const taxiConfPath = path.resolve(process.cwd(), config.taxiConf);
-   if (!fs.existsSync(taxiConfPath)) {
-      throw new Error(`No taxi.conf found at ${taxiConfPath} (taxiConf in your codegen config)`);
+   const schemaSource = config.orbital ? orbitalSchemaUrl(config.orbital) : config.taxiConf!;
+   if (!config.orbital) {
+      const taxiConfPath = path.resolve(process.cwd(), schemaSource);
+      if (!fs.existsSync(taxiConfPath)) {
+         throw new Error(`No taxi.conf found at ${taxiConfPath} (taxiConf in your codegen config)`);
+      }
    }
 
    const files = await resolveFiles(config);
@@ -30,7 +34,7 @@ export default async function processFiles(config: CodegenConfig): Promise<void>
       const sourcesFile = path.join(tempDir, 'sources.json');
       fs.writeFileSync(sourcesFile, JSON.stringify(queries.map(query => ({content: query.content, name: query.location}))));
       await run([
-         '--config', config.taxiConf,
+         '--config', schemaSource,
          '--output', config.outputDir,
          '--sources-file', sourcesFile,
       ]);

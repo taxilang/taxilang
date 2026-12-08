@@ -4,6 +4,7 @@ import path from 'path';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {CodegenConfig} from '../../taxiql-client/src/types';
 import {main} from '../src/codeGen';
+import {orbitalSchemaUrl} from '../src/loadConfig';
 import resolveFiles from '../src/resolveFiles';
 import taxiExtractor from '../src/taxiExtractor';
 import {changesToWatch, watch} from '../src/watch';
@@ -125,8 +126,11 @@ describe('the CLI', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    expect(await main(['init'])).toBe(0);
-    expect(fs.readFileSync(path.join(dir, 'codegen.config.ts'), 'utf-8')).toContain(`taxiConf: './taxi/taxi.conf'`);
+    expect(await main(['init', '--url', 'http://localhost:9023', '--workspace', 'films'])).toBe(0);
+    const created = fs.readFileSync(path.join(dir, 'codegen.config.ts'), 'utf-8');
+    expect(created).toContain(`orbitalServerUrl: "http://localhost:9023"`);
+    expect(created).toContain(`orgId: "default"`);
+    expect(created).toContain(`workspaceId: "films"`);
     expect(await main(['init'])).toBe(1);
     expect(error.mock.calls[0][0]).toContain('already exists');
   });
@@ -134,7 +138,7 @@ describe('the CLI', () => {
   it('fails when the Taxi project is missing', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await main(['init']);
+    write('codegen.config.ts', `export default {documents: ['./src/**/*.ts'], taxiConf: './taxi/taxi.conf', outputDir: './src/generated'}`);
 
     expect(await main([])).toBe(1);
     expect(error.mock.calls[0][0]).toContain(`No taxi.conf found at ${path.join(dir, 'taxi/taxi.conf')}`);
@@ -149,10 +153,29 @@ describe('the CLI', () => {
     expect(fs.existsSync(path.join(dir, 'codegen.config.ts'))).toBe(true);
   });
 
+  it('rejects a config with no schema, or two', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    write('codegen.config.ts', `export default {documents: ['./src/**/*.ts'], outputDir: './src/generated'}`);
+    expect(await main([])).toBe(1);
+    expect(error.mock.calls[0][0]).toContain('set "orbital" to the Orbital workspace to compile against, or "taxiConf"');
+
+    write('codegen.config.ts', `export default {documents: ['./src/**/*.ts'], outputDir: './src/generated', taxiConf: './taxi.conf',
+      orbital: {orbitalServerUrl: 'http://localhost:9022', orgId: 'default', workspaceId: 'default'}}`);
+    expect(await main([])).toBe(1);
+    expect(error.mock.calls[1][0]).toContain('set "orbital" or "taxiConf", not both');
+  });
+
   it('rejects an unknown command', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     expect(await main(['generate'])).toBe(2);
+  });
+});
+
+describe('orbitalSchemaUrl', () => {
+  it("is the workspace's schemas endpoint", () => {
+    expect(orbitalSchemaUrl({orbitalServerUrl: 'http://localhost:9022/', orgId: 'acme corp', workspaceId: 'films'}))
+      .toBe('http://localhost:9022/api/acme%20corp/films/schemas');
   });
 });
 

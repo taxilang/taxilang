@@ -6,27 +6,40 @@ import {resolve} from 'path';
 
 export const DEFAULT_CONFIG_PATH = './codegen.config.ts';
 
-const CONFIG_TEMPLATE = `import type {CodegenConfig} from '@orbitalhq/taxiql-client';
+export interface InitOptions {
+   orbitalServerUrl?: string
+   orgId?: string
+   workspaceId?: string
+}
+
+function configTemplate(options: InitOptions): string {
+   return `import type {CodegenConfig} from '@orbitalhq/taxiql-client';
 
 const config: CodegenConfig = {
    // Files to read queries from: taxiQl(\`...\`) calls in JS/TS files, and whole .taxi / .taxiql files
    documents: ['./src/**/*.{js,jsx,ts,tsx,taxi,taxiql}'],
-   // The Taxi project (taxi.conf) the queries are compiled against
-   taxiConf: './taxi/taxi.conf',
+   // The Orbital workspace whose schema the queries are compiled against
+   // (or set taxiConf to a local Taxi project's taxi.conf instead)
+   orbital: {
+      orbitalServerUrl: ${JSON.stringify(options.orbitalServerUrl ?? 'http://localhost:9022')},
+      orgId: ${JSON.stringify(options.orgId ?? 'default')},
+      workspaceId: ${JSON.stringify(options.workspaceId ?? 'default')},
+   },
    // Where queries.ts and types.ts are written
    outputDir: './src/generated',
 };
 
 export default config;
 `;
+}
 
 /** Writes a starter config file. Fails if there's one already. */
-export async function initConfig(configPath: string = DEFAULT_CONFIG_PATH): Promise<string> {
+export async function initConfig(configPath: string = DEFAULT_CONFIG_PATH, options: InitOptions = {}): Promise<string> {
    const path = resolve(process.cwd(), configPath);
    if (existsSync(path)) {
       throw new Error(`${path} already exists`);
    }
-   await writeFile(path, CONFIG_TEMPLATE);
+   await writeFile(path, configTemplate(options));
    return path;
 }
 
@@ -66,10 +79,24 @@ function validate(config: CodegenConfig, configPath: string) {
    if (typeof config.outputDir !== 'string' || !config.outputDir) {
       problems.push('"outputDir" must be set');
    }
-   if (typeof config.taxiConf !== 'string' || !config.taxiConf) {
-      problems.push('"taxiConf" must be the path to your Taxi project\'s taxi.conf');
+   if (config.orbital && config.taxiConf) {
+      problems.push('set "orbital" or "taxiConf", not both');
+   } else if (config.orbital) {
+      for (const key of ['orbitalServerUrl', 'orgId', 'workspaceId'] as const) {
+         if (typeof config.orbital[key] !== 'string' || !config.orbital[key]) {
+            problems.push(`"orbital.${key}" must be set`);
+         }
+      }
+   } else if (typeof config.taxiConf !== 'string' || !config.taxiConf) {
+      problems.push('set "orbital" to the Orbital workspace to compile against, or "taxiConf" to a local Taxi project');
    }
    if (problems.length > 0) {
       throw new Error(`Invalid codegen config ${configPath}:\n  ${problems.join('\n  ')}`);
    }
+}
+
+/** The URL of the Orbital workspace's schema sources */
+export function orbitalSchemaUrl(orbital: NonNullable<CodegenConfig['orbital']>): string {
+   const workspacePath = `${encodeURIComponent(orbital.orgId)}/${encodeURIComponent(orbital.workspaceId)}`;
+   return `${orbital.orbitalServerUrl.replace(/\/+$/, '')}/api/${workspacePath}/schemas`;
 }

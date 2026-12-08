@@ -11,7 +11,11 @@ const HELP = `Usage: taxiql-codegen [init] [options]
 Generates typed TypeScript for the TaxiQL queries in your code (queries.ts and types.ts).
 
 Commands:
-  init               Create a starter ${DEFAULT_CONFIG_PATH}
+  init               Create a starter ${DEFAULT_CONFIG_PATH}. Takes these options for the Orbital
+                     workspace to compile queries against:
+      --url <url>        Orbital's URL (default: http://localhost:9022)
+      --org <orgId>      The organisation (default: default)
+      --workspace <id>   The workspace (default: default)
 
 Options:
   --config <file>    The codegen config (default: ${DEFAULT_CONFIG_PATH})
@@ -22,7 +26,7 @@ Options:
 `;
 
 export async function main(argv: string[]): Promise<number> {
-   const args = minimist(argv, {string: ['config'], boolean: ['help', 'watch'], alias: {h: 'help'}});
+   const args = minimist(argv, {string: ['config', 'url', 'org', 'workspace'], boolean: ['help', 'watch'], alias: {h: 'help'}});
    // minimist sets an absent boolean to false, so check whether --watch / --no-watch was given
    const watchFlagGiven = argv.some(arg => /^--(no-)?watch(=|$)/.test(arg));
    const [command] = args._;
@@ -34,7 +38,7 @@ export async function main(argv: string[]): Promise<number> {
 
    try {
       if (command === 'init') {
-         const path = await initConfig(args.config);
+         const path = await initConfig(args.config, {orbitalServerUrl: args.url, orgId: args.org, workspaceId: args.workspace});
          console.log(`Created ${path}`);
          return 0;
       }

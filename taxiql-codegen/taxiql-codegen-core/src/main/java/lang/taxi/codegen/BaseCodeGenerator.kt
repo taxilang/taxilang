@@ -15,6 +15,7 @@ import lang.taxi.warnings
 import org.antlr.v4.runtime.CharStreams
 import org.antlr.v4.runtime.CodePointCharStream
 import java.io.FileNotFoundException
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -48,8 +49,19 @@ abstract class BaseCodeGenerator {
    }
 
 
-   private fun loadRemoteTaxi(configLocation: String): Pair<List<CompilationError>,TaxiDocument> {
-      TODO("Not yet implemented")
+   /**
+    * Compiles the schema of an Orbital workspace, read from its schemas URL
+    * (http://host/api/{orgId}/{workspaceId}/schemas)
+    */
+   private fun loadRemoteTaxi(schemaUrl: String): Pair<List<CompilationError>,TaxiDocument> {
+      val timed = measureTimedValue {
+         log().info("Loading the schema from $schemaUrl")
+         val sources = OrbitalSchemaSource.fetch(URI.create(schemaUrl))
+         Compiler(sources).compileWithMessages()
+      }
+      val (messages, doc) = timed.value
+      log().info("Taxi compilation completed in ${timed.duration} with ${messages.errors().size} errors and ${messages.warnings().size} warnings")
+      return messages to doc
    }
 
 
