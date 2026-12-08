@@ -8,8 +8,8 @@ tags: [packages, additional-sources, language-server, rdf, openapi, avro, cachin
 
 > [!NOTE]
 > Items marked implemented are built on the `feat/source-transpilers` branch (taxi-lang!724), the
-> `feat/self-contained-loading` branch stacked on it, and the `feat/transpiler-disk-cache` branch stacked on that,
-> not yet merged. Those branches also move the Avro,
+> `feat/self-contained-loading` branch stacked on it, the `feat/transpiler-disk-cache` branch stacked on that, and
+> `feat/rdf-annotations-package` ([S-07](#s-07)) on top, not yet merged. Those branches also move the Avro,
 > OpenAPI, Protobuf, XSD and WSDL loaders into Taxi ([D-01](#d-01), Taxi's side only), and the CLI and
 > standalone language server carry every transpiler ([H-01](#h-01), not yet taxihub or Orbital). The cache
 > ([C-01](#c-01) to [C-04](#c-04)) is described as built under [Caching](#caching). taxihub's
@@ -58,7 +58,7 @@ taxihub get the same answer without knowing anything about the formats. The rule
 | [S-04](#s-04) | Settings live in the project | :status[proposed] |
 | [S-05](#s-05) | A transpiler declares the keys it reads | :status[implemented] |
 | [S-06](#s-06) | A transpiler declares its state files; the loader reads, writes or checks them | :status[implemented] |
-| [S-07](#s-07) | Declarations generated code needs come from a dependency | :status[proposed] |
+| [S-07](#s-07) | Declarations generated code needs come from a dependency | :status[implemented] |
 | [S-08](#s-08) | Only a format's module knows about the format | :status[implemented] |
 | [L-01](#l-01) | Taxi can load a project self-contained | :status[implemented] |
 | [L-02](#l-02) | What self-contained rules out | :status[implemented] |
@@ -303,7 +303,7 @@ That check is about state files in general, so it needs no knowledge of RDF.
 
 ### S-07 · Declarations generated code needs come from a dependency
 
-:status[proposed]
+:status[implemented]
 
 Code generated from RDF uses annotations such as `@Iri`. Today the RDF transpiler adds their
 declarations to every project that uses it, so two such packages compiled together declare them twice,
@@ -322,8 +322,31 @@ add, not something the build adds silently.
 > with would no longer be the ones its `taxi.conf` lists, which makes `taxi.conf` hard to reason about.
 > Open to other ideas.
 
-Still to decide: the package's name, and how it's available before the public taxihub is live (for
-example, published to a local hub first).
+What was built:
+
+- RDF's annotations (`@Iri`, `@OwlStatement`, `@Deprecated`) are the package `taxi/rdf`, version 0.1.0, in
+  `taxi-packages/rdf` in the Taxi repository. Its `src/rdf.taxi` is the only copy of the declarations: `rdf-to-taxi`'s
+  tests read it from there.
+- `RdfTranspiler` returns only the Taxi converted from the project's files.
+- A project with RDF files that doesn't depend on `taxi/rdf` (any version) gets one error, placed at the start of
+  `taxi.conf`, where the fix goes, giving the line to add:
+
+  ```text
+  This project has RDF files, so it needs the taxi/rdf package, which declares the annotations on the Taxi
+  converted from them. Add this line to taxi.conf:
+    dependencies: { "taxi/rdf": "0.1.0" }
+  ```
+
+  The converted Taxi is still returned. The compiler accepts an annotation it has no declaration for, so
+  leaving the package out causes no other errors, and the project's own Taxi that uses the converted types still
+  compiles.
+
+Still open:
+
+- The name `taxi/rdf` is provisional. It's one constant in `rdf-to-taxi` (`RdfAnnotations.PACKAGE`), so it's
+  cheap to change.
+- Publishing the package waits for the public taxihub. Until then it's installed from the repository with
+  `taxi install` in `taxi-packages/rdf`, which is what the RDF docs say to do.
 
 ### S-08 · Only a format's module knows about the format
 
