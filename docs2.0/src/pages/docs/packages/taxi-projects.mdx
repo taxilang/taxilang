@@ -172,9 +172,9 @@ A problem converting a file is reported like any other compiler error or warning
 (such as `petstore.yaml` or `person.avsc`). You see it in the output of `taxi build`, and in the editor once the
 file is saved. The editor converts files again when they're saved, not as you type.
 
-A `@taxi/…` key for a format Taxi can't convert is an error, rather than being ignored.
 A key whose glob matches no files is a warning.
-Other keys, such as `@orbital/config`, aren't converted. They're left for the tools that read them, such as Orbital.
+Keys that aren't in the table, such as `@orbital/config`, aren't converted. They're left for the tools that read them,
+such as Orbital.
 
 The files, and their settings files, must be UTF-8. A settings file can't `include` other files.
 

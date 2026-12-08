@@ -27,34 +27,13 @@ object SourceTranspilers : SourceTranspilerRunner(
  * Runs [transpilers] over a project's files in other formats (named under `additionalSources` in its `taxi.conf`).
  *
  * Each transpiler is given the files under every key it reads, with its settings files, in one call. It's skipped
- * when there are neither.
+ * when there are neither. Entries no transpiler reads are left alone: they're for something else, such as Orbital.
  * What it returns is kept in memory, and reused while the project and the content of the files are unchanged.
  * Only the latest result for each transpiler and project is kept.
  *
  * Use [SourceTranspilers], which runs the transpilers on the classpath.
  */
 open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
-
-   companion object {
-      private const val TAXI_PREFIX = "@taxi/"
-
-      /**
-       * Keys under `@taxi/` that hold Taxi's own files, rather than files to convert.
-       */
-      private val notConverted = setOf(SourcesTypes.ORIGINAL_SOURCE, SourcesTypes.SOURCE_MAP)
-
-      /**
-       * The module whose transpiler reads each key, to say what's missing when it isn't on the classpath.
-       */
-      private val modulesByKey = mapOf(
-         SourcesTypes.RDF to "rdf-to-taxi",
-         SourcesTypes.AVRO to "avro-to-taxi",
-         SourcesTypes.OPENAPI to "swagger2taxi",
-         SourcesTypes.PROTOBUF to "protobuf-to-taxi",
-         SourcesTypes.XSD to "xsd2taxi",
-         SourcesTypes.WSDL to "soap-to-taxi"
-      )
-   }
 
    /**
     * One entry per transpiler per project: the project's taxi.conf file when it has one, otherwise its identifier.
@@ -107,7 +86,7 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
    }
 
    private fun run(project: TaxiPackageProject, filesFor: (SourceTranspiler) -> FoundFiles): TranspileResult {
-      val converted = transpilers.fold(TranspileResult.EMPTY) { result, transpiler ->
+      return transpilers.fold(TranspileResult.EMPTY) { result, transpiler ->
          val found = try {
             filesFor(transpiler)
          } catch (e: Exception) {
@@ -118,7 +97,6 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
          val withWarnings = result + TranspileResult(emptyList(), found.warnings)
          if (found.files.isEmpty()) withWarnings else withWarnings + transpileCached(transpiler, project, found.files)
       }
-      return converted + TranspileResult(emptyList(), keysWithoutTranspiler(project))
    }
 
    private fun transpileCached(
@@ -189,26 +167,6 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
    private fun readFile(path: Path): SourceCode {
       val source = SourceCode.from(path)
       return source.copy(content = source.content.removePrefix("\uFEFF"))
-   }
-
-   /**
-    * An error for each `@taxi/` key the project names that no transpiler here reads.
-    * Keys with another prefix belong to whatever runs the project (such as Orbital), so they're left alone.
-    */
-   private fun keysWithoutTranspiler(project: TaxiPackageProject): List<CompilationMessage> {
-      val readKeys = transpilers.flatMap { it.sourcesTypes }.toSet()
-      return project.additionalSources.keys
-         .filter { it.startsWith(TAXI_PREFIX) && it !in notConverted && it !in readKeys }
-         .sorted()
-         .map { key ->
-            val module = modulesByKey[key]
-            val message = if (module != null) {
-               "taxi.conf names $key files, but nothing here can convert them. The $module module, which converts them, isn't on the classpath."
-            } else {
-               "taxi.conf names $key files, but $key isn't a kind of source Taxi knows. Known kinds are ${modulesByKey.keys.joinToString(", ")}."
-            }
-            projectMessage(project, message)
-         }
    }
 
    /**

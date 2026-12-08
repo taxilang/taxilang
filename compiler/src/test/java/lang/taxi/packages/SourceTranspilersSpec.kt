@@ -224,22 +224,10 @@ class SourceTranspilersSpec : DescribeSpec({
       }
    }
 
-   describe("keys with nothing to convert them") {
-      it("is an error to name @taxi/ files no transpiler reads") {
-         val root = project(""" "@taxi/openapi" = "*.yaml", "@taxi/unheardOf" = "*.x" """)
-
-         val result = SourceTranspilerRunner(emptyList()).transpile(load(root))
-
-         result.messages.map { it.severity } shouldBe listOf(Severity.ERROR, Severity.ERROR)
-         result.messages.map { it.sourceName } shouldBe listOf(sourceName(root.resolve("taxi.conf")), sourceName(root.resolve("taxi.conf")))
-         result.messages[0].detailMessage shouldBe
-            "taxi.conf names @taxi/openapi files, but nothing here can convert them. The swagger2taxi module, which converts them, isn't on the classpath."
-         result.messages[1].detailMessage shouldContain "@taxi/unheardOf isn't a kind of source Taxi knows"
-      }
-
-      it("leaves alone keys that aren't converted, and keys under other prefixes") {
+   describe("keys no transpiler reads") {
+      it("leaves them alone, whatever their prefix") {
          val root = project(
-            """ "@orbital/config" = "config/*.conf", "@taxi/originalSources" = "src/*", "@taxi/sourcemaps" = "maps/*", "@orbital/openapi" = "*.yaml" """,
+            """ "@orbital/config" = "config/*.conf", "@taxi/originalSources" = "src/*", "@taxi/openapi" = "*.yaml", "@taxi/unheardOf" = "*.x" """,
             "petstore.yaml" to "openapi: 3.0.0"
          )
 
@@ -353,9 +341,9 @@ class SourceTranspilersSpec : DescribeSpec({
    }
 
    it("reports the messages from loading when the sources are compiled") {
-      val root = project(""" "@taxi/openapi" = "*.yaml" """, "orders.taxi" to "model Order {}")
+      val root = project(""" "@taxi/fake" = "*.fake" """, "orders.taxi" to "model Order {}", "Order.fake" to "Order")
       val project = load(root)
-      val transpiled = SourceTranspilerRunner(emptyList()).transpile(project)
+      val transpiled = SourceTranspilerRunner(listOf(FakeTranspiler(failure = IllegalStateException("Broken")))).transpile(project)
       val sources = TaxiPackageSources(project, TaxiSourcesLoader(root).load(), null, transpiled.messages)
 
       val (messages, document) = Compiler(sources).compileWithMessages()
@@ -366,8 +354,9 @@ class SourceTranspilersSpec : DescribeSpec({
    }
 
    it("reports the messages from loading when the sources have syntax errors") {
-      val project = TaxiPackageProject("acme/fake", "0.1.0", additionalSources = mapOf("@taxi/openapi" to "*.yaml"))
-      val transpiled = SourceTranspilerRunner(emptyList()).transpile(project)
+      val project = TaxiPackageProject("acme/fake", "0.1.0", additionalSources = mapOf("@taxi/fake" to "*.fake"))
+      val transpiled = SourceTranspilerRunner(listOf(FakeTranspiler(failure = IllegalStateException("Broken"))))
+         .transpile(project, mapOf("@taxi/fake" to listOf(SourceCode("Order.fake", "Order"))))
       val sources = TaxiPackageSources(project, listOf(SourceCode("broken.taxi", "model {")), null, transpiled.messages)
 
       val (messages, _) = Compiler(sources).compileWithMessages()
@@ -376,8 +365,9 @@ class SourceTranspilersSpec : DescribeSpec({
    }
 
    it("reports the messages from loading when validating or reading queries from sources with syntax errors") {
-      val project = TaxiPackageProject("acme/fake", "0.1.0", additionalSources = mapOf("@taxi/openapi" to "*.yaml"))
-      val transpiled = SourceTranspilerRunner(emptyList()).transpile(project)
+      val project = TaxiPackageProject("acme/fake", "0.1.0", additionalSources = mapOf("@taxi/fake" to "*.fake"))
+      val transpiled = SourceTranspilerRunner(listOf(FakeTranspiler(failure = IllegalStateException("Broken"))))
+         .transpile(project, mapOf("@taxi/fake" to listOf(SourceCode("Order.fake", "Order"))))
       val sources = TaxiPackageSources(project, listOf(SourceCode("broken.taxi", "model {")), null, transpiled.messages)
       val loadingMessage = transpiled.messages.single().detailMessage
 

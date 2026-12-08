@@ -124,14 +124,11 @@ class WorkspaceAdditionalSourcesTest {
    }
 
    @Test
-   fun `a format nothing here can convert is an error on the taxi conf`() {
+   fun `files no converter here reads are left alone`() {
       writeProject(taxiConf.replace(""""@taxi/avro": "avro/*.avsc"""", """"@taxi/protobuf": "proto/*.proto""""))
       writeFile("openapi/petstore.taxi.conf", "defaultNamespace: com.acme.pets")
 
-      val error = loadDiagnostics().getValue(SourceNames.normalize(projectRoot().resolve("taxi.conf"))).single()
-      error.severity.shouldBe(DiagnosticSeverity.Error)
-      error.message.shouldContain("@taxi/protobuf")
-      error.message.shouldContain("protobuf-to-taxi")
+      loadDiagnostics()[SourceNames.normalize(projectRoot().resolve("taxi.conf"))].orEmpty().shouldBeEmpty()
    }
 
    @Test
