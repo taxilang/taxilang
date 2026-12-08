@@ -1,6 +1,7 @@
 package org.taxilang.packagemanager
 
 import lang.taxi.packages.ImporterConfig
+import lang.taxi.packages.PROJECT_TAXI_FOLDER
 import lang.taxi.packages.PackageIdentifier
 import lang.taxi.packages.ProjectName
 import lang.taxi.packages.Repository
@@ -34,7 +35,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
 import java.util.IdentityHashMap
+import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.absolutePathString
+import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
@@ -286,6 +289,7 @@ class PackageManager(
       }
    }
 
+   @OptIn(ExperimentalPathApi::class)
    private fun unzipIfRequired(file: File): Path {
       // TODO: It seems silly to always unzip,
       // however avoiding premature optimization for now.
@@ -303,6 +307,10 @@ class PackageManager(
             unzipDir.toFile().deleteRecursively()
             throw e
          }
+         // What Taxi keeps for a project on one machine, such as converted files. A package made by Taxi never has
+         // one, and one that does isn't trusted: Taxi keeps its own there once the package is unpacked.
+         // Not following a link, which could lead anywhere
+         unzipDir.resolve(PROJECT_TAXI_FOLDER).deleteRecursively()
          markAllFilesAsReadOnly(unzipDir)
          unzipDir
       }

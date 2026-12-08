@@ -51,6 +51,23 @@ class TaxiPackageBundlerTest {
    }
 
    @Test
+   fun `does not carry the project's taxi folder, even when git tracks it`() {
+      GitFixture(dir).use { repo ->
+         repo.taxiProject()
+         repo.write(".taxi/transpiled/lang.taxi.Converter.json", "{}")
+         repo.write("docs/.taxi/kept.txt", "Only the folder next to taxi.conf is Taxi's")
+         repo.commitAll()
+         repo.write(".taxi/debug.log", "not added to git")
+
+         entriesInBundle(dir).shouldContainExactlyInAnyOrder(
+            "taxi.conf",
+            "src/orders.taxi",
+            "docs/.taxi/kept.txt",
+         )
+      }
+   }
+
+   @Test
    fun `carries only the files of a project in a subdirectory of the repository`() {
       GitFixture(dir).use { repo ->
          repo.taxiProject("schemas/orders")
@@ -158,11 +175,13 @@ class TaxiPackageBundlerTest {
    }
 
    @Test
-   fun `carries everything but the git directory and the output directory when the project is not in git`() {
+   fun `carries everything but the git directory, the output directory and the taxi folder when the project is not in git`() {
       dir.resolve("taxi.conf").writeText("name: acme/orders\nversion: 1.2.0\noutput: build/\n")
       dir.resolve("src").createDirectories().resolve("orders.taxi").writeText("type OrderId inherits String")
       dir.resolve("README.md").writeText("# Orders")
       dir.resolve("build").createDirectories().resolve("generated.kt").writeText("class Generated")
+      dir.resolve(".taxi/transpiled").createDirectories().resolve("lang.taxi.Converter.json").writeText("{}")
+      dir.resolve(".taxi/debug.log").writeText("taxi's own log")
       // Not a repository git can open, so the project isn't treated as being in git
       dir.resolve(".git").createDirectories().resolve("config").writeText("")
 

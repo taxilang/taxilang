@@ -12,6 +12,13 @@ typealias GlobPattern = String
  */
 typealias SourcesType = String
 
+/**
+ * The folder at a project's root, next to taxi.conf, that Taxi keeps its own files in, such as the Taxi it converted
+ * from the project's other files, and the CLI's log. It's never put in a package, should be ignored by git, and can
+ * be deleted.
+ */
+const val PROJECT_TAXI_FOLDER = ".taxi"
+
 object SourcesTypes {
    val ORIGINAL_SOURCE: SourcesType = "@taxi/originalSources"
    val ORBITAL_CONFIG = "@orbital/config"

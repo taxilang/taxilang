@@ -13,12 +13,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.readText
 
 /**
- * The folder at a project's root, next to taxi.conf, that Taxi keeps its own files in, such as the Taxi it converted
- * from the project's other files. It's never published, should be ignored by git, and can be deleted.
- */
-const val PROJECT_TAXI_FOLDER = ".taxi"
-
-/**
  * Keeps what each transpiler returned for a project, so files that haven't changed aren't converted again.
  *
  * There's one entry for each transpiler and project, and a new one replaces the last. An entry is used only when

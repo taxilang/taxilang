@@ -1,5 +1,6 @@
 package org.taxilang.packagemanager
 
+import lang.taxi.packages.PROJECT_TAXI_FOLDER
 import lang.taxi.packages.PackageIdentifier
 import lang.taxi.packages.TaxiProjectLoader
 import lang.taxi.utils.log
@@ -33,7 +34,8 @@ object TaxiPackageBundler {
     * When the project isn't in a git repository, or the repository ignores its taxi.conf, the package carries
     * every file under [projectHome], except the `.git` directory, the project's output directory, and zips
     * of the package left by `taxi package`.
-    * Symbolic links are never carried.
+    * Symbolic links, and the project's `.taxi` folder (which holds what Taxi keeps for this machine, such as
+    * converted files and its log), are never carried, even when git tracks them.
     */
    fun createBundle(projectHome: Path, identifier: PackageIdentifier): TaxiProjectBundle {
       val taxiConf = projectHome.resolve("taxi.conf")
@@ -78,7 +80,7 @@ object TaxiPackageBundler {
          }
          warnOfUntrackedFiles(repository, path, workTree, projectHome)
          // A tracked file that has been deleted, and the deletion not yet committed, isn't carried
-         tracked.filter { it.isRegularFile(LinkOption.NOFOLLOW_LINKS) }
+         tracked.filter { it.isRegularFile(LinkOption.NOFOLLOW_LINKS) && !isInTaxiFolder(projectHome, it) }
       }
    }
 
@@ -89,7 +91,7 @@ object TaxiPackageBundler {
       val status = Git(repository).status().apply { if (path.isNotEmpty()) addPath(path) }.call()
       val untracked = status.untracked
          .map { workTree.resolve(it) }
-         .filterNot { isPackageZip(projectHome, it) }
+         .filterNot { isPackageZip(projectHome, it) || isInTaxiFolder(projectHome, it) }
          .map { projectHome.relativize(it).invariantSeparatorsPathString }
          .sorted()
       if (untracked.isEmpty()) return
@@ -103,9 +105,12 @@ object TaxiPackageBundler {
       val gitDir = projectHome.resolve(".git")
       return projectHome.walk()
          .filter { it.isRegularFile(LinkOption.NOFOLLOW_LINKS) }
-         .filterNot { it.startsWith(outputDir) || it.startsWith(gitDir) || isPackageZip(projectHome, it) }
+         .filterNot { it.startsWith(outputDir) || it.startsWith(gitDir) || isPackageZip(projectHome, it) || isInTaxiFolder(projectHome, it) }
          .toList()
    }
+
+   /** A file in the project's `.taxi` folder */
+   private fun isInTaxiFolder(projectHome: Path, file: Path) = file.startsWith(projectHome.resolve(PROJECT_TAXI_FOLDER))
 
    /** A zip that `taxi package` wrote into the project's directory */
    private fun isPackageZip(projectHome: Path, file: Path) =
