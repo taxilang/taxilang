@@ -183,13 +183,18 @@ data class GitCheckout(
 internal fun Repository.relativePath(directory: Path): String =
    workTree.toPath().toRealPath().relativize(directory.toRealPath()).joinToString("/")
 
-/** Whether git ignores the file or directory at [path] (from the root of the work tree), or a directory it's in */
+/**
+ * Whether git ignores the file or directory at [path] (from the root of the work tree), or a directory it's in.
+ * A directory git ignores only some of the files in isn't ignored.
+ */
 internal fun Repository.isIgnored(path: String): Boolean {
    TreeWalk(this).use { walk ->
       walk.addTree(FileTreeIterator(this))
       walk.filter = PathFilter.create(path)
       while (walk.next()) {
          if (walk.getTree(0, WorkingTreeIterator::class.java).isEntryIgnored) return true
+         // Not looking at what's in it
+         if (walk.pathString == path) return false
          if (walk.isSubtree) walk.enterSubtree()
       }
       return false

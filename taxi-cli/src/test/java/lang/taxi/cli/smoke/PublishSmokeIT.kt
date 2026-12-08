@@ -73,6 +73,16 @@ class PublishSmokeIT {
    }
 
    @Test
+   fun `warns when git ignores only some of the files in the project's taxi folder`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         // Ignores the log taxi writes to .taxi/debug.log, but not the folder
+         val (project, _) = cli.gitProject(hub) { file(".gitignore", "*.log\n") }
+         cli.taxi("publish", dir = project, env = token).shouldSucceed()
+            .stderr.shouldContain(".taxi/ isn't ignored by git.")
+      }
+   }
+
+   @Test
    fun `a job that fails to compile shows the compiler's messages`(cli: TaxiCli) {
       val diagnostic = mapOf("severity" to "ERROR", "message" to "Strin is not defined", "sourceName" to "src/a.taxi", "line" to 1, "char" to 18)
       val error = JobError("COMPILE_FAILED", "Compilation failed with 1 error(s)", false, mapOf("diagnostics" to listOf(diagnostic)))
