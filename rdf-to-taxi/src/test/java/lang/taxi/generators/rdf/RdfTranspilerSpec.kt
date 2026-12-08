@@ -10,6 +10,7 @@ import lang.taxi.Compiler
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspilers
 import lang.taxi.packages.SourcesTypes
+import lang.taxi.packages.StateFileUse
 import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
@@ -81,7 +82,7 @@ class RdfTranspilerSpec : DescribeSpec({
       messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
       document.containsType("acme.fi.Bond") shouldBe true
       document.containsType("acme.party.LegalEntity") shouldBe true
-      sources.filesToKeep.map { it.path } shouldBe listOf(projectRoot.resolve("rdf/${NameLock.FILE_NAME}"))
+      sources.stateFiles.map { it.path } shouldBe listOf(projectRoot.resolve("rdf/${NameLock.FILE_NAME}"))
    }
 
    it("compiles two projects with RDF files that were loaded separately, keeping one copy of the annotations") {
@@ -108,7 +109,7 @@ class RdfTranspilerSpec : DescribeSpec({
       result.messages shouldBe emptyList()
       result.sources.map { it.sourceName } shouldBe listOf("GeneratedFromRdf_0.taxi", RdfAnnotations.SOURCE_NAME)
       // There's nowhere to write the lock file
-      result.filesToKeep shouldBe emptyList()
+      result.stateFiles shouldBe emptyList()
       val (messages, document) = Compiler(result.sources).compileWithMessages()
       messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
       document.containsType("acme.fi.Bond") shouldBe true
@@ -161,15 +162,15 @@ class RdfTranspilerSpec : DescribeSpec({
        * Loads the project, and writes the lock file it gives, as `taxi build` does.
        */
       fun loadAndWriteLock(projectRoot: Path): TaxiPackageSources {
-         val sources = TaxiSourcesLoader.loadPackage(projectRoot)
-         sources.filesToKeep.forEach { it.path!!.writeText(it.content) }
+         val sources = TaxiSourcesLoader.loadPackage(projectRoot, load(projectRoot), stateFiles = StateFileUse.WRITE)
+         sources.writeStateFiles()
          return sources
       }
 
       it("gives the lock file, with the names given, to keep in the project") {
          val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .")
 
-         val lock = TaxiSourcesLoader.loadPackage(projectRoot).filesToKeep.single()
+         val lock = TaxiSourcesLoader.loadPackage(projectRoot).stateFiles.single()
 
          lock.path shouldBe lockPath(projectRoot)
          NameLock.fromJson(lock.content).names.map { it.name } shouldBe listOf("acme.fi.Bond")
@@ -187,7 +188,7 @@ class RdfTranspilerSpec : DescribeSpec({
          error.detailMessage shouldBe """
             The RDF files change names that rdf/ontology-import.lock.json records, which breaks anything that uses them:
               REMOVED https://ontology.acme.example/fi/Loan acme.fi.Loan (no longer emitted)
-            To build anyway, and record the new names in the lock file, set allowBreakingChanges: true in rdf/ontology-import.conf.
+            To allow it, set allowBreakingChanges: true in rdf/ontology-import.conf, and run taxi build to record the new names in the lock file.
          """.trimIndent()
 
          projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").writeText(
@@ -207,7 +208,7 @@ class RdfTranspilerSpec : DescribeSpec({
          val error = sources.messages.single { it.severity == Severity.ERROR }
          error.sourceName shouldBe SourceNames.normalize(lockPath(projectRoot).toUri())
          error.detailMessage shouldContain "REMOVED https://ontology.acme.example/fi/Bond acme.fi.Bond"
-         NameLock.fromJson(sources.filesToKeep.single().content).names shouldBe emptyList()
+         NameLock.fromJson(sources.stateFiles.single().content).names shouldBe emptyList()
       }
    }
 

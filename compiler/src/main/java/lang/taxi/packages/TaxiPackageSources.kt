@@ -3,6 +3,7 @@ package lang.taxi.packages
 import lang.taxi.CompilationMessage
 import lang.taxi.generators.SourceMap
 import lang.taxi.sources.SourceCode
+import java.nio.file.Path
 
 data class TaxiPackageSources(
    val project: TaxiPackageProject,
@@ -19,8 +20,24 @@ data class TaxiPackageSources(
     */
    val sourceMap: SourceMap = SourceMap.EMPTY,
    /**
-    * Files the project's transpilers want written into the project (see [TranspileResult.filesToKeep]).
-    * Only the project's own: a dependency's files are never written.
+    * The files the project's transpilers keep in it, with the content this load gives them
+    * (see [TranspileResult.stateFiles]). Only the project's own, not its dependencies'.
     */
-   val filesToKeep: List<SourceCode> = emptyList()
-)
+   val stateFiles: List<StateFile> = emptyList(),
+   /**
+    * What loading did with [stateFiles], and whether [writeStateFiles] writes them.
+    */
+   val stateFileUse: StateFileUse = StateFileUse.READ
+) {
+   /**
+    * When the project was loaded with [StateFileUse.WRITE], writes each of [stateFiles] whose content on disk
+    * isn't what this load gave it. Otherwise does nothing. Call it once the project compiles without errors.
+    *
+    * Each file is written in one step, so anything reading it at the same time sees the old content or the new.
+    * Returns the files written.
+    */
+   fun writeStateFiles(): List<Path> {
+      if (stateFileUse != StateFileUse.WRITE) return emptyList()
+      return StateFiles.writeChanged(stateFiles)
+   }
+}

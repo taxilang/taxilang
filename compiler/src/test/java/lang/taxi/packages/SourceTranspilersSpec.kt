@@ -21,12 +21,12 @@ import kotlin.io.path.writeText
 
 /**
  * A transpiler for `.fake` files, which records the files it was given, and turns each into a model named after it.
- * Given [fileToKeep], it asks for a file of that name to be kept in the project root, listing the models.
+ * Given [stateFile], it keeps a file of that name in the project root, listing the models.
  */
 private class FakeTranspiler(
    override val sourcesTypes: Set<SourcesType> = setOf("@taxi/fake", "@orbital/fake"),
    private val failure: Exception? = null,
-   private val fileToKeep: String? = null
+   private val stateFile: String? = null
 ) : SourceTranspiler {
    val calls = mutableListOf<List<SourceCode>>()
 
@@ -38,11 +38,11 @@ private class FakeTranspiler(
       if (failure != null) throw failure
       val fakeFiles = files.filter { it.sourceName.endsWith(".fake") }
       val models = fakeFiles.map { "model ${it.content.trim()} {}" }
-      val keptPath = fileToKeep?.let { project.packageRootPath?.resolve(it) }
+      val statePath = stateFile?.let { project.packageRootPath?.resolve(it) }
       return TranspileResult(
          listOf(SourceCode(project.generatedSourceName("Fake.taxi"), models.joinToString("\n"))),
          sourceMap = SourceMap(fakeFiles.associate { it.content.trim() to listOf(it.fileName) }, emptyMap()),
-         filesToKeep = listOfNotNull(keptPath?.let { SourceCode(it.toString(), models.joinToString("\n"), it) })
+         stateFiles = listOfNotNull(statePath?.let { StateFile(it, models.joinToString("\n")) })
       )
    }
 }
@@ -320,16 +320,13 @@ class SourceTranspilersSpec : DescribeSpec({
       result.sourceMap.getSourceFileNameForType("B") shouldBe listOf("b.fake")
    }
 
-   it("keeps the files each transpiler wants kept in the project") {
+   it("keeps the state files each transpiler gives") {
       val root = project(""" "@taxi/fake" = "one/*.fake", "@taxi/other" = "two/*.fake" """, "one/a.fake" to "A", "two/b.fake" to "B")
-      val transpilers = listOf(FakeTranspiler(fileToKeep = "one.lock"), FakeTranspiler(setOf("@taxi/other"), fileToKeep = "two.lock"))
+      val transpilers = listOf(FakeTranspiler(stateFile = "one.lock"), FakeTranspiler(setOf("@taxi/other"), stateFile = "two.lock"))
 
       val result = SourceTranspilerRunner(transpilers).transpile(load(root))
 
-      result.filesToKeep.map { it.path to it.content } shouldBe listOf(
-         root.resolve("one.lock") to "model A {}",
-         root.resolve("two.lock") to "model B {}"
-      )
+      result.stateFiles shouldBe listOf(StateFile(root.resolve("one.lock"), "model A {}"), StateFile(root.resolve("two.lock"), "model B {}"))
    }
 
    it("reports the messages from loading when the sources are compiled") {

@@ -229,8 +229,8 @@ class PublishSmokeIT {
             file("rdf/fi.ttl", RDF_PREFIXES + "fi:Bond a owl:Class .")
          }
          val missing = cli.taxi("publish", dir = project, env = token).shouldFail(1)
-         missing.stderr.shouldContain("The lock file rdf/ontology-import.lock.json doesn't exist yet.")
-         missing.stderr.shouldContain("Run taxi build to write it, then commit it and tag the commit before publishing.")
+         missing.stderr.shouldContain("rdf/ontology-import.lock.json:1:1: error: rdf/ontology-import.lock.json doesn't exist yet.")
+         missing.stderr.shouldContain("Run taxi build to write it, then commit it.")
          project.resolve("rdf/ontology-import.lock.json").shouldNotExist()
 
          // A term added since the lock file was written
@@ -239,7 +239,7 @@ class PublishSmokeIT {
          project.resolve("rdf/fi.ttl").writeText(RDF_PREFIXES + "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
          commitAndTag(project, tag = "v0.1.0-stale")
          cli.taxi("publish", "--tag", "v0.1.0-stale", dir = project, env = token).shouldFail(1)
-            .stderr.shouldContain("The lock file rdf/ontology-import.lock.json doesn't hold the names the RDF files give now (1 change).")
+            .stderr.shouldContain("error: rdf/ontology-import.lock.json doesn't hold what converting the project's files gives now.")
          project.resolve("rdf/ontology-import.lock.json").text().shouldBe(lock)
          hub.requests.shouldBeEmpty()
       }
@@ -266,7 +266,7 @@ class PublishSmokeIT {
          commitAndTag(project, tag = "v0.1.0-removed")
          val result = cli.taxi("publish", "--tag", "v0.1.0-removed", dir = project, env = token).shouldFail(1)
          result.stderr.shouldContain("REMOVED https://ontology.acme.example/fi/Loan acme.fi.Loan (no longer emitted)")
-         result.stderr.shouldContain("To publish anyway, set allowBreakingChanges: true in rdf/ontology-import.conf, run taxi build")
+         result.stderr.shouldContain("To allow it, set allowBreakingChanges: true in rdf/ontology-import.conf, and run taxi build")
          hub.requests.shouldBeEmpty()
       }
    }

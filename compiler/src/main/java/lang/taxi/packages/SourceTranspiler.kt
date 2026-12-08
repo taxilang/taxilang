@@ -4,6 +4,7 @@ import lang.taxi.CompilationMessage
 import lang.taxi.generators.SourceMap
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
+import java.nio.file.Path
 
 /**
  * Converts the files a project keeps in another format (such as OpenAPI or Avro) to Taxi.
@@ -77,25 +78,53 @@ data class TranspileResult(
     */
    val sourceMap: SourceMap = SourceMap.EMPTY,
    /**
-    * Files the transpiler wants written into the project, so that converting the files again gives the same
-    * result, such as the lock file that keeps the names given to RDF terms. Each has its [SourceCode.path] set.
-    * Empty when the project isn't on disk, as there's nowhere to write them.
+    * Files the transpiler keeps in the project, with the content this conversion gives them, so that converting
+    * the files again gives the same result. Such as the lock file that keeps the names given to RDF terms.
+    * Empty when the project isn't on disk, as there's nowhere to keep them.
     *
-    * Only `taxi build` writes them, once the project compiles without errors. Loading a project anywhere else
-    * doesn't.
+    * A transpiler never writes them itself. Whoever loads the project says whether they're only read, written, or
+    * checked (see [StateFileUse]). To be read next time, each must also be one of the transpiler's settings files.
     */
-   val filesToKeep: List<SourceCode> = emptyList()
+   val stateFiles: List<StateFile> = emptyList()
 ) {
    operator fun plus(other: TranspileResult) = TranspileResult(
       sources + other.sources,
       messages + other.messages,
       sourceMap.combine(other.sourceMap),
-      filesToKeep + other.filesToKeep
+      stateFiles + other.stateFiles
    )
 
    companion object {
       val EMPTY = TranspileResult(emptyList())
    }
+}
+
+/**
+ * A file a transpiler keeps in the project, at [path], with the [content] a conversion gives it
+ * (see [TranspileResult.stateFiles]).
+ */
+data class StateFile(val path: Path, val content: String)
+
+/**
+ * What loading a project does with the files its transpilers keep in it (see [TranspileResult.stateFiles]).
+ * Only the project's own: a dependency's are only ever read.
+ */
+enum class StateFileUse {
+   /** Reads them, and never writes them. The editor and Orbital load a project this way */
+   READ,
+
+   /**
+    * Reads them, and writes each whose content changed once the project compiles, when
+    * [TaxiPackageSources.writeStateFiles] is called. `taxi build` loads a project this way
+    */
+   WRITE,
+
+   /**
+    * Reads them, and reports an error for each that's missing, or whose content isn't what the conversion gives,
+    * saying to run `taxi build`. `taxi publish` loads a project this way: what's published is the files
+    * committed, so they must be up to date
+    */
+   CHECK,
 }
 
 /**

@@ -3,6 +3,7 @@ package lang.taxi.generators.rdf
 import lang.taxi.CompilationMessage
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspiler
+import lang.taxi.packages.StateFile
 import lang.taxi.packages.SourcesType
 import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
@@ -10,7 +11,6 @@ import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.generatedSourceName
 import lang.taxi.packages.nameInProject
 import lang.taxi.sources.SourceCode
-import lang.taxi.types.SourceNames
 
 /**
  * Converts the RDF files a project names under `@taxi/rdf` (see [RdfProjectImport]) to Taxi, so they compile
@@ -19,8 +19,8 @@ import lang.taxi.types.SourceNames
  * Each generated source is named `GeneratedFromRdf_<n>.taxi`, in the project's source directory. The declarations
  * of the annotations the generated Taxi uses come with them, named [RdfAnnotations.SOURCE_NAME].
  *
- * For a project on disk, the lock file, holding the names this conversion gave, is returned to be kept in the
- * project (see [TranspileResult.filesToKeep]). `taxi build` writes it. Nothing is written here.
+ * For a project on disk, the lock file, holding the names this conversion gave, is returned as a state file
+ * (see [TranspileResult.stateFiles]). Whoever loads the project decides whether it's written. Nothing is written here.
  *
  * Problems are returned as messages:
  * - A file that can't be read is an error on that file. The files must be UTF-8: an RDF/XML file that declares
@@ -47,13 +47,11 @@ class RdfTranspiler : SourceTranspiler {
             SourceCode(project.generatedSourceName("GeneratedFromRdf_$index.taxi"), taxi)
          } + SourceCode(RdfAnnotations.SOURCE_NAME, RdfAnnotations.taxi)
       }
-      val lockFile = import.settings.lockPath?.let { path ->
-         SourceCode(SourceNames.normalize(path.toUri()), import.result.lock.toJson(), path)
-      }
+      val lockFile = import.settings.lockPath?.let { path -> StateFile(path, import.result.lock.toJson()) }
       return TranspileResult(
          sources,
          needsDecisionWarnings(import) + breakingChangesError(project, import),
-         filesToKeep = listOfNotNull(lockFile)
+         stateFiles = listOfNotNull(lockFile)
       )
    }
 
@@ -82,8 +80,8 @@ class RdfTranspiler : SourceTranspiler {
          1, 0,
          "The RDF files change names that ${project.nameInProject(lockFile)} records, which breaks anything that uses them:\n" +
             changes + "\n" +
-            "To build anyway, and record the new names in the lock file, set allowBreakingChanges: true in " +
-            "${profileName(project, settings)}.",
+            "To allow it, set allowBreakingChanges: true in ${profileName(project, settings)}, and run taxi build " +
+            "to record the new names in the lock file.",
          lockFile.sourceName,
          Severity.ERROR
       ))

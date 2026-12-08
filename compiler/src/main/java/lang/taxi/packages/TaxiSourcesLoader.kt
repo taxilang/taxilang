@@ -1,5 +1,6 @@
 package lang.taxi.packages
 
+import lang.taxi.messages.Severity
 import lang.taxi.sources.SourceCode
 import lang.taxi.sources.SourceCodeLanguages
 import lang.taxi.utils.log
@@ -38,18 +39,23 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          }
       }
 
+      /**
+       * Loads the project and its dependencies. [stateFiles] says what to do with the files the project's
+       * transpilers keep in it (see [StateFileUse]). A dependency's are only read.
+       */
       fun loadPackageAndDependencies(
          packageRootPath: Path,
          project: TaxiPackageProject,
          packageManager: DependencyFetcher = PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(project)),
-         builtInSourcesToInclude: List<SourceCode> = emptyList()
+         builtInSourcesToInclude: List<SourceCode> = emptyList(),
+         stateFiles: StateFileUse = StateFileUse.READ
       ): TaxiPackageSources {
          val dependencies = packageManager.fetchDependencies(project)
             .map { dependency -> projectSources(dependency, dependency.packageRootPath!!) }
             .fold(TranspileResult.EMPTY, TranspileResult::plus)
 
          val allDependencies = dependencies.sources + builtInSourcesToInclude
-         val loaded = loadPackage(packageRootPath, project, allDependencies)
+         val loaded = loadPackage(packageRootPath, project, allDependencies, stateFiles)
          return loaded.copy(
             messages = (loaded.messages + dependencies.messages).distinct(),
             sourceMap = loaded.sourceMap.combine(dependencies.sourceMap)
@@ -84,10 +90,15 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          )
       }
 
+      /**
+       * Loads the project's own sources, with [dependencySources]. [stateFiles] says what to do with the files
+       * the project's transpilers keep in it (see [StateFileUse]).
+       */
       fun loadPackage(
          path: Path,
          project: TaxiPackageProject,
-         dependencySources: List<SourceCode> = emptyList()
+         dependencySources: List<SourceCode> = emptyList(),
+         stateFiles: StateFileUse = StateFileUse.READ
       ): TaxiPackageSources {
          val sourceRoot = path.resolve(project.sourceRoot)
          if (project.taxiConfFile == null) {
@@ -96,14 +107,23 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          val projectSources = projectSources(project, sourceRoot)
          val readme = findReadme(path)
 
+         // Checking a file that's out of date because the conversion failed would only repeat the failure
+         val conversionFailed = projectSources.messages.any { it.severity == Severity.ERROR }
+         val stateFileErrors = if (stateFiles == StateFileUse.CHECK && !conversionFailed) {
+            StateFiles.check(projectSources.stateFiles, project.packageRootPath)
+         } else {
+            emptyList()
+         }
+
          // A transpiler can give the project and its dependencies the same source (see SourceTranspiler)
          return TaxiPackageSources(
             project,
             (projectSources.sources + dependencySources).distinct(),
             readme,
-            projectSources.messages,
+            projectSources.messages + stateFileErrors,
             projectSources.sourceMap,
-            projectSources.filesToKeep
+            projectSources.stateFiles,
+            stateFiles
          )
       }
 
