@@ -44,36 +44,43 @@
          <version>${project.version}</version>
       </dependency>
       <!-- Convert a project's files in other formats (named under additionalSources in taxi.conf) to Taxi
-           when it's built. Each provides a lang.taxi.packages.SourceTranspiler -->
+           when it's built. Each provides a lang.taxi.packages.SourceTranspiler, found with ServiceLoader.
+           Runtime scope, so the CLI's code can't import from them: only a format's own module knows about it -->
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>rdf-to-taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>avro-to-taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>protobuf-to-taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>swagger2taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>xsd2taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>soap-to-taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>

@@ -314,8 +314,10 @@ example, published to a local hub first).
 :status[implemented]
 
 Nothing outside `rdf-to-taxi` (or, later, `swagger2taxi` and the rest) imports from it, except the
-`ServiceLoader` entry that finds the transpiler. A test in each host fails if one does: `taxi-cli`,
-`compiler`, the language server and taxihub's worker.
+`ServiceLoader` entry that finds the transpiler. The build enforces it: `taxi-cli` and the standalone
+language server depend on the format modules at runtime scope, so code importing from one doesn't
+compile. The compiler can't depend on them (they depend on it), and `taxi-lang-service` has them only
+for its tests. taxihub's worker needs its own guard.
 
 What moves out of `taxi-cli`'s `CompileProject.kt` and into `rdf-to-taxi`, behind [S-02](#s-02) and
 [S-06](#s-06):

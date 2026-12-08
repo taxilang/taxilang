@@ -27,36 +27,44 @@ disabled by default locally
       They live here, in the launcher jar used by the VS Code and IntelliJ extensions, rather than in
       taxi-lang-service, so that other users of taxi-lang-service don't have to carry them (soap-to-taxi
       brings Apache CXF, for example). Those users add the converters they want themselves.
+
+      Runtime scope, so the server's code can't import from them: only a format's own module knows about it.
       -->
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>rdf-to-taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>avro-to-taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>protobuf-to-taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>swagger2taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>xsd2taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>soap-to-taxi</artifactId>
          <version>${project.version}</version>
+         <scope>runtime</scope>
       </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
