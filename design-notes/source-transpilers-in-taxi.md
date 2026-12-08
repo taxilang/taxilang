@@ -7,11 +7,18 @@ tags: [packages, additional-sources, language-server, rdf, openapi, avro, cachin
 ---
 
 > [!NOTE]
-> Items marked implemented are built on the `feat/source-transpilers` branch (taxi-lang!724), not yet
-> merged. That branch also moves the Avro, OpenAPI, Protobuf, XSD and WSDL loaders into Taxi
-> ([D-01](#d-01), Taxi's side only), and the CLI and standalone language server carry every transpiler
-> ([H-01](#h-01), not yet taxihub or Orbital). Its cache is in memory only ([C-04](#c-04) is still to
-> do). taxihub's use of Check ([S-06](#s-06)) and its guard test ([S-08](#s-08)) belong to taxihub.
+> Items marked implemented are built on the `feat/source-transpilers` branch (taxi-lang!724) and the
+> `feat/self-contained-loading` branch stacked on it, not yet merged. Those branches also move the Avro,
+> OpenAPI, Protobuf, XSD and WSDL loaders into Taxi ([D-01](#d-01), Taxi's side only), and the CLI and
+> standalone language server carry every transpiler ([H-01](#h-01), not yet taxihub or Orbital). The cache
+> is in memory only ([C-04](#c-04) is still to do), and a self-contained load doesn't use it. taxihub's
+> use of Check ([S-06](#s-06)) and of the self-contained load ([L-03](#l-03)), and its guard test
+> ([S-08](#s-08)), belong to taxihub.
+>
+> Two departures from the text below. Settings files are passed to a transpiler as `SourceCode` whose
+> content is the settings already read, written out as JSON, rather than as a parsed `Config` ([L-02](#l-02)).
+> A transpiler declares its state files (`stateFileNames`) apart from its settings files, so the loader
+> knows which files are HOCON ([S-06](#s-06)).
 
 ## Summary
 
@@ -47,10 +54,10 @@ taxihub get the same answer without knowing anything about the formats. The rule
 | [S-06](#s-06) | A transpiler declares its state files; the loader reads, writes or checks them | :status[implemented] |
 | [S-07](#s-07) | Declarations generated code needs come from a dependency | :status[proposed] |
 | [S-08](#s-08) | Only a format's module knows about the format | :status[implemented] |
-| [L-01](#l-01) | Taxi can load a project self-contained | :status[proposed] |
-| [L-02](#l-02) | What self-contained rules out | :status[proposed] |
-| [L-03](#l-03) | `taxi publish` and taxihub both load self-contained | :status[proposed] |
-| [L-04](#l-04) | Files Taxi doesn't load are packaged as they are | :status[proposed] |
+| [L-01](#l-01) | Taxi can load a project self-contained | :status[implemented] |
+| [L-02](#l-02) | What self-contained rules out | :status[implemented] |
+| [L-03](#l-03) | `taxi publish` and taxihub both load self-contained | :status[implemented] |
+| [L-04](#l-04) | Files Taxi doesn't load are packaged as they are | :status[implemented] |
 | [L-05](#l-05) | No network while loading self-contained | :status[deferred] |
 | [C-01](#c-01) | One cache, in the loader | :status[proposed] |
 | [C-02](#c-02) | The cache key is what the transpiler read | :status[proposed] |
@@ -342,7 +349,7 @@ the hub don't each keep a copy.
 
 ### L-01 · Taxi can load a project self-contained
 
-:status[proposed]
+:status[implemented]
 
 `TaxiSourcesLoader` takes one more option: load the project **self-contained**. A self-contained project
 uses only the files committed in the package and the packages it depends on. Anything else it reaches for
@@ -358,7 +365,7 @@ A normal load (`taxi build`, the editor, Orbital) isn't self-contained, and work
 
 ### L-02 · What self-contained rules out
 
-:status[proposed]
+:status[implemented]
 
 - **Environment variables and system properties** in `taxi.conf` and in a format's settings files (`${X}`
   and `${?X}`). A `${...}` naming another key in the same file is fine.
@@ -378,7 +385,7 @@ environment in `~/.taxi/taxi.conf`.
 
 ### L-03 · `taxi publish` and taxihub both load self-contained
 
-:status[proposed]
+:status[implemented]
 
 - **`taxi publish`** loads the project self-contained, with state files checked ([S-06](#s-06)), before it
   calls the hub. Problems show on the publisher's machine with a message saying what to change.
@@ -394,7 +401,7 @@ token written into `taxi.conf`. That's why `taxi.conf` doesn't need the environm
 
 ### L-04 · Files Taxi doesn't load are packaged as they are
 
-:status[proposed]
+:status[implemented]
 
 A package contains every file in the project that git doesn't ignore, including Orbital's config files
 (`auth.conf`, `connections.conf`, `env.conf`, `services.conf`). Those are meant to read the environment:
