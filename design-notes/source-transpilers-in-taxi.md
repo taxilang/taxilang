@@ -454,17 +454,23 @@ risk that's mostly limited to RDF. Left until the actual risk is clearer. Worth 
 >   `-SNAPSHOT` version as it's rebuilt, so someone changing a transpiler deletes the `.taxi` folder of the project
 >   they try it on.
 > - Because the key holds the project's location, a moved project is converted again. Paths in an entry are
->   written relative to the project, and an entry naming a path outside it is ignored, so it can't make
->   `taxi build` write a state file anywhere else.
+>   written relative to the project, and an entry naming a path outside it is ignored. So is an entry with a
+>   state file that isn't one of the transpiler's, where the loader looks for them, or that's outside the
+>   project through a symbolic link. So an entry can't make `taxi build` write a state file anywhere else.
 > - An entry is JSON, written and read with Typesafe Config (already used for `taxi.conf`), which needs no
 >   reflection in the native CLI. The exception behind a message isn't kept.
 > - A glob never passes a transpiler the files in the project's `.taxi` folder.
 > - `taxi init` already ignored `.taxi/` (it holds the CLI's `debug.log` too). `taxi publish` warns when the
 >   folder exists and git doesn't ignore it.
+> - A package never carries the `.taxi` folder, even when git tracks it, and a `.taxi` folder in a package is
+>   deleted when the package is unpacked. So a dependency's entries are only ever the ones written on this
+>   machine, in its folder under `~/.taxi/repository` (its files are read-only, its folders aren't).
 > - `taxi build` already converted once. `Compiler.forPackageWithDependencies` converted twice (once only to read
 >   `taxi.conf`), and now converts once.
-> - Known gap, as before: the WSDL and XSD converters read the files their files import from disk. A change to
->   one the project's glob doesn't match isn't noticed until something else changes, or `.taxi` is deleted.
+> - Known gap, as before: the WSDL and XSD converters read the files their files import from disk, and the
+>   OpenAPI converter reads the file an external `$ref` names (by an absolute path, or a path from the process's
+>   working directory). A change to one the project's glob doesn't match isn't noticed until something else
+>   changes, or `.taxi` is deleted.
 > - Because a state file is one of the inputs, the build after one that writes a state file converts again
 >   once, then uses the cache.
 
@@ -484,12 +490,13 @@ loader ask for the same conversion, and the second is served from the cache.
 
 The key is:
 
-- the transpiler, and the version of the module it's in;
-- the project's `additionalSources` entry;
-- the name and content hash of every file passed in ([S-01](#s-01)), settings files included.
+- the transpiler, and Taxi's version (every transpiler is released with Taxi);
+- where the project is, and its `additionalSources` entry;
+- the name, path and content of every file passed in ([S-01](#s-01)), settings files included.
 
-The key covers the content, not file paths or modification times. A file saved unchanged hits the cache. Upgrading Taxi changes the version, so nothing
-converted by an older converter is reused. A stored entry holds the whole `TranspileResult`, messages
+The key covers the content, not modification times. A file saved unchanged hits the cache. The project's
+location is part of the key, so a moved project is converted again. Upgrading Taxi changes the version, so
+nothing converted by an older converter is reused. A stored entry holds the whole `TranspileResult`, messages
 included, so a cached load reports the same problems as a fresh one.
 
 Because transpilers read nothing except what they're given, the key covers everything that can change the
