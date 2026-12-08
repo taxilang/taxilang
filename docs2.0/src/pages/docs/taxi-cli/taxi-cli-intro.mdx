@@ -268,6 +268,9 @@ So the version must be tagged in git (as `v<version>` or `<version>`) on the cur
 | `--timeout <time>`   | How long to wait for taxihub: a number of seconds, minutes or hours, eg: `90s`, `10m` or `1h`. The default is `5m` |
 | `--skip-local-build` | Don't compile the project before publishing                                                 |
 
+Before it calls taxihub, it compiles the project as taxihub will: [self-contained](/docs/packages/publishing#a-published-package-is-self-contained),
+so `taxi.conf` and settings files can't read the environment or include other files, and every file must be in the project's directory.
+
 The token comes from the `TAXIHUB_TOKEN` environment variable, a CI job's identity token (see [Publishing from CI](/docs/packages/publishing#publishing-from-ci)), or a `credentials` entry in `~/.taxi/taxi.conf`, in that order.
 
 eg:
