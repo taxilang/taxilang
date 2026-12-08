@@ -2,6 +2,7 @@ package lang.taxi.packages
 
 import lang.taxi.CompilationMessage
 import lang.taxi.generators.SourceMap
+import lang.taxi.messages.Severity
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 import java.nio.file.Path
@@ -177,6 +178,15 @@ enum class StateFileUse {
 fun TaxiPackageProject.generatedSourceName(fileName: String): String {
    val sourceRoot = sourceRootPath ?: return fileName
    return SourceNames.normalize(sourceRoot.resolve(fileName).normalize().toUri())
+}
+
+/**
+ * A message about the project as a whole, placed at the start of its taxi.conf. When the project wasn't loaded from
+ * disk, it isn't placed in any file.
+ */
+fun TaxiPackageProject.projectMessage(message: String, severity: Severity = Severity.ERROR): CompilationMessage {
+   val sourceName = taxiConfFile?.let { SourceNames.normalize(it.toUri()) }
+   return CompilationMessage(1, 0, message, sourceName, severity)
 }
 
 /**

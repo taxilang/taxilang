@@ -33,8 +33,9 @@ class OutputSmokeIT {
    @Test
    fun `quiet mode prints only the result`(cli: TaxiCli) {
       // Writing the lock file of RDF files is an info line
+      RdfAnnotationsPackage.installFor(cli)
       val project = cli.project {
-         file("taxi.conf", "name: demo/quiet\nversion: 0.1.0\nadditionalSources: { \"@taxi/rdf\" = \"rdf/*.ttl\" }")
+         file("taxi.conf", "name: demo/quiet\nversion: 0.1.0\nadditionalSources: { \"@taxi/rdf\" = \"rdf/*.ttl\" }\n${RdfAnnotationsPackage.DEPENDENCY}")
          file("rdf/fi.ttl", "<https://ontology.acme.example/fi/Bond> a <http://www.w3.org/2002/07/owl#Class> .")
       }
       val lockFile = project.resolve("rdf/ontology-import.lock.json")

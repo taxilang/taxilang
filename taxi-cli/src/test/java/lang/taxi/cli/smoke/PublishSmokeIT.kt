@@ -247,7 +247,7 @@ class PublishSmokeIT {
    @Test
    fun `won't publish RDF files whose lock file is missing or out of date, and doesn't write it`(cli: TaxiCli) {
       FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
-         val (project, _) = cli.gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+         val (project, _) = cli.gitProjectWithRdf(hub) {
             file("rdf/fi.ttl", RDF_PREFIXES + "fi:Bond a owl:Class .")
          }
          val missing = cli.taxi("publish", dir = project, env = token).shouldFail(1)
@@ -270,7 +270,7 @@ class PublishSmokeIT {
    @Test
    fun `won't publish when the lock file is up to date but isn't committed`(cli: TaxiCli) {
       FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
-         val (project, _) = cli.gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+         val (project, _) = cli.gitProjectWithRdf(hub) {
             file("rdf/fi.ttl", RDF_PREFIXES + "fi:Bond a owl:Class .")
          }
          cli.taxi("build", dir = project).shouldSucceed()
@@ -329,7 +329,7 @@ class PublishSmokeIT {
       FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
          val outside = cli.directory.resolve("shared").createDirectories().resolve("fi.ttl")
          outside.writeText(RDF_PREFIXES + "fi:Bond a owl:Class .")
-         val (project, _) = cli.gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+         val (project, _) = cli.gitProjectWithRdf(hub) {
             file("rdf/ontology-import.conf", """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
          }
          Files.createSymbolicLink(project.resolve("rdf/fi.ttl"), outside)
@@ -423,9 +423,18 @@ class PublishSmokeIT {
       }
    }
 
+   /**
+    * A project with RDF files, committed, which depends on the package declaring the annotations on the Taxi
+    * converted from them. The package is installed.
+    */
+   private fun TaxiCli.gitProjectWithRdf(hub: FakeHub, files: ProjectFiles.() -> Unit): Pair<Path, RevCommit> {
+      RdfAnnotationsPackage.installFor(this)
+      return gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""" + "\n" + RdfAnnotationsPackage.DEPENDENCY, files = files)
+   }
+
    /** A project whose RDF files hold [turtle], built once so its lock file is written, and committed */
    private fun TaxiCli.rdfGitProject(hub: FakeHub, turtle: String): Path {
-      val (project, _) = gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+      val (project, _) = gitProjectWithRdf(hub) {
          file("rdf/ontology-import.conf", """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
          file("rdf/fi.ttl", RDF_PREFIXES + turtle)
       }
