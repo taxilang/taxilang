@@ -90,12 +90,13 @@ data class RdfImportProfile(
    val missingDomain: String? = null,
    /**
     * The lock file that records the name given to every term, so later builds keep them.
-    * Relative to the directory holding the profile.
+    * Relative to the directory holding the profile. Its name must end `.lock.json`, and it must be in the RDF
+    * directory or a directory above it inside the project, or it wouldn't be found (see [RdfProjectSettings]).
     */
    val lockFile: String = NameLock.DEFAULT_FILE_NAME,
    /**
-    * When false (the default), `taxi build` fails when the RDF files would remove, rename or change the kind of
-    * a declaration the lock file records.
+    * When false (the default), the project doesn't compile when the RDF files would remove, rename or change the
+    * kind of a declaration the lock file records.
     */
    val allowBreakingChanges: Boolean = false,
    /**

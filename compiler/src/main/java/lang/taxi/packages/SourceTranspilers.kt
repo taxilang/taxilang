@@ -26,13 +26,14 @@ object SourceTranspilers : SourceTranspilerRunner(
 /**
  * Runs [transpilers] over a project's files in other formats (named under `additionalSources` in its `taxi.conf`).
  *
- * Each transpiler is given the files under every key it reads, in one call, and is skipped when there are none.
+ * Each transpiler is given the files under every key it reads, with its settings files, in one call. It's skipped
+ * when there are neither.
  * What it returns is kept in memory, and reused while the project and the content of the files are unchanged.
  * Only the latest result for each transpiler and project is kept.
  *
  * Use [SourceTranspilers], which runs the transpilers on the classpath.
  */
-open class SourceTranspilerRunner(private val transpilers: List<SourceTranspiler>) {
+open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
 
    companion object {
       private const val TAXI_PREFIX = "@taxi/"
@@ -71,12 +72,10 @@ open class SourceTranspilerRunner(private val transpilers: List<SourceTranspiler
 
    /**
     * The files to give a transpiler, and any warnings about finding them.
-    * [files] is empty when there's nothing to convert, though settings files were found.
     */
    private data class FoundFiles(
       val files: List<SourceCode>,
-      val warnings: List<CompilationMessage> = emptyList(),
-      val settingsFiles: List<SourceCode> = emptyList()
+      val warnings: List<CompilationMessage> = emptyList()
    )
 
    private val cache: Cache<CacheKey, CachedResult> = CacheBuilder.newBuilder()
@@ -88,25 +87,13 @@ open class SourceTranspilerRunner(private val transpilers: List<SourceTranspiler
     * holding `taxi.conf`. The settings files a transpiler reads are found in the directories holding the matched
     * files, the directory each glob starts from (before any wildcard), and each directory above them up to the
     * project root.
-    * A key whose glob matches no files is a warning.
+    * A key whose glob matches no files is a warning. Its transpiler is still given any settings files found.
     */
    fun transpile(project: TaxiPackageProject): TranspileResult {
       val projectRoot = project.packageRootPath
       return run(project) { transpiler ->
          if (projectRoot == null) FoundFiles(emptyList()) else readFiles(transpiler, project, projectRoot)
       }
-   }
-
-   /**
-    * The files a project on disk holds for [sourcesType], as its transpiler is given them, for a caller that needs
-    * more from them than the Taxi (such as `taxi build`, which records the names given to RDF terms).
-    * Unlike [transpile], when the glob matches no files, this still gives the settings files.
-    * Empty when the project wasn't loaded from disk, or doesn't name files of this type.
-    */
-   fun files(project: TaxiPackageProject, sourcesType: SourcesType): List<SourceCode> {
-      val projectRoot = project.packageRootPath ?: return emptyList()
-      val transpiler = transpilers.firstOrNull { sourcesType in it.sourcesTypes } ?: return emptyList()
-      return readFiles(transpiler, project, projectRoot).let { it.files.ifEmpty { it.settingsFiles } }
    }
 
    /**
@@ -193,10 +180,7 @@ open class SourceTranspilerRunner(private val transpilers: List<SourceTranspiler
          .distinct()
          .sorted()
          .map { readFile(it) }
-      if (matched.isEmpty()) {
-         return FoundFiles(emptyList(), warnings, settingsFiles)
-      }
-      return FoundFiles(matched.map { readFile(it) } + settingsFiles, warnings, settingsFiles)
+      return FoundFiles(matched.map { readFile(it) } + settingsFiles, warnings)
    }
 
    /**

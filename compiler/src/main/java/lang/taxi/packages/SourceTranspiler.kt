@@ -25,7 +25,8 @@ interface SourceTranspiler {
    /**
     * Whether a file with this name holds settings this transpiler reads, such as `petstore.taxi.conf` for an
     * OpenAPI spec. Settings files are found in the directories holding the project's files of this format,
-    * and in each directory above them up to the project root. They're passed to [transpile] with the other files.
+    * the directory the glob starts from, and each directory above them up to the project root.
+    * They're passed to [transpile] with the other files.
     */
    fun isSettingsFile(fileName: String): Boolean = false
 
@@ -33,7 +34,8 @@ interface SourceTranspiler {
     * Converts [files] to Taxi.
     *
     * [files] holds every file the project names under [sourcesTypes], and the settings files found for them
-    * (see [isSettingsFile]). It's never empty.
+    * (see [isSettingsFile]). It's never empty, but it can hold only settings files, when the project names
+    * no files of this format but has settings files for them.
     *
     * A transpiler works only from the content it's given, and doesn't read the file system. A project's files
     * aren't always on disk, and the result is cached against the content of [files].
@@ -59,10 +61,23 @@ data class TranspileResult(
     * data needs the type's Avro schema, and calling a SOAP service needs its WSDL.
     * Each file is named as the format's converter names it.
     */
-   val sourceMap: SourceMap = SourceMap.EMPTY
+   val sourceMap: SourceMap = SourceMap.EMPTY,
+   /**
+    * Files the transpiler wants written into the project, so that converting the files again gives the same
+    * result, such as the lock file that keeps the names given to RDF terms. Each has its [SourceCode.path] set.
+    * Empty when the project isn't on disk, as there's nowhere to write them.
+    *
+    * Only `taxi build` writes them, once the project compiles without errors. Loading a project anywhere else
+    * doesn't.
+    */
+   val filesToKeep: List<SourceCode> = emptyList()
 ) {
-   operator fun plus(other: TranspileResult) =
-      TranspileResult(sources + other.sources, messages + other.messages, sourceMap.combine(other.sourceMap))
+   operator fun plus(other: TranspileResult) = TranspileResult(
+      sources + other.sources,
+      messages + other.messages,
+      sourceMap.combine(other.sourceMap),
+      filesToKeep + other.filesToKeep
+   )
 
    companion object {
       val EMPTY = TranspileResult(emptyList())

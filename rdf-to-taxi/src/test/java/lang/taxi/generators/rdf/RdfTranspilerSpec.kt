@@ -1,16 +1,18 @@
 package lang.taxi.generators.rdf
 
 import io.kotest.core.spec.style.DescribeSpec
-import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.collections.shouldContain
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspilers
 import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
@@ -18,6 +20,7 @@ import org.taxilang.packagemanager.DependencyFetcher
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.writeText
 
 /**
@@ -78,6 +81,7 @@ class RdfTranspilerSpec : DescribeSpec({
       messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
       document.containsType("acme.fi.Bond") shouldBe true
       document.containsType("acme.party.LegalEntity") shouldBe true
+      sources.filesToKeep.map { it.path } shouldBe listOf(projectRoot.resolve("rdf/${NameLock.DEFAULT_FILE_NAME}"))
    }
 
    it("compiles two projects with RDF files that were loaded separately, keeping one copy of the annotations") {
@@ -103,6 +107,8 @@ class RdfTranspilerSpec : DescribeSpec({
 
       result.messages shouldBe emptyList()
       result.sources.map { it.sourceName } shouldBe listOf("GeneratedFromRdf_0.taxi", RdfAnnotations.SOURCE_NAME)
+      // There's nowhere to write the lock file
+      result.filesToKeep shouldBe emptyList()
       val (messages, document) = Compiler(result.sources).compileWithMessages()
       messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
       document.containsType("acme.fi.Bond") shouldBe true
@@ -119,16 +125,90 @@ class RdfTranspilerSpec : DescribeSpec({
       error.detailMessage shouldContain "Can't read"
    }
 
-   it("warns, on the profile, about terms that need a decision") {
-      val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class ; rdfs:subClassOf fi:Instrument .")
+   it("warns, on the profile, about each term that needs a decision") {
+      val projectRoot = rdfProject(
+         "acme/fi", "acme.fi",
+         "fi:Bond a owl:Class ; rdfs:subClassOf fi:Instrument .\nfi:hasParty a owl:ObjectProperty ."
+      )
 
       val sources = TaxiSourcesLoader.loadPackage(projectRoot)
 
-      val warning = sources.messages.single()
-      warning.severity shouldBe Severity.WARNING
-      warning.sourceName shouldBe SourceNames.normalize(projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").toUri())
-      warning.detailMessage shouldContain "1 things in the RDF files need a decision. Most are settled with a setting in rdf/ontology-import.conf."
-      (warning.line to warning.char) shouldBe (1 to 0)
+      sources.messages.forEach { warning ->
+         warning.severity shouldBe Severity.WARNING
+         warning.sourceName shouldBe SourceNames.normalize(projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").toUri())
+         (warning.line to warning.char) shouldBe (1 to 0)
+      }
+      val messages = sources.messages.map { it.detailMessage }
+      messages shouldHaveSize 2
+      messages.single { it.startsWith("UNDECLARED_TERM: ") } shouldContain "https://ontology.acme.example/fi/Instrument"
+      messages.single { it.startsWith("DOMAIN_MISSING: ") } shouldContain "https://ontology.acme.example/fi/hasParty"
+   }
+
+   it("places a warning about a term on the first RDF file when there's no profile") {
+      val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:hasParty a owl:ObjectProperty .")
+      projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").deleteExisting()
+
+      val messages = TaxiSourcesLoader.loadPackage(projectRoot).messages
+
+      messages.map { it.detailMessage.substringBefore(':') } shouldContain "DOMAIN_MISSING"
+      messages.map { it.sourceName }.toSet() shouldBe setOf(SourceNames.normalize(projectRoot.resolve("rdf/ontology.ttl").toUri()))
+   }
+
+   describe("keeping names stable") {
+      fun lockPath(projectRoot: Path) = projectRoot.resolve("rdf/${NameLock.DEFAULT_FILE_NAME}")
+
+      /**
+       * Loads the project, and writes the lock file it gives, as `taxi build` does.
+       */
+      fun loadAndWriteLock(projectRoot: Path): TaxiPackageSources {
+         val sources = TaxiSourcesLoader.loadPackage(projectRoot)
+         sources.filesToKeep.forEach { it.path!!.writeText(it.content) }
+         return sources
+      }
+
+      it("gives the lock file, with the names given, to keep in the project") {
+         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .")
+
+         val lock = TaxiSourcesLoader.loadPackage(projectRoot).filesToKeep.single()
+
+         lock.path shouldBe lockPath(projectRoot)
+         NameLock.fromJson(lock.content).names.map { it.name } shouldBe listOf("acme.fi.Bond")
+      }
+
+      it("is an error on the lock file when the RDF files remove a name it records, unless the profile allows it") {
+         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .\nfi:Loan a owl:Class .")
+         loadAndWriteLock(projectRoot)
+         projectRoot.resolve("rdf/ontology.ttl").writeText(PREFIXES + "fi:Bond a owl:Class .")
+
+         val error = TaxiSourcesLoader.loadPackage(projectRoot).messages.single()
+
+         error.severity shouldBe Severity.ERROR
+         error.sourceName shouldBe SourceNames.normalize(lockPath(projectRoot).toUri())
+         error.detailMessage shouldBe """
+            The RDF files change names that rdf/ontology-import.lock.json records, which breaks anything that uses them:
+              REMOVED https://ontology.acme.example/fi/Loan acme.fi.Loan (no longer emitted)
+            To build anyway, and record the new names in the lock file, set allowBreakingChanges: true in rdf/ontology-import.conf.
+         """.trimIndent()
+
+         projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").writeText(
+            """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""" + "\nallowBreakingChanges: true"
+         )
+         TaxiSourcesLoader.loadPackage(projectRoot).messages shouldBe emptyList()
+      }
+
+      it("is an error on the lock file when every RDF file is deleted while it records names") {
+         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .")
+         loadAndWriteLock(projectRoot)
+         projectRoot.resolve("rdf/ontology.ttl").deleteExisting()
+
+         val sources = TaxiSourcesLoader.loadPackage(projectRoot)
+
+         sources.sources shouldBe emptyList()
+         val error = sources.messages.single { it.severity == Severity.ERROR }
+         error.sourceName shouldBe SourceNames.normalize(lockPath(projectRoot).toUri())
+         error.detailMessage shouldContain "REMOVED https://ontology.acme.example/fi/Bond acme.fi.Bond"
+         NameLock.fromJson(sources.filesToKeep.single().content).names shouldBe emptyList()
+      }
    }
 
    describe("given files as content") {
@@ -150,17 +230,16 @@ class RdfTranspilerSpec : DescribeSpec({
          (error.line to error.char) shouldBe (1 to 0)
       }
 
-      it("warns when the lock file the profile names wasn't found") {
+      it("is an error on the profile when it names a lock file that wouldn't be found") {
          val profile = profile("""lockFile: "../locks/names.json"""")
 
          val result = transpile(ontology, profile)
 
-         val warning = result.messages.single()
-         warning.severity shouldBe Severity.WARNING
-         warning.sourceName shouldBe profile.sourceName
-         warning.detailMessage shouldContain "names the lock file ../locks/names.json, but it wasn't found"
-         warning.detailMessage shouldContain "won't be kept stable"
-         result.sources.map { it.sourceName } shouldContain "GeneratedFromRdf_0.taxi"
+         val error = result.messages.single()
+         error.severity shouldBe Severity.ERROR
+         error.sourceName shouldBe profile.sourceName
+         error.detailMessage shouldContain "The profile names the lock file ../locks/names.json, which wouldn't be found"
+         result.sources shouldBe emptyList()
       }
 
       it("doesn't warn about a missing lock file when the profile doesn't name one") {

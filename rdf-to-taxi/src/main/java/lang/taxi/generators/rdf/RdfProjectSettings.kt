@@ -26,10 +26,10 @@ import java.nio.file.Path
  *
  * The lock file keeps names stable between versions of the ontology. It's the one the profile names (by default
  * `ontology-import.lock.json`, beside the profile). With no profile, it's `ontology-import.lock.json` in the
- * RDF directory. `taxi build` writes it. Loading a project only reads it.
- * A lock file is only found when its name ends `.lock.json` (see [isSettingsFile]), and it's in the RDF directory,
- * a directory holding RDF files, or one above them up to the project root. One the profile names anywhere else
- * isn't found.
+ * RDF directory. [RdfTranspiler] asks for it to be kept in the project, and `taxi build` writes it.
+ * Loading a project anywhere else only reads it.
+ * Lock files are found by name, so the profile can only name one whose name ends `.lock.json` (see [isSettingsFile]),
+ * in the RDF directory or a directory above it inside the project. Naming any other is an error on the profile.
  *
  * Import the files with `RdfTaxiGenerator(settings.profile, previousLock = settings.lock)`.
  */
@@ -63,7 +63,8 @@ data class RdfProjectSettings(
 
       /**
        * Finds the profile and lock file for [rdfFiles], which are [project]'s, among [settingsFiles].
-       * Throws [RdfImportException], naming the file, when the profile or lock file can't be read.
+       * Throws [RdfImportException], naming the file, when the profile or lock file can't be read, or the profile
+       * names a lock file that wouldn't be found.
        */
       fun find(project: TaxiPackageProject, rdfFiles: List<SourceCode>, settingsFiles: List<SourceCode>): RdfProjectSettings {
          val rdfDirectory = rdfDirectory(project, rdfFiles)
@@ -73,16 +74,44 @@ data class RdfProjectSettings(
             .filter { it.fileName == PROFILE_FILE_NAME && rdfDirectory.toString().startsWith(directoryOf(it).toString()) }
             .maxByOrNull { directoryOf(it).toString().length }
          val profile = profileFile?.let { readProfile(it) } ?: RdfImportProfile()
-         val lockLocation = try {
-            (profileFile?.let { directoryOf(it) } ?: rdfDirectory).resolve(profile.lockFile).normalize()
-         } catch (e: IllegalArgumentException) {
-            // The profile names a lock file that can't be a file name, so it can't be among the files
-            null
-         }
+         val lockLocation = profileFile?.let { lockLocation(project, it, profile, rdfDirectory) }
+            ?: rdfDirectory.resolve(profile.lockFile)
          val lockFile = settingsFiles.firstOrNull { uriOf(it) == lockLocation }
          val lock = lockFile?.let { readLock(it) }
-         val lockPath = lockLocation?.takeIf { it.scheme == "file" }?.let { Path.of(it) }
+         val lockPath = lockLocation.takeIf { it.scheme == "file" }?.let { Path.of(it) }
          return RdfProjectSettings(profile, profileFile, lock, lockFile, lockPath)
+      }
+
+      /**
+       * Where the lock file [profile] names is. Throws [RdfImportException], naming [profileFile], when it wouldn't
+       * be found there: its name doesn't end `.lock.json`, or it isn't in [rdfDirectory] or a directory above it
+       * inside the project.
+       */
+      private fun lockLocation(project: TaxiPackageProject, profileFile: SourceCode, profile: RdfImportProfile, rdfDirectory: URI): URI {
+         val location = try {
+            directoryOf(profileFile).resolve(profile.lockFile).normalize()
+         } catch (e: IllegalArgumentException) {
+            // Not a file name at all
+            null
+         }
+         val directory = location?.resolve(".")?.toString().orEmpty()
+         // Only known when the RDF directory is on disk
+         val projectRoot = project.packageRootPath?.takeIf { rdfDirectory.scheme == "file" }?.let { directoryUri(it).toString() }
+         if (location == null ||
+            !profile.lockFile.endsWith(LOCK_FILE_SUFFIX) ||
+            !rdfDirectory.toString().startsWith(directory) ||
+            (projectRoot != null && !directory.startsWith(projectRoot))
+         ) {
+            val rdfDirectoryName = projectRoot?.let { URI(it).relativize(rdfDirectory).toString() } ?: rdfDirectory.toString()
+            throw RdfImportException(
+               "The profile names the lock file ${profile.lockFile}, which wouldn't be found, so the names given to " +
+                  "RDF terms wouldn't stay the same between builds. A lock file's name must end $LOCK_FILE_SUFFIX, " +
+                  "and it must be in the RDF directory (${rdfDirectoryName.ifEmpty { "the project root" }}) " +
+                  "or a directory above it inside the project.",
+               profileFile.sourceName
+            )
+         }
+         return location
       }
 
       /**
@@ -94,8 +123,7 @@ data class RdfProjectSettings(
          val glob = project.additionalSources[SourcesTypes.RDF]
          // Files given as content, rather than read from disk, can't be matched to a directory on disk
          if (projectRoot != null && glob != null && rdfFiles.all { it.path != null }) {
-            // Written as the directory of a file in it, so it reads the same as the directories of the files given
-            return PathGlob(projectRoot, glob).fixedBaseDirectory.resolve(PROFILE_FILE_NAME).toUri().resolve(".")
+            return directoryUri(PathGlob(projectRoot, glob).fixedBaseDirectory)
          }
          if (rdfFiles.isEmpty()) {
             return null
@@ -104,6 +132,13 @@ data class RdfProjectSettings(
          return URI(rdfFiles.map { directoryOf(it).toString() }
             .reduce { a, b -> a.commonPrefixWith(b).let { it.substring(0, it.lastIndexOf('/') + 1) } })
       }
+
+      /**
+       * A directory on disk as a URI ending in `/`. Written as the directory of a file in it, so it reads the same
+       * as the directories of the files given, whether or not the directory exists.
+       */
+      private fun directoryUri(directory: Path): URI =
+         directory.toAbsolutePath().normalize().resolve(PROFILE_FILE_NAME).toUri().resolve(".")
 
       private fun readProfile(file: SourceCode): RdfImportProfile {
          return try {

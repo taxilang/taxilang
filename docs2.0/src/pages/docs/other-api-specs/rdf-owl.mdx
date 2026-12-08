@@ -303,7 +303,7 @@ missingRange: "https://ontology.acme.example/party/Party"
 | `enums` | Classes to import as enums. Each named individual becomes a constant. |
 | `collapse` | Classes to import as semantic types. Their subclasses become subtypes. |
 | `missingDomain`, `missingRange` | A class to use as the source or target when an object property has no usable domain or range. Without them, such a relationship has no source or no target. |
-| `lockFile` | The lock file, relative to the profile. Defaults to `ontology-import.lock.json`. Its name must end `.lock.json`, and it must be in a directory holding RDF files, or one above them inside the project. Anywhere else, it isn't read. |
+| `lockFile` | The lock file, relative to the profile. Defaults to `ontology-import.lock.json`. Its name must end `.lock.json`, and it must be in the RDF directory or a directory above it inside the project. Anything else is an error, as the lock file wouldn't be found. |
 | `allowBreakingChanges` | `true` lets `taxi build` succeed, and update the lock file, when the RDF files break names the lock file records. `taxi publish` still needs that updated lock file committed in the tagged commit. Defaults to `false`. |
 
 An `enums` or `collapse` entry that isn't in the ontology is an error, so stale entries get noticed.

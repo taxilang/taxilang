@@ -71,7 +71,7 @@ class RdfProjectImportSpec : DescribeSpec({
          projectRoot.resolve(file.sourceName).also { it.parent.createDirectories() }.also { it.writeText(file.content) }
       }
       val onDisk = TaxiPackageLoader.forDirectoryContainingTaxiFile(projectRoot).load()
-      fun import() = RdfProjectImport.of(onDisk, SourceTranspilers.files(onDisk, SourcesTypes.RDF))
+      fun import() = RdfProjectImport.of(onDisk, rdfFilesFound(onDisk))
       val lockPath = import().shouldNotBeNull().settings.lockPath.shouldNotBeNull()
       lockPath shouldBe projectRoot.resolve("rdf/${NameLock.DEFAULT_FILE_NAME}")
       lockPath.writeText(import().shouldNotBeNull().result.lock.toJson())

@@ -33,11 +33,6 @@
          <version>${project.version}</version>
       </dependency>
       <dependency>
-         <groupId>org.taxilang</groupId>
-         <artifactId>rdf-to-taxi</artifactId>
-         <version>${project.version}</version>
-      </dependency>
-      <dependency>
          <groupId>io.kotest</groupId>
          <artifactId>kotest-assertions-core-jvm</artifactId>
          <version>${kotest.version}</version>
@@ -50,6 +45,11 @@
       </dependency>
       <!-- Convert a project's files in other formats (named under additionalSources in taxi.conf) to Taxi
            when it's built. Each provides a lang.taxi.packages.SourceTranspiler -->
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>rdf-to-taxi</artifactId>
+         <version>${project.version}</version>
+      </dependency>
       <dependency>
          <groupId>org.taxilang</groupId>
          <artifactId>avro-to-taxi</artifactId>

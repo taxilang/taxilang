@@ -10,6 +10,7 @@ import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.fileName
 import lang.taxi.packages.nameInProject
 import lang.taxi.sources.SourceCode
+import lang.taxi.utils.PathGlob
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 
@@ -77,9 +78,7 @@ class ProtobufTranspiler : SourceTranspiler {
     */
    private fun sourcesDirectory(project: TaxiPackageProject): Path? {
       val pattern = project.additionalSources[SourcesTypes.PROTOBUF] ?: return null
-      val projectRoot = project.packageRootPath?.toAbsolutePath()?.normalize() ?: return null
-      // The directory part of the pattern, before its first wildcard
-      val directory = pattern.substringBefore('*').substringBefore('?').substringBefore('{').substringBeforeLast('/', "")
-      return projectRoot.resolve(directory).normalize()
+      val projectRoot = project.packageRootPath ?: return null
+      return PathGlob(projectRoot, pattern).fixedBaseDirectory
    }
 }

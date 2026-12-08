@@ -1,23 +1,16 @@
 package lang.taxi.cli.commands
 
-import lang.taxi.CompilationError
 import lang.taxi.Compiler
-import lang.taxi.ErrorCodes
 import lang.taxi.TaxiDocument
 import lang.taxi.cli.CommandFailedException
 import lang.taxi.cli.utils.resultLog
 import lang.taxi.generators.TaxiProjectEnvironment
-import lang.taxi.generators.rdf.RdfImportException
-import lang.taxi.generators.rdf.RdfProjectImport
-import lang.taxi.generators.rdf.RdfProjectSettings
-import lang.taxi.generators.rdf.ReportBucket
 import lang.taxi.messages.Severity
 import lang.taxi.packages.ImporterConfig
-import lang.taxi.packages.SourceTranspilers
-import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
-import lang.taxi.packages.generatedSourceName
+import lang.taxi.packages.TranspileResult
 import org.slf4j.LoggerFactory
 import org.taxilang.packagemanager.DependencyFetcher
 import org.taxilang.packagemanager.PackageManager
@@ -29,135 +22,76 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 import kotlin.io.path.createParentDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
 /**
- * What compiling a project does with the lock file of its RDF files, which records the Taxi name given to each term.
+ * What compiling a project does with the files its transpilers keep in it, such as the lock file that records the
+ * Taxi name given to each RDF term (see [TranspileResult.filesToKeep]).
  */
-enum class LockFileUse {
-   /** Write the names this build gave, once the project compiles. `taxi build` does this */
+enum class KeptFileUse {
+   /** Write the files whose content changed, once the project compiles. `taxi build` does this */
    WRITE,
 
    /**
-    * Fail when the lock file doesn't hold the names this build gives. `taxi publish` does this: taxihub publishes
-    * the files committed under the tag, so the lock file has to be written (by `taxi build`) and committed first.
+    * Fail when a file doesn't hold what this build gives it. `taxi publish` does this: taxihub publishes the files
+    * committed under the tag, so they have to be written (by `taxi build`) and committed first.
     */
    REQUIRE_CURRENT,
 }
 
 private val compileLog = LoggerFactory.getLogger(BuildCommand::class.java)
 
-/** A compiled project. [lockFile] is the lock file of its RDF files, null when it has none */
-data class CompiledProject(val doc: TaxiDocument, val lockFile: Path?)
+/** A compiled project. [keptFiles] are the files its transpilers keep in it */
+data class CompiledProject(val doc: TaxiDocument, val keptFiles: List<Path>)
 
 /**
  * Compiles the project, as `taxi build` and `taxi publish` both do: fetches its dependencies, and prints the
  * compiler's messages. Throws a [CommandFailedException] when the project doesn't compile.
  *
- * When the project has RDF files (named under `@taxi/rdf` in taxi.conf), also:
- * - warns about each term that needs a decision in the import profile
- * - fails when the RDF files break names the lock file records, unless the profile allows breaking changes.
- *   This includes deleting all the RDF files, which removes every name the lock file records.
- * - writes the lock file, or checks that it's up to date, as [lockFile] says
- *
- * Loading the project anywhere else only reads the lock file.
- * The RDF files are converted once: loading the project's sources to compile them uses the same conversion.
+ * Once it compiles, the files the project's transpilers keep in it are written, or checked, as [keptFiles] says.
+ * Loading the project anywhere else only reads them.
  */
-fun compileProject(environment: TaxiProjectEnvironment, lockFile: LockFileUse): CompiledProject {
-   val import = try {
-      val project = environment.project
-      RdfProjectImport.of(project, SourceTranspilers.files(project, SourcesTypes.RDF))
-   } catch (e: RdfImportException) {
-      throw CommandFailedException("Build failed: ${e.message}", cause = e)
-   } ?: return CompiledProject(compileTaxi(environment), lockFile = null)
-   val settings = import.settings
-   // Known, as the project is on disk
-   val lockFilePath = settings.lockPath ?: return CompiledProject(compileTaxi(environment), lockFile = null)
+fun compileProject(environment: TaxiProjectEnvironment, keptFiles: KeptFileUse): CompiledProject {
+   checkSourceRootExists(environment)
+   val (sources, dependencyRoots) = loadSources(environment)
+   val doc = compileTaxi(environment, sources, dependencyRoots)
    val projectRoot = environment.projectRoot.toAbsolutePath().normalize()
    fun describe(path: Path) = projectRoot.relativize(path.toAbsolutePath().normalize())
-   // A profile here would be found, and the lock file would stay where it is
-   val profileFile = describe(settings.profileFile?.path ?: lockFilePath.resolveSibling(RdfProjectSettings.PROFILE_FILE_NAME))
-   val lockFileName = describe(lockFilePath)
-
-   val needsDecision = import.result.report.entries(ReportBucket.NEEDS_DECISION)
-   if (needsDecision.isNotEmpty()) {
-      // The compiler's messages say how many there are, and where they're settled
-      needsDecision.forEach { entry -> compileLog.warn(entry.toText()) }
-   }
-
-   val changes = import.result.changes
-   if (changes != null && changes.breaking && !settings.profile.allowBreakingChanges) {
-      val hint = when (lockFile) {
-         LockFileUse.WRITE -> "To build anyway, and record the new names in the lock file, set allowBreakingChanges: true in $profileFile."
-         LockFileUse.REQUIRE_CURRENT -> "To publish anyway, set allowBreakingChanges: true in $profileFile, run taxi build to record the new names " +
-            "in the lock file, then commit both and tag the commit."
-      }
-      throw CommandFailedException(
-         "Build failed: the RDF files change names that $lockFileName records, which breaks anything that uses them:\n" +
-            changes.changes.filter { it.change.breaking }.joinToString("\n") { change ->
-               val names = listOfNotNull(change.previousName, change.name?.takeIf { it != change.previousName }).joinToString(" -> ")
-               "  ${change.change} ${change.key} $names" + (change.detail?.let { " ($it)" } ?: "")
-            },
-         hint
-      )
-   }
-
-   // The import reports each relationship that no concept takes part in as a decision (eg, DOMAIN_MISSING),
-   // which says how to settle it in the profile. The compiler's warning about it would say the same thing again.
-   val generatedSources = import.result.taxi.indices
-      .mapNotNull { CompilerMessages.sourceFile(environment.project.generatedSourceName("GeneratedFromRdf_$it.taxi")) }
-      .toSet()
-   val reportedAsDecision = { message: CompilationError ->
-      message.errorCode == ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode && CompilerMessages.sourceFile(message) in generatedSources
-   }
-   val doc = compileTaxi(environment, reportedAsDecision)
-   val lock = import.result.lock.toJson()
-   val lockIsCurrent = settings.lockFile?.content == lock
-   if (!lockIsCurrent) {
-      when (lockFile) {
-         LockFileUse.WRITE -> {
-            writeAtomically(lockFilePath, lock)
-            compileLog.info("Wrote the names given to the RDF terms to $lockFileName")
+   val files = sources.filesToKeep.map { file -> checkNotNull(file.path) { "${file.sourceName} has no path to write it to" } to file.content }
+   files.filterNot { (path, content) -> path.exists() && path.readText() == content }.forEach { (path, content) ->
+      when (keptFiles) {
+         KeptFileUse.WRITE -> {
+            writeAtomically(path, content)
+            compileLog.info("Wrote ${describe(path)}")
          }
 
-         LockFileUse.REQUIRE_CURRENT -> {
-            val reason = if (settings.lockFile != null) {
-               "doesn't hold the names the RDF files give now" +
-                  (changes?.changes?.size?.takeIf { it > 0 }?.let { " (${CompilerMessages.counted(it, "change")})" } ?: "")
-            } else {
-               "doesn't exist yet"
-            }
-            throw CommandFailedException(
-               "The lock file $lockFileName $reason. It's what keeps the names of the RDF terms the same between versions, " +
-                  "so it's published with them.",
-               "Run taxi build to write it, then commit it and tag the commit before publishing."
-            )
-         }
+         KeptFileUse.REQUIRE_CURRENT -> throw CommandFailedException(
+            "${describe(path)} ${if (path.exists()) "isn't up to date" else "doesn't exist yet"}. It's kept in the project " +
+               "so the project converts the same way every time, so it's published with it.",
+            "Run taxi build to write it, then commit it and tag the commit before publishing."
+         )
       }
    }
-   return CompiledProject(doc, lockFilePath)
+   return CompiledProject(doc, files.map { it.first })
 }
 
 /**
  * Compiles the project's Taxi, including any converted from its other files, and prints the compiler's messages.
  *
  * Of the messages about a dependency's files, only errors are printed. Its warnings are for whoever maintains it,
- * and there's nothing the project using it can do about them. [reportedElsewhere] picks out messages that
- * say what's already been printed, which are left out too.
+ * and there's nothing the project using it can do about them.
  */
-private fun compileTaxi(
-   environment: TaxiProjectEnvironment,
-   reportedElsewhere: (CompilationError) -> Boolean = { false }
-): TaxiDocument {
-   checkSourceRootExists(environment)
-   val (allMessages, doc, dependencyRoots) = loadSources(environment)
+private fun compileTaxi(environment: TaxiProjectEnvironment, sources: TaxiPackageSources, dependencyRoots: List<Path>): TaxiDocument {
+   val (allMessages, doc) = Compiler(sources).compileWithMessages()
    val (dependencyMessages, projectMessages) = allMessages.partition { message ->
       val file = CompilerMessages.sourceFile(message)
       file != null && dependencyRoots.any { file.startsWith(it) }
    }
-   val hidden = dependencyMessages.filter { it.severity != Severity.ERROR } + projectMessages.filter(reportedElsewhere)
+   val hidden = dependencyMessages.filter { it.severity != Severity.ERROR }
    if (hidden.isNotEmpty()) {
-      compileLog.debug("Not showing ${CompilerMessages.counted(hidden.size, "message")} from dependencies, or already reported")
+      compileLog.debug("Not showing ${CompilerMessages.counted(hidden.size, "message")} from dependencies")
    }
    val messages = allMessages - hidden.toSet()
    messages.forEach { message ->
@@ -196,8 +130,8 @@ private fun checkSourceRootExists(environment: TaxiProjectEnvironment) {
    }
 }
 
-/** The compiler's messages, the compiled document, and the directory of each dependency */
-private data class LoadedSources(val messages: List<CompilationError>, val doc: TaxiDocument, val dependencyRoots: List<Path>)
+/** The project's sources and its dependencies', and the directory of each dependency */
+private data class LoadedSources(val sources: TaxiPackageSources, val dependencyRoots: List<Path>)
 
 private fun loadSources(projectEnvironment: TaxiProjectEnvironment): LoadedSources {
    val project = projectEnvironment.project
@@ -220,8 +154,7 @@ private fun loadSources(projectEnvironment: TaxiProjectEnvironment): LoadedSourc
          e
       )
    }
-   val (messages, doc) = Compiler(taxiProject).compileWithMessages()
-   return LoadedSources(messages, doc, dependencyRoots)
+   return LoadedSources(taxiProject, dependencyRoots)
 }
 
 /**

@@ -2,13 +2,13 @@
 title: Source transpilers in Taxi
 description: Move the loading of a project's Avro, OpenAPI, Protobuf, XSD and WSDL files from Orbital into Taxi, as RDF now does, and cache what they convert to.
 status: proposed
-updated: 2026-12-04
+updated: 2026-12-07
 tags: [packages, additional-sources, language-server, rdf, openapi, avro, caching]
 ---
 
 > [!NOTE]
 > The Taxi side is built: the interface, the cache, a transpiler for each format, the CLI and the language
-> server. The Orbital and taxihub steps ([D-02](#d-02), [S-04](#s-04), steps 4, 5 and 7 of the
+> server. The Orbital and taxihub steps ([D-02](#d-02), [S-04](#s-04), and what's still to do in the
 > [order of work](#order-of-work)) aren't.
 
 ## Summary
@@ -170,7 +170,8 @@ A format's settings files (the RDF profile and name lock, `xsd.taxi.conf`, an Op
 
 A transpiler says which file names are its settings files (`isSettingsFile`). The loader looks for them in
 each directory holding a matched file, and in each directory above it up to the project root, and passes
-them in with the matched files. That's a short, exact list, and it's the list the cache needs
+them in with the matched files. When a glob matches no files but settings files are found, the transpiler
+is still called with those, so RDF can report every name its lock file records as removed. That's a short, exact list, and it's the list the cache needs
 ([C-02](#c-02)). Passing every file under the directory the glob starts from was the other candidate. It
 was turned down because a glob such as `**/*.yaml` starts at the project root, so every file in the
 project would be read and hashed.
@@ -183,7 +184,7 @@ the files as content, which is the one Orbital calls for a pushed package.
 > converters, which is out of scope.
 >
 > - **WSDL** is converted from its path when the project is on disk, so the XSDs it imports are found
->   beside it. A WSDL held only as content is converted if it imports nothing.
+>   beside it. A WSDL held only as content isn't converted: it's an error on the WSDL.
 > - **XSD** imports with a full URL, or listed in `xsdImportOverrides`, are read from there. An import
 >   with a relative location fails, as it does in Orbital today.
 >
@@ -217,6 +218,11 @@ outside this work. Problems with the project as a whole go on `taxi.conf`: a tra
 pattern that matches no files, and a `@taxi/` key nothing reads ([S-03](#s-03)).
 
 Files are read as UTF-8 text. A file in another encoding isn't supported.
+
+A transpiler can also return `filesToKeep`: files it wants written into the project, so the next
+conversion gives the same result. RDF's name lock is the only one. Only `taxi build` writes them, once the
+project compiles without errors, and only when their content changed. The editor, Orbital and plain
+loading only read them. A project that isn't on disk has nowhere to write them, so it gets none.
 
 ### S-03 · A `@taxi/` key with no transpiler is an error
 
@@ -277,9 +283,10 @@ a long time, get the most out of it.
 
 `SourceTranspilers`, which the loader calls, holds the cache.
 
-Caching doesn't yet remove the double conversion in `taxi build`. Its name-lock step gets the RDF files from
-`SourceTranspilers`, but converts them itself, as it needs more than the Taxi: the names to lock, and what
-changed since the last lock. Taking the second conversion out means the cached result keeping those too.
+`taxi build` converts each file once, through the loader. It used to convert RDF a second time for the
+name lock. Now everything the build needed from that is in the `TranspileResult`: breaking name changes
+are an error on the lock file, each term needing a decision is a warning, and the lock file is one of the
+result's `filesToKeep` ([S-02](#s-02)). The build loads, compiles, then writes those files.
 
 ### C-02 · The cache key is what the transpiler read
 
@@ -376,20 +383,20 @@ Done, in Taxi:
 3. **The formats** ([D-01](#d-01)): Avro, Protobuf, OpenAPI, XSD and WSDL, each with transpiler tests and
    a CLI smoke test ([H-01](#h-01)).
 4. **Orbital removed from the language server** ([H-02](#h-02)).
+5. **One conversion in `taxi build`** ([C-01](#c-01)). RDF's name lock, breaking changes and terms
+   needing a decision come back in the `TranspileResult`, so the build only loads and compiles.
 
 Still to do:
 
-1. **Take out the double conversion in `taxi build`** ([C-01](#c-01)). The build gets the RDF files from
-   `SourceTranspilers`, but converts them itself for the name lock, and the loader converts them again.
-2. **Make the registry sync write `<spec>.taxi.conf`** ([S-04](#s-04)) and delete
+1. **Make the registry sync write `<spec>.taxi.conf`** ([S-04](#s-04)) and delete
    `RegistryManifestOpenApiSpecProvider`. In Orbital.
-3. **Remove the ported loaders from Orbital** ([D-02](#d-02)), and call `SourceTranspilers` for packages
+2. **Remove the ported loaders from Orbital** ([D-02](#d-02)), and call `SourceTranspilers` for packages
    pushed as content, which brings back what vyne!2531 drops. This has to land with the Taxi upgrade:
    once Orbital is on a Taxi that reads the `@orbital/` keys, its own loaders would convert the same
    files a second time.
-4. **Add every converter to the taxihub worker** ([H-01](#h-01)). Until then taxihub rejects a package
+3. **Add every converter to the taxihub worker** ([H-01](#h-01)). Until then taxihub rejects a package
    that uses a `@taxi/` key, with the error from [S-03](#s-03).
-5. **Decide on the disk cache** ([C-04](#c-04)).
+4. **Decide on the disk cache** ([C-04](#c-04)).
 
 Until Orbital's loaders are removed there are two ways of loading these files. That's acceptable only
 while the move is under way.

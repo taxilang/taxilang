@@ -24,6 +24,18 @@ data class PathGlob(val basePath: Path, val glob: String) {
             .normalize()
       }
 
+   /**
+    * Whether [relativePath], a path from [basePath], matches the glob.
+    * In Java, `rdf/**/*.ttl` only matches files in a directory below `rdf/`, so not `rdf/a.ttl`.
+    * Here it does: a path also matches when it matches the glob without its first `**` and the `/` after it.
+    */
+   fun matches(relativePath: Path): Boolean = matchers.any { it.matches(relativePath) }
+
+   private val matchers by lazy {
+      listOfNotNull(glob, glob.replaceFirst("**/", "").takeIf { it != glob })
+         .map { FileSystems.getDefault().getPathMatcher("glob:$it") }
+   }
+
    companion object {
       private const val WILDCARD_CHARACTERS = "*?[{"
 
@@ -90,10 +102,6 @@ data class PathGlob(val basePath: Path, val glob: String) {
 
       fun <T> mapEachDirectoryEntry(action: (Path) -> T): Map<Path, T> {
          val result = mutableMapOf<Path, T>()
-         val expandedGlob = expandGlobWithBaseDirectory(glob)
-
-         val pathMatcher = FileSystems.getDefault().getPathMatcher("glob:$expandedGlob")
-
          Files.walk(basePath)
             .filter { path ->
                val relativePath = basePath.relativize(path)
@@ -101,8 +109,7 @@ data class PathGlob(val basePath: Path, val glob: String) {
                if (relativePath.toString().contains("node_modules")) {
                   return@filter false
                }
-               val matches = pathMatcher.matches(relativePath)
-               matches
+               matches(relativePath)
             }
             .forEach { path ->
                try {

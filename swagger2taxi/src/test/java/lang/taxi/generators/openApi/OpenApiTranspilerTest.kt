@@ -11,6 +11,7 @@ import lang.taxi.compiled
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.generatedSourceName
 import lang.taxi.sources.SourceCode
 import org.junit.jupiter.api.Test
@@ -77,6 +78,11 @@ components:
    @Test
    fun `is found on the classpath`() {
       ServiceLoader.load(SourceTranspiler::class.java).map { it::class }.shouldContain(OpenApiTranspiler::class)
+   }
+
+   @Test
+   fun `gives nothing, and no errors, when given only settings files`() {
+      transpiler.transpile(project, listOf(petstoreSettings("defaultNamespace: com.acme.pets"))) shouldBe TranspileResult.EMPTY
    }
 
    @Test

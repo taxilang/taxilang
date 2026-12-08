@@ -102,7 +102,8 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
             (projectSources.sources + dependencySources).distinct(),
             readme,
             projectSources.messages,
-            projectSources.sourceMap
+            projectSources.sourceMap,
+            projectSources.filesToKeep
          )
       }
 

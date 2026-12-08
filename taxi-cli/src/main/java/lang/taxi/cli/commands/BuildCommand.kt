@@ -21,7 +21,7 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
    override val name = "build"
 
    override fun execute(environment: TaxiProjectEnvironment) {
-      val doc = compileProject(environment, LockFileUse.WRITE).doc
+      val doc = compileProject(environment, KeptFileUse.WRITE).doc
 
       val processorsFromPlugins = collectProcessorsFromPlugins()
       val generators = pluginManager.declaredPlugins.filterIsInstance<ModelGenerator>()

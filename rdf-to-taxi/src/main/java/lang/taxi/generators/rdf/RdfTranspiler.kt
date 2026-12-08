@@ -7,10 +7,10 @@ import lang.taxi.packages.SourcesType
 import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TranspileResult
-import lang.taxi.packages.fileName
 import lang.taxi.packages.generatedSourceName
 import lang.taxi.packages.nameInProject
 import lang.taxi.sources.SourceCode
+import lang.taxi.types.SourceNames
 
 /**
  * Converts the RDF files a project names under `@taxi/rdf` (see [RdfProjectImport]) to Taxi, so they compile
@@ -19,11 +19,16 @@ import lang.taxi.sources.SourceCode
  * Each generated source is named `GeneratedFromRdf_<n>.taxi`, in the project's source directory. The declarations
  * of the annotations the generated Taxi uses come with them, named [RdfAnnotations.SOURCE_NAME].
  *
- * Nothing is written to disk. `taxi build` also lists the terms that need a decision, and updates the lock file.
+ * For a project on disk, the lock file, holding the names this conversion gave, is returned to be kept in the
+ * project (see [TranspileResult.filesToKeep]). `taxi build` writes it. Nothing is written here.
  *
- * A file that can't be read is an error on that file. The files must be UTF-8: an RDF/XML file that declares
- * another encoding is an error. Terms that need a decision in the import profile are a warning, not an error,
- * as is a lock file the profile names that wasn't found among the files (see [RdfProjectSettings]).
+ * Problems are returned as messages:
+ * - A file that can't be read is an error on that file. The files must be UTF-8: an RDF/XML file that declares
+ *   another encoding is an error.
+ * - Removing, renaming or changing the kind of a declaration the lock file records is an error on the lock file,
+ *   unless the profile sets `allowBreakingChanges`. This includes deleting every RDF file while the lock file
+ *   remains. As the lock file is only written when the project compiles, it stays as it was.
+ * - Each term that needs a decision is a warning, on the profile, or on the first RDF file when there's no profile.
  */
 class RdfTranspiler : SourceTranspiler {
    override val sourcesTypes: List<SourcesType> = listOf(SourcesTypes.RDF)
@@ -36,27 +41,51 @@ class RdfTranspiler : SourceTranspiler {
       } catch (e: RdfImportException) {
          val sourceName = e.fileName ?: files.first().sourceName
          return TranspileResult(emptyList(), listOf(CompilationMessage(e.location, e.message.orEmpty(), sourceName, Severity.ERROR)))
+      } ?: return TranspileResult.EMPTY
+      val sources = if (import.files.isEmpty()) emptyList() else {
+         import.result.taxi.mapIndexed { index, taxi ->
+            SourceCode(project.generatedSourceName("GeneratedFromRdf_$index.taxi"), taxi)
+         } + SourceCode(RdfAnnotations.SOURCE_NAME, RdfAnnotations.taxi)
       }
-      if (import == null || import.files.isEmpty()) {
-         return TranspileResult.EMPTY
+      val lockFile = import.settings.lockPath?.let { path ->
+         SourceCode(SourceNames.normalize(path.toUri()), import.result.lock.toJson(), path)
       }
-      val sources = import.result.taxi.mapIndexed { index, taxi ->
-         SourceCode(project.generatedSourceName("GeneratedFromRdf_$index.taxi"), taxi)
-      } + SourceCode(RdfAnnotations.SOURCE_NAME, RdfAnnotations.taxi)
-      return TranspileResult(sources, needsDecisionWarning(project, import) + lockNotFoundWarning(import.settings))
+      return TranspileResult(
+         sources,
+         needsDecisionWarnings(import) + breakingChangesError(project, import),
+         filesToKeep = listOfNotNull(lockFile)
+      )
    }
 
-   private fun needsDecisionWarning(project: TaxiPackageProject, import: RdfProjectImport): List<CompilationMessage> {
-      val needsDecision = import.result.report.entries(ReportBucket.NEEDS_DECISION).size
-      if (needsDecision == 0) {
+   private fun needsDecisionWarnings(import: RdfProjectImport): List<CompilationMessage> {
+      val sourceName = (import.settings.profileFile ?: import.files.firstOrNull())?.sourceName
+      return import.result.report.entries(ReportBucket.NEEDS_DECISION).map { entry ->
+         CompilationMessage(1, 0, entry.toText(), sourceName, Severity.WARNING)
+      }
+   }
+
+   /**
+    * One error, on the lock file, listing the changes to names it records that break anything using them.
+    */
+   private fun breakingChangesError(project: TaxiPackageProject, import: RdfProjectImport): List<CompilationMessage> {
+      val settings = import.settings
+      val breaking = import.result.changes?.changes.orEmpty().filter { it.change.breaking }
+      val lockFile = settings.lockFile
+      if (breaking.isEmpty() || lockFile == null || settings.profile.allowBreakingChanges) {
          return emptyList()
+      }
+      val changes = breaking.joinToString("\n") { change ->
+         val names = listOfNotNull(change.previousName, change.name?.takeIf { it != change.previousName }).joinToString(" -> ")
+         "  ${change.change} ${change.key} $names" + (change.detail?.let { " ($it)" } ?: "")
       }
       return listOf(CompilationMessage(
          1, 0,
-         "$needsDecision things in the RDF files need a decision. Most are settled with a setting in " +
-            "${profileName(project, import.settings)}. `taxi build` lists them.",
-         (import.settings.profileFile ?: import.files.first()).sourceName,
-         Severity.WARNING
+         "The RDF files change names that ${project.nameInProject(lockFile)} records, which breaks anything that uses them:\n" +
+            changes + "\n" +
+            "To build anyway, and record the new names in the lock file, set allowBreakingChanges: true in " +
+            "${profileName(project, settings)}.",
+         lockFile.sourceName,
+         Severity.ERROR
       ))
    }
 
@@ -71,24 +100,5 @@ class RdfTranspiler : SourceTranspiler {
          return RdfProjectSettings.PROFILE_FILE_NAME
       }
       return root.relativize(expected).joinToString("/")
-   }
-
-   /**
-    * A lock file the profile names itself, that wasn't among the files. Without a profile, or with the default
-    * lock file, a missing lock file is normal: there isn't one until `taxi build` first writes it.
-    */
-   private fun lockNotFoundWarning(settings: RdfProjectSettings): List<CompilationMessage> {
-      val profileFile = settings.profileFile
-      if (profileFile == null || settings.lockFile != null || settings.profile.lockFile == NameLock.DEFAULT_FILE_NAME) {
-         return emptyList()
-      }
-      return listOf(CompilationMessage(
-         1, 0,
-         "The import profile names the lock file ${settings.profile.lockFile}, but it wasn't found. Lock files are " +
-            "looked for in the directories holding the RDF files and those above them up to the project root, " +
-            "and their names must end .lock.json. Without it, the names given to RDF terms won't be kept stable.",
-         profileFile.sourceName,
-         Severity.WARNING
-      ))
    }
 }

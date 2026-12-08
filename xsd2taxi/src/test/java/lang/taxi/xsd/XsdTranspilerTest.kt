@@ -14,6 +14,7 @@ import lang.taxi.Compiler
 import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.packages.TranspileResult
 import lang.taxi.packages.generatedSourceName
 import lang.taxi.sources.SourceCode
 import java.nio.file.Paths
@@ -47,6 +48,11 @@ class XsdTranspilerTest : DescribeSpec({
          transpiler.isSettingsFile("xsd.taxi.conf") shouldBe true
          transpiler.isSettingsFile("orders.xsd") shouldBe false
          transpiler.isSettingsFile("orders.taxi.conf") shouldBe false
+      }
+
+      it("gives nothing, and no errors, when given only settings files") {
+         transpiler.transpile(project, listOf(SourceCode("schemas/xsd.taxi.conf", "defaultModelModifiers = []"))) shouldBe
+            TranspileResult.EMPTY
       }
 
       it("converts an XSD given as content only, and the generated Taxi compiles") {

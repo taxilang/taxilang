@@ -5,7 +5,8 @@ import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import lang.taxi.packages.SourceTranspilers
+import io.kotest.matchers.string.shouldContain
+import lang.taxi.types.SourceNames
 import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
@@ -87,6 +88,18 @@ class RdfProjectSettingsSpec : DescribeSpec({
          exception.fileName shouldBe broken.sourceName
       }
 
+      listOf("names.json", "locks/names.lock.json", "../other/names.lock.json").forEach { lockFile ->
+         it("is an error on the profile when it names a lock file that wouldn't be found ($lockFile)") {
+            val naming = profile.copy(content = "lockFile: \"$lockFile\"")
+
+            val exception = shouldThrow<RdfImportException> { RdfProjectSettings.find(project, rdfFiles, listOf(naming)) }
+
+            exception.fileName shouldBe naming.sourceName
+            exception.message shouldContain "The profile names the lock file $lockFile, which wouldn't be found"
+            exception.message shouldContain "A lock file's name must end .lock.json, and it must be in the RDF directory (rdf/fi/) or a directory above it inside the project."
+         }
+      }
+
       it("uses the default profile when there are no RDF files") {
          val settings = RdfProjectSettings.find(project, emptyList(), listOf(profile))
 
@@ -103,7 +116,7 @@ class RdfProjectSettingsSpec : DescribeSpec({
          projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0\nadditionalSources: { \"@taxi/rdf\" = \"$glob\" }")
          files.forEach { file -> projectRoot.resolve(file).also { it.parent.createDirectories() }.writeText(turtle) }
          val project = TaxiPackageLoader.forDirectoryContainingTaxiFile(projectRoot).load()
-         val found = SourceTranspilers.files(project, SourcesTypes.RDF).partition { RdfProjectSettings.isSettingsFile(it.fileName) }
+         val found = rdfFilesFound(project).partition { RdfProjectSettings.isSettingsFile(it.fileName) }
          return projectRoot to RdfProjectSettings.find(project, found.second, found.first)
       }
 
@@ -139,6 +152,28 @@ class RdfProjectSettingsSpec : DescribeSpec({
          val (_, settings) = settingsOf("rdf/**/*.ttl", "rdf/fi/fi.ttl", parent = projectRoot)
 
          settings.profileFile.shouldNotBeNull().path shouldBe profileFile
+      }
+
+      it("is an error on the profile when it names a lock file outside the project") {
+         val projectRoot = Files.createTempDirectory("rdf-project").toRealPath()
+         projectRoot.resolve(RdfProjectSettings.PROFILE_FILE_NAME).writeText("lockFile: \"../names.lock.json\"")
+
+         val exception = shouldThrow<RdfImportException> { settingsOf("rdf/*.ttl", "rdf/fi.ttl", parent = projectRoot) }
+
+         exception.fileName shouldBe SourceNames.normalize(projectRoot.resolve(RdfProjectSettings.PROFILE_FILE_NAME).toUri())
+         exception.message shouldContain "it must be in the RDF directory (rdf/) or a directory above it inside the project"
+      }
+
+      it("finds a lock file the profile names in a directory above the RDF directory") {
+         val projectRoot = Files.createTempDirectory("rdf-project").toRealPath()
+         projectRoot.resolve("rdf").createDirectories().resolve(RdfProjectSettings.PROFILE_FILE_NAME)
+            .writeText("lockFile: \"../names.lock.json\"")
+         projectRoot.resolve("names.lock.json").writeText(NameLock().toJson())
+
+         val (_, settings) = settingsOf("rdf/*.ttl", "rdf/fi.ttl", parent = projectRoot)
+
+         settings.lockFile.shouldNotBeNull().path shouldBe projectRoot.resolve("names.lock.json")
+         settings.lockPath shouldBe projectRoot.resolve("names.lock.json")
       }
 
       it("uses the directory of a glob that names one file") {

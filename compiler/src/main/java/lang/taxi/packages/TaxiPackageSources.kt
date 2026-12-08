@@ -17,5 +17,10 @@ data class TaxiPackageSources(
     * The file each type and service converted from another format came from, for the project and its dependencies
     * (see [TranspileResult.sourceMap]).
     */
-   val sourceMap: SourceMap = SourceMap.EMPTY
+   val sourceMap: SourceMap = SourceMap.EMPTY,
+   /**
+    * Files the project's transpilers want written into the project (see [TranspileResult.filesToKeep]).
+    * Only the project's own: a dependency's files are never written.
+    */
+   val filesToKeep: List<SourceCode> = emptyList()
 )

@@ -21,10 +21,12 @@ import kotlin.io.path.writeText
 
 /**
  * A transpiler for `.fake` files, which records the files it was given, and turns each into a model named after it.
+ * Given [fileToKeep], it asks for a file of that name to be kept in the project root, listing the models.
  */
 private class FakeTranspiler(
    override val sourcesTypes: List<SourcesType> = listOf("@taxi/fake", "@orbital/fake"),
-   private val failure: Exception? = null
+   private val failure: Exception? = null,
+   private val fileToKeep: String? = null
 ) : SourceTranspiler {
    val calls = mutableListOf<List<SourceCode>>()
 
@@ -35,9 +37,11 @@ private class FakeTranspiler(
       if (failure != null) throw failure
       val fakeFiles = files.filter { it.sourceName.endsWith(".fake") }
       val models = fakeFiles.map { "model ${it.content.trim()} {}" }
+      val keptPath = fileToKeep?.let { project.packageRootPath?.resolve(it) }
       return TranspileResult(
          listOf(SourceCode(project.generatedSourceName("Fake.taxi"), models.joinToString("\n"))),
-         sourceMap = SourceMap(fakeFiles.associate { it.content.trim() to listOf(it.fileName) }, emptyMap())
+         sourceMap = SourceMap(fakeFiles.associate { it.content.trim() to listOf(it.fileName) }, emptyMap()),
+         filesToKeep = listOfNotNull(keptPath?.let { SourceCode(it.toString(), models.joinToString("\n"), it) })
       )
    }
 }
@@ -124,8 +128,8 @@ class SourceTranspilersSpec : DescribeSpec({
          transpiler.calls.single().map { it.content } shouldBe listOf("Order", "Customer")
       }
 
-      it("doesn't call the transpiler when no files match, and warns about the key") {
-         val root = project(""" "@taxi/fake" = "fake/*.fake" """, "fake.conf" to "settings only")
+      it("doesn't call the transpiler when no files or settings files match, and warns about the key") {
+         val root = project(""" "@taxi/fake" = "fake/*.fake" """, "other/fake.conf" to "not found")
          val transpiler = FakeTranspiler()
 
          val result = SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
@@ -136,6 +140,23 @@ class SourceTranspilersSpec : DescribeSpec({
          message.severity shouldBe Severity.WARNING
          message.sourceName shouldBe sourceName(root.resolve("taxi.conf"))
          message.detailMessage shouldBe "taxi.conf names @taxi/fake files (fake/*.fake), but none were found."
+      }
+
+      it("gives the transpiler its settings files when no files match, and warns about the key") {
+         val root = project(
+            """ "@taxi/fake" = "fake/*.fake" """,
+            "fake.conf" to "at the root",
+            "fake/fake.conf" to "in the directory the glob starts from"
+         )
+         val transpiler = FakeTranspiler()
+
+         val result = SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
+
+         transpiler.calls.single().map { it.sourceName } shouldBe listOf(
+            sourceName(root.resolve("fake.conf")),
+            sourceName(root.resolve("fake/fake.conf"))
+         )
+         result.messages.single().detailMessage shouldBe "taxi.conf names @taxi/fake files (fake/*.fake), but none were found."
       }
 
       it("warns about a key that matches nothing, while converting the files of another") {
@@ -156,19 +177,31 @@ class SourceTranspilersSpec : DescribeSpec({
          result shouldBe TranspileResult.EMPTY
       }
 
-      listOf("[", "{v1,v2}/**/*.fake").forEach { glob ->
-         it("turns a glob that can't be read ($glob) into an error on taxi.conf") {
-            val root = project(""" "@taxi/fake" = "$glob" """, "v1/Order.fake" to "Order")
-            val transpiler = FakeTranspiler()
+      it("turns a glob that can't be read into an error on taxi.conf") {
+         val root = project(""" "@taxi/fake" = "[" """, "v1/Order.fake" to "Order")
+         val transpiler = FakeTranspiler()
 
-            val result = SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
+         val result = SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
 
-            transpiler.calls.shouldBeEmpty()
-            val message = result.messages.single()
-            message.severity shouldBe Severity.ERROR
-            message.sourceName shouldBe sourceName(root.resolve("taxi.conf"))
-            message.detailMessage shouldStartWith "Couldn't read the @taxi/fake files in acme/fake/0.1.0: "
-         }
+         transpiler.calls.shouldBeEmpty()
+         val message = result.messages.single()
+         message.severity shouldBe Severity.ERROR
+         message.sourceName shouldBe sourceName(root.resolve("taxi.conf"))
+         message.detailMessage shouldStartWith "Couldn't read the @taxi/fake files in acme/fake/0.1.0: "
+      }
+
+      it("matches a glob with a group of directories before **") {
+         val root = project(
+            """ "@taxi/fake" = "{v1,v2}/**/*.fake" """,
+            "v1/Order.fake" to "Order", "v2/deep/Trade.fake" to "Trade", "v3/Other.fake" to "Other"
+         )
+         val transpiler = FakeTranspiler()
+
+         val result = SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
+
+         result.messages.shouldBeEmpty()
+         transpiler.calls.single().map { it.sourceName } shouldBe
+            listOf(sourceName(root.resolve("v1/Order.fake")), sourceName(root.resolve("v2/deep/Trade.fake")))
       }
 
       it("removes a byte order mark from the start of a file") {
@@ -305,6 +338,18 @@ class SourceTranspilersSpec : DescribeSpec({
 
       result.sourceMap.getSourceFileNameForType("A") shouldBe listOf("a.fake")
       result.sourceMap.getSourceFileNameForType("B") shouldBe listOf("b.fake")
+   }
+
+   it("keeps the files each transpiler wants kept in the project") {
+      val root = project(""" "@taxi/fake" = "one/*.fake", "@taxi/other" = "two/*.fake" """, "one/a.fake" to "A", "two/b.fake" to "B")
+      val transpilers = listOf(FakeTranspiler(fileToKeep = "one.lock"), FakeTranspiler(listOf("@taxi/other"), fileToKeep = "two.lock"))
+
+      val result = SourceTranspilerRunner(transpilers).transpile(load(root))
+
+      result.filesToKeep.map { it.path to it.content } shouldBe listOf(
+         root.resolve("one.lock") to "model A {}",
+         root.resolve("two.lock") to "model B {}"
+      )
    }
 
    it("reports the messages from loading when the sources are compiled") {

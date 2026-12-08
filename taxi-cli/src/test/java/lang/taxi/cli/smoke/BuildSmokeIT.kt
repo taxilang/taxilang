@@ -130,11 +130,22 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `creates the directory of the lock file the profile names`(cli: TaxiCli) {
+   fun `writes the lock file only when the names change, saying so`(cli: TaxiCli) {
+      val project = rdfProject(cli, "fi:Bond a owl:Class .")
+      cli.taxi("build", dir = project).shouldSucceed().output.shouldContain("Wrote rdf/ontology-import.lock.json")
+      cli.taxi("build", dir = project).shouldSucceed().output.shouldNotContain("Wrote rdf/ontology-import.lock.json")
+   }
+
+   @Test
+   fun `a profile naming a lock file that wouldn't be found fails the build, naming the profile`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"locks/names.lock.json\"")
-      cli.taxi("build", dir = project).shouldSucceed()
-      project.resolve("rdf/locks/names.lock.json").shouldExist()
+      val result = cli.taxi("build", dir = project).shouldFail(1)
+      result.stderr.shouldContain(
+         "rdf/ontology-import.conf:1:1: error: The profile names the lock file locks/names.lock.json, which wouldn't be found"
+      )
+      result.stderr.shouldContain("it must be in the RDF directory (rdf/) or a directory above it inside the project.")
+      project.resolve("rdf/locks").shouldNotExist()
    }
 
    @Test
@@ -152,7 +163,9 @@ class BuildSmokeIT {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText("namespaces { broken")
       val result = cli.taxi("build", dir = project).shouldFail(1)
-      result.stderr.shouldContain("Build failed: Can't read the import profile")
+      result.stderr.shouldContain(Regex("rdf/ontology-import.conf:\\d+:\\d+: error: Can't read the import profile"))
+      result.stderr.split("Can't read the import profile").size.shouldBe(2)
+      result.stderr.trim().lines().last().shouldBe("Build failed: 1 error")
       result.stderr.shouldNotContain("--debug")
    }
 
@@ -161,7 +174,7 @@ class BuildSmokeIT {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\ndefaultNamespace: \${SMOKE_SECRET}")
       val result = cli.taxi("build", dir = project, env = mapOf("SMOKE_SECRET" to "s3cr3t")).shouldFail(1)
-      result.stderr.shouldContain("Build failed: Can't read the import profile")
+      result.stderr.shouldContain("rdf/ontology-import.conf:1:1: error: Can't read the import profile")
       result.output.shouldNotContain("s3cr3t")
 
       project.resolve("rdf/ontology-import.conf").writeText("include file(\"${project.resolve("taxi.conf")}\")")
@@ -186,6 +199,7 @@ class BuildSmokeIT {
 
       project.resolve("rdf/fi.ttl").writeText(PREFIXES + "fi:Bond a owl:Class .")
       val result = cli.taxi("build", dir = project).shouldFail(1)
+      result.stderr.shouldContain("rdf/ontology-import.lock.json:1:1: error: The RDF files change names that rdf/ontology-import.lock.json records")
       result.stderr.shouldContain("REMOVED https://ontology.acme.example/fi/Loan acme.fi.Loan")
       result.stderr.shouldContain("set allowBreakingChanges: true in rdf/ontology-import.conf")
       project.resolve("rdf/ontology-import.lock.json").text().shouldBe(lockBefore)
@@ -241,10 +255,9 @@ class BuildSmokeIT {
    fun `warns about each RDF term that needs a decision`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .\nfi:hasParty a owl:ObjectProperty .\nfi:hasCode a owl:DatatypeProperty .")
       val result = cli.taxi("build", dir = project).shouldSucceed()
-      result.stderr.shouldContain("2 things in the RDF files need a decision. Most are settled with a setting in rdf/ontology-import.conf.")
-      result.stderr.shouldContain("DOMAIN_MISSING: An object property with no usable domain")
+      result.stderr.shouldContain("rdf/ontology-import.conf:1:1: warning: DOMAIN_MISSING: An object property with no usable domain")
       result.stderr.shouldContain("https://ontology.acme.example/fi/hasParty")
-      result.stderr.shouldContain("RANGE_MISSING: ")
+      result.stderr.shouldContain("rdf/ontology-import.conf:1:1: warning: RANGE_MISSING: ")
       result.stderr.shouldContain("https://ontology.acme.example/fi/hasCode")
       // DOMAIN_MISSING already says no concept takes part in hasParty, so the compiler's warning isn't shown too
       result.stderr.shouldNotContain("No concept takes part in relationship")
@@ -410,7 +423,10 @@ class BuildSmokeIT {
       reason = "the native binary can't convert a WSDL (it can't compile the classes generated for it), so the build fails"
    )
    fun `a WSDL fails the build on the native binary, naming the WSDL`(cli: TaxiCli) {
-      val result = cli.taxi("build", dir = cli.sample("wsdl"))
+      val project = cli.sample("wsdl")
+      // The sample's taxi.conf names src/ as its source directory
+      project.resolve("src").createDirectories()
+      val result = cli.taxi("build", dir = project)
       result.exitCode.shouldNotBeNull().shouldNotBe(0)
       result.output.shouldContain("CountryInfoService.wsdl")
    }
