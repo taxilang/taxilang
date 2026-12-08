@@ -6,7 +6,10 @@ import org.eclipse.jgit.transport.CredentialItem
 import org.eclipse.jgit.transport.CredentialsProvider
 import org.eclipse.jgit.transport.URIish
 import java.io.IOException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * Gives git dependencies the credentials `git clone` would use, from git's own credential helper
@@ -47,10 +50,19 @@ class GitCredentialHelper(private val environment: Map<String, String> = emptyMa
    /**
     * The credentials git has for [uri]'s host, or null when it has none (or git can't be run).
     * Only asked for http and https URLs: ssh uses the user's keys.
+    *
+    * Null, without asking git, when a part of [uri] holds a line break or a null character (eg: `%0A` in the path).
+    * git reads its question one line at a time, so that part could name another host, and git would give that
+    * host's credentials, to be sent to [uri].
     */
    fun credentials(uri: URIish): Credentials? {
       val scheme = uri.scheme?.lowercase()
       if (scheme != "https" && scheme != "http") return null
+      val parts = listOfNotNull(uri.scheme, uri.host, uri.path, uri.user)
+      if (parts.any { part -> part.any { it == '\n' || it == '\r' || it == '\u0000' } }) {
+         log().debug("Not asking git for credentials for a URL with a line break in it")
+         return null
+      }
       val request = buildString {
          append("protocol=$scheme\n")
          append("host=${uri.host}${if (uri.port > 0) ":${uri.port}" else ""}\n")
@@ -76,16 +88,23 @@ class GitCredentialHelper(private val environment: Map<String, String> = emptyMa
                environment().putAll(this@GitCredentialHelper.environment)
             }
             .start()
+         // Read while git runs, so waiting for it can time out even when it never closes its output
+         val output = CompletableFuture.supplyAsync { process.inputStream.bufferedReader().use { it.readText() } }
          process.outputStream.use { it.write(request.toByteArray()) }
-         val output = process.inputStream.bufferedReader().use { it.readText() }
          if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             process.destroyForcibly()
             log().debug("git credential fill didn't finish within $TIMEOUT_SECONDS seconds")
             return null
          }
-         if (process.exitValue() == 0) output else null
+         if (process.exitValue() == 0) output.get(TIMEOUT_SECONDS, TimeUnit.SECONDS) else null
       } catch (e: IOException) {
          log().debug("Couldn't run git to find credentials: ${e.message}")
+         null
+      } catch (e: ExecutionException) {
+         log().debug("Couldn't read git's credentials: ${e.message}")
+         null
+      } catch (e: TimeoutException) {
+         log().debug("git's credentials couldn't be read within $TIMEOUT_SECONDS seconds")
          null
       }
    }

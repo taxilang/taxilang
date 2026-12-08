@@ -1,6 +1,7 @@
 package org.taxilang.packagemanager.repository.git
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import org.eclipse.jgit.transport.CredentialItem
 import org.eclipse.jgit.transport.URIish
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -57,6 +58,19 @@ class GitCredentialHelperTest {
    @Test
    fun `has no credentials for a host git has none for, and doesn't ask for them`() {
       helper().credentials(URIish("https://other.example/acme/orders.git")) shouldBe null
+   }
+
+   @Test
+   fun `has no credentials for a URL whose parts hold a line break, which would ask git about another host`() {
+      // URIish decodes %0A, so the path holds a line that names another host
+      val inPath = URIish("https://evil.example/x%0Ahost=git.acme.example%0Afoo=.git")
+      inPath.path shouldContain "\nhost=git.acme.example\n"
+      val inUser = URIish("https://bob%0Ahost=git.acme.example@evil.example/x.git")
+      inUser.user shouldContain "\nhost=git.acme.example"
+
+      helper().credentials(inPath) shouldBe null
+      helper().credentials(inUser) shouldBe null
+      helper().get(inPath, CredentialItem.Username(), CredentialItem.Password()) shouldBe false
    }
 
    @Test
