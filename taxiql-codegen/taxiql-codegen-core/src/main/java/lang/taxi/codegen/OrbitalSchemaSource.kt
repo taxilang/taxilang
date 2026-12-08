@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import org.antlr.v4.runtime.CharStreams
 import org.antlr.v4.runtime.CodePointCharStream
 import java.io.IOException
+import java.net.ConnectException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -34,7 +35,9 @@ object OrbitalSchemaSource {
       val response = try {
          httpClient.send(request, HttpResponse.BodyHandlers.ofString())
       } catch (e: IOException) {
-         throw RemoteSchemaException("Could not reach Orbital at $schemaUrl: ${e.message ?: e::class.simpleName}", e)
+         // A refused connection has no message
+         val reason = e.message ?: if (e is ConnectException) "connection refused" else e::class.simpleName
+         throw RemoteSchemaException("Could not reach Orbital at $schemaUrl: $reason", e)
       }
       if (response.statusCode() != 200) {
          val hint = if (response.statusCode() in listOf(401, 403)) {

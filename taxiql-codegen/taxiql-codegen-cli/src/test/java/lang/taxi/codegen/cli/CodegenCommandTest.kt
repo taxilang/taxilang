@@ -143,7 +143,7 @@ class CodegenCommandTest : DescribeSpec({
          val port = ServerSocket(0).use { it.localPort }
          val result = run("--config", "http://localhost:$port/api/acme/films/schemas", "--source", "find { Film }")
          result.exitCode.shouldBe(2)
-         result.err.shouldContain("Could not reach Orbital at http://localhost:$port/api/acme/films/schemas")
+         result.err.shouldContain("Could not reach Orbital at http://localhost:$port/api/acme/films/schemas: connection refused")
       }
 
       it("rejects a different number of sources and source names") {
