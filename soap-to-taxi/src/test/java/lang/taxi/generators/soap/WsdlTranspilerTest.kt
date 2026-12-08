@@ -79,6 +79,30 @@ class WsdlTranspilerTest {
       result.sources.map { it.content } shouldBe TaxiGenerator().wsdlToGeneratedSources(wsdl.path!!.toUri()).first.taxi
       compileErrors(result.sources).shouldBeEmpty()
       Compiler(result.sources).compile().containsService("org.oorsprong.CountryInfoService").shouldBe(true)
+      result.messages.shouldBeEmpty()
+   }
+
+   @Test
+   fun `the source map names a wsdl and the xsd files it imports by their paths in the project`() {
+      val xsd = projectFile("wsdl-with-imports/country-info-types.xsd")
+      val wsdl = projectFile("wsdl-with-imports/CountryInfoService.wsdl")
+      val result = WsdlTranspiler().transpile(project, listOf(xsd, wsdl))
+
+      result.sourceMap.getSourceFileName("org.oorsprong.CountryInfoService") shouldBe
+         listOf("wsdl/CountryInfoService.wsdl", "wsdl/country-info-types.xsd")
+   }
+
+   @Test
+   fun `warns about an imported xsd that the project's pattern doesn't match`() {
+      projectFile("wsdl-with-imports/country-info-types.xsd")
+      val wsdl = projectFile("wsdl-with-imports/CountryInfoService.wsdl")
+      val result = WsdlTranspiler().transpile(project, listOf(wsdl))
+
+      val warning = result.messages.single()
+      warning.severity shouldBe Severity.WARNING
+      warning.sourceName shouldBe wsdl.sourceName
+      warning.detailMessage shouldContain "CountryInfoService.wsdl imports country-info-types.xsd"
+      compileErrors(result.sources).shouldBeEmpty()
    }
 
    @Test
