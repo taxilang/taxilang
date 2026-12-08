@@ -1,52 +1,40 @@
 import fs from 'fs';
 import path from 'path';
 
-const taxiExtractor = async (filePaths: string[]) => {
-   const queries: string[] = [];
+export interface ExtractedQuery {
+   /** The query, exactly as written between the backticks */
+   content: string
+   /** Where the query starts, as path:line:column (1-based), for error messages */
+   location: string
+}
 
-   // Extract and process the file contents
-   await readFiles(filePaths).then((fileContents: Record<string, string>) => {
-      for (const [filePath, content] of Object.entries(fileContents)) {
-         if (/(\.js|\.jsx|\.ts|\.tsx)$/i.test(filePath)) {
-            // Extract `taxiQl` tagged template literals
-            const regex = /taxiQl\s*\(\s*`([\s\S]*?)`\s*\)/g;
+const TAXIQL_CALL = /taxiQl\s*\(\s*`([\s\S]*?)`\s*\)/g;
 
-            let match;
-            while ((match = regex.exec(content)) !== null) {
-               queries.push(match[1]);
-            }
-         } else if (filePath.endsWith('.taxiql')) {
-            // For .taxiql files, process content directly
-            queries.push(content);
+/**
+ * Reads the queries from each file: the taxiQl(`...`) calls in JavaScript and TypeScript files,
+ * and the whole of a .taxi or .taxiql file.
+ */
+export default async function taxiExtractor(filePaths: string[]): Promise<ExtractedQuery[]> {
+   const queries: ExtractedQuery[] = [];
+   for (const filePath of filePaths) {
+      const content = await fs.promises.readFile(filePath, 'utf8');
+      const displayPath = path.relative(process.cwd(), path.resolve(filePath)).split(path.sep).join('/');
+      if (/\.(js|jsx|ts|tsx|mjs|cjs|mts|cts)$/i.test(filePath)) {
+         for (const match of content.matchAll(TAXIQL_CALL)) {
+            const start = match.index! + match[0].indexOf('`') + 1;
+            queries.push({content: match[1], location: `${displayPath}:${position(content, start)}`});
          }
-      }
-   });
-
-   const returnVal = queries.join('\n')
-   if (queries.length > 1) {
-      console.log(`Extracted ${queries.length} TaxiQL queries from sources:
-`, returnVal);
-   } else {
-      console.info('No TaxiQL queries were found in your sources.');
-   }
-
-
-   return queries
-};
-
-const readFiles = async (paths: string[]) => {
-   const results: Record<string, string> = {};
-   for (const filePath of paths) {
-      // Resolve the path to handle relative imports
-      const resolvedPath = path.resolve(filePath);
-      try {
-         const content = await fs.promises.readFile(resolvedPath, 'utf8');
-         results[filePath] = content; // Store content by file path
-      } catch (error: any) {
-         console.error(`Error reading file at ${resolvedPath}:`, error.message);
+      } else if (/\.(taxi|taxiql)$/i.test(filePath)) {
+         queries.push({content, location: `${displayPath}:1:1`});
       }
    }
-   return results;
-};
+   return queries;
+}
 
-export default taxiExtractor
+/** line:column (1-based) of an offset in some text */
+function position(text: string, offset: number): string {
+   const before = text.slice(0, offset);
+   const line = before.split('\n').length;
+   const column = offset - before.lastIndexOf('\n');
+   return `${line}:${column}`;
+}

@@ -1,59 +1,69 @@
 #!/usr/bin/env node
-import chokidar from 'chokidar';
-import loadConfig from './loadConfig.js';
+import minimist from 'minimist';
+import loadConfig, {DEFAULT_CONFIG_PATH, initConfig} from './loadConfig.js';
 import processFiles from './processFiles.js';
-import resolveFiles from './resolveFiles.js';
+import {watch} from './watch.js';
 
-export async function startProcessingAndWatching() {
-  try {
-    const config = await loadConfig();
-    const { documents, watch } = config
+const HELP = `Usage: taxiql-codegen [init] [options]
 
-    console.log('config:', config)
+Generates typed TypeScript for the TaxiQL queries in your code (queries.ts and types.ts).
 
-    if (!Array.isArray(documents)) {
-      throw new Error('Invalid configuration: "documents" must be an array.');
-    }
+Commands:
+  init               Create a starter ${DEFAULT_CONFIG_PATH}
 
-    // Files that we want to extract taxiql`` from
-    let resolvedTaxiQlSourcePaths = await resolveFiles(documents, config)
+Options:
+  --config <file>    The codegen config (default: ${DEFAULT_CONFIG_PATH})
+  --watch            Keep running, and regenerate whenever a query or the schema changes
+  --no-watch         Generate once and exit (overrides "watch" in the config)
+  -h, --help         Show this help
+`;
 
-    // Initial processing of files
-    await processFiles(resolvedTaxiQlSourcePaths, config);
+export async function main(argv: string[]): Promise<number> {
+   const args = minimist(argv, {string: ['config'], boolean: ['help'], alias: {h: 'help'}});
+   const [command] = args._;
 
-    if (watch) {
-      // Set up file watcher only if "watch" is true
-      const watcher = chokidar.watch(resolvedTaxiQlSourcePaths, {
-        persistent: true,
-        ignoreInitial: true, // Skip initial add events
-        //usePolling: true
+   if (args.help) {
+      console.log(HELP);
+      return 0;
+   }
+
+   try {
+      if (command === 'init') {
+         const path = await initConfig(args.config);
+         console.log(`Created ${path}`);
+         return 0;
+      }
+      if (command !== undefined) {
+         console.error(`Unknown command: ${command}\n\n${HELP}`);
+         return 2;
+      }
+
+      const config = await loadConfig(args.config);
+      // --watch / --no-watch override the config. minimist leaves args.watch undefined when neither is given.
+      const shouldWatch = args.watch ?? config.watch ?? false;
+      if (!shouldWatch) {
+         await processFiles(config);
+         return 0;
+      }
+
+      await processFiles(config).catch(reportError);
+      watch(config, () => processFiles(config));
+      console.log('Watching for changes...');
+      // Keep running until stopped
+      return await new Promise<number>(() => {
       });
-
-      // Watch for file changes and reprocess
-      watcher
-        .on('change', async (filePath) => {
-          console.log(`File changed: ${filePath}`);
-          await processFiles(resolvedTaxiQlSourcePaths, config);
-        })
-        .on('add', async (filePath) => {
-          console.log(`File added: ${filePath}`);
-          resolvedTaxiQlSourcePaths = await resolveFiles(documents, config)
-          await processFiles(resolvedTaxiQlSourcePaths, config);
-        })
-        .on('unlink', async (filePath) => {
-          console.log(`File removed: ${filePath}`);
-          resolvedTaxiQlSourcePaths = await resolveFiles(documents, config)
-          await processFiles(resolvedTaxiQlSourcePaths, config);
-        });
-
-      console.log('Watching for file changes...');
-    } else {
-      console.log('File watching is disabled, exiting');
-    }
-  } catch (error) {
-    console.error('Error initializing processing and watching:', error);
-  }
+   } catch (e) {
+      reportError(e);
+      return 1;
+   }
 }
 
-// Start the process
-startProcessingAndWatching();
+function reportError(e: unknown) {
+   // For a failed codegen run, the binary has already printed the errors, and this is a summary line
+   console.error(e instanceof Error ? e.message : String(e));
+}
+
+// Run when executed as the CLI (not when imported, eg. by tests)
+if (!process.env.VITEST) {
+   main(process.argv.slice(2)).then(code => process.exit(code));
+}

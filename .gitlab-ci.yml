@@ -591,6 +591,7 @@ build-typescript:
       # The tests use each package's own devDependencies (eg. jsdom), which the root install doesn't have
       - (cd typescript/taxiql-client && npm ci --no-audit --no-fund)
       - npx nx test taxiql-client
+      - npx nx test taxiql-codegen
    cache:
       key: ${CI_COMMIT_REF_SLUG}-typescript
       paths:

@@ -1,92 +1,53 @@
 import {CodegenConfig} from '../../taxiql-client/src/types'; // I tried REALLY HARD to get inter-module links working. Nx and everything. But couldn't, and screw you, TS. See giving-up-on-modules.md
-import runBinary from './binaryUtil.js';
-import taxiExtractor from './taxiExtractor.js';
 import fs from 'fs';
 import path from 'path';
+import runBinary from './binaryUtil.js';
+import resolveFiles from './resolveFiles.js';
+import taxiExtractor from './taxiExtractor.js';
 
-export default async function processFiles(resolvedFiles: string[], config: CodegenConfig) {
-  const { outputDir, taxiConf, taxiSourcePath } = config;
-  try {
-    console.log('Resolved resolvedFiles:', resolvedFiles);
+/**
+ * Generates the code for the queries in the config's documents once. Rejects if it fails.
+ */
+export default async function processFiles(config: CodegenConfig): Promise<void> {
+   const taxiConfPath = path.resolve(process.cwd(), config.taxiConf);
+   if (!fs.existsSync(taxiConfPath)) {
+      throw new Error(`No taxi.conf found at ${taxiConfPath} (taxiConf in your codegen config)`);
+   }
 
-    // Verify that taxi.conf exists at the specified location
-    const taxiConfPath = path.resolve(process.cwd(), taxiConf);
-    if (!fs.existsSync(taxiConfPath)) {
-      const errorMessage = `No taxi.conf not found at ${taxiConfPath}`;
-      throw new Error(errorMessage);
-    }
+   const files = await resolveFiles(config);
+   const queries = await taxiExtractor(files);
+   if (queries.length === 0) {
+      console.log(`No queries found in ${config.documents.join(', ')}`);
+   } else {
+      const fileCount = new Set(queries.map(query => query.location.replace(/:\d+:\d+$/, ''))).size;
+      console.log(`Found ${plural(queries.length, 'query', 'queries')} in ${plural(fileCount, 'file', 'files')}`);
+   }
 
-    // Process files with the extractor
-    const transformedResults = await taxiExtractor(resolvedFiles);
+   const args = [
+      '--config', config.taxiConf,
+      '--output', config.outputDir,
+      ...queries.flatMap(query => ['--source', query.content, '--source-name', query.location]),
+   ];
+   await run(args);
+}
 
-    try {
-      const workingDir = process.cwd();
-      const sourceArgs = transformedResults.flatMap(result => ['--source', result]); // NOTE: this needs `"${result}"` to run properly from the command line
-      const config = ['--config', `${taxiConf}`]
-      const output = ['--output', `${outputDir}`]
-      const pathArgs = ['--path', `${taxiSourcePath}`]
-      const args = [...config, ...output, ...pathArgs, ...sourceArgs]
-      // Spawn the binary with arguments
+function run(args: string[]): Promise<void> {
+   return new Promise((resolve, reject) => {
       const child = runBinary(args);
-
-      // Variables to capture stdout and stderr
-      let stdout = '';
-      let stderr = '';
-
-      // Capture stdout
-      child?.stdout?.on('data', (data) => {
-        const output = data.toString();
-        stdout += output;
-        // Still display output in real-time
-        process.stdout.write(output);
+      child.stdout?.pipe(process.stdout);
+      child.stderr?.pipe(process.stderr);
+      child.on('error', (err) => reject(new Error(`Could not run the TaxiQL codegen binary: ${err.message}`)));
+      child.on('close', (code) => {
+         if (code === 0) {
+            resolve();
+         } else {
+            // The binary has printed what went wrong
+            reject(new Error(`TaxiQL codegen failed (exit code ${code})`));
+         }
       });
+   });
+}
 
-      // Capture stderr
-      child?.stderr?.on('data', (data) => {
-        const output = data.toString();
-        stderr += output;
-        // Still display output in real-time
-        process.stderr.write(output);
-      });
-
-      child?.on('error', (err) => {
-        console.error(`Failed to start process: ${err.message}`);
-      });
-
-      child?.on('close', (code) => {
-        if (code !== 0) {
-          console.error(`Process exited with code: ${code}`);
-          console.error('Process stderr:');
-          console.error(stderr || '(No stderr output)');
-
-          if (!stderr) {
-            console.error('Process stdout (for debugging):');
-            console.error(stdout || '(No stdout output)');
-          }
-
-          // Throw an error to stop the process
-          throw new Error(`TaxiQL codegen failed with exit code ${code}`);
-        } else {
-          console.log('Process completed successfully.');
-        }
-      });
-    } catch (error) {
-      console.error('Error running codegen tool:', error);
-      // Re-throw to propagate the error
-      throw error;
-    }
-  } catch (error) {
-    console.error('Error processing files:');
-    if (error instanceof Error) {
-      console.error(`${error.name}: ${error.message}`);
-      if (error.stack) {
-        console.error('Stack trace:');
-        console.error(error.stack);
-      }
-    } else {
-      console.error(error);
-    }
-    // Re-throw to ensure the process exits with a non-zero code
-    throw error;
-  }
+function plural(count: number, singular: string, pluralForm: string): string {
+   return `${count} ${count === 1 ? singular : pluralForm}`;
 }

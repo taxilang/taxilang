@@ -1,51 +1,43 @@
 import {CodegenConfig} from '../../taxiql-client/src/types'; // I tried REALLY HARD to get inter-module links working. Nx and everything. But couldn't, and screw you, TS. See giving-up-on-modules.md
 import {transform} from 'esbuild';
+import {existsSync} from 'fs';
 import {readFile, writeFile} from 'fs/promises';
-import minimist from 'minimist';
 import {resolve} from 'path';
 
-const DEFAULT_CONFIG_PATH = './codegen.config.ts'
-const DEFAULT_CONFIG: CodegenConfig = {
-   "documents": [
-      "./src/**/*.{js,jsx,ts,tsx}",
-   ],
-   "taxiConf": "./taxi/taxi.conf",
-   "outputDir": "./src/generated",
-   "taxiSourcePath": "src/**/*.taxi",
-   "watch": true,
-   "orbitalServerUrl": "http://localhost:9022/"
-}
+export const DEFAULT_CONFIG_PATH = './codegen.config.ts';
 
-const DEFAULT_CONFIG_STRING = `
-import {CodegenConfig} from '@orbitalhq/taxiql-client';
+const CONFIG_TEMPLATE = `import type {CodegenConfig} from '@orbitalhq/taxiql-client';
 
-const config: CodegenConfig = ${JSON.stringify(DEFAULT_CONFIG, null, 2)}
+const config: CodegenConfig = {
+   // Files to read queries from: taxiQl(\`...\`) calls in JS/TS files, and whole .taxi / .taxiql files
+   documents: ['./src/**/*.{js,jsx,ts,tsx,taxi,taxiql}'],
+   // The Taxi project (taxi.conf) the queries are compiled against
+   taxiConf: './taxi/taxi.conf',
+   // Where queries.ts and types.ts are written
+   outputDir: './src/generated',
+};
 
 export default config;
-`
+`;
 
-export default async function loadConfig(): Promise<CodegenConfig> {
-   const {config} = minimist(process.argv.slice(2)) ?? {};
-   const configPath = resolve(process.cwd(), config ?? DEFAULT_CONFIG_PATH);
-
-   const tsCode = await readOrCreateConfigFile(configPath)
-   return compileConfig(tsCode, configPath)
+/** Writes a starter config file. Fails if there's one already. */
+export async function initConfig(configPath: string = DEFAULT_CONFIG_PATH): Promise<string> {
+   const path = resolve(process.cwd(), configPath);
+   if (existsSync(path)) {
+      throw new Error(`${path} already exists`);
+   }
+   await writeFile(path, CONFIG_TEMPLATE);
+   return path;
 }
 
-
-async function readOrCreateConfigFile(configPath: string): Promise<string> {
-   try {
-      // Read the TypeScript config file
-      return await readFile(configPath, 'utf-8');
-   } catch (error: any) {
-      if (error.message.startsWith('ENOENT: no such file or directory')) {
-         console.warn(`No codegen.config.ts file found at ${configPath} - generating a default one. You can specify a custom config file by passing --config`)
-         await writeFile(configPath, DEFAULT_CONFIG_STRING);
-         return DEFAULT_CONFIG_STRING;
-      } else {
-         throw new Error(`Failed to load config from ${configPath}: ${error.message}`);
-      }
+export default async function loadConfig(configPath: string = DEFAULT_CONFIG_PATH): Promise<CodegenConfig> {
+   const path = resolve(process.cwd(), configPath);
+   if (!existsSync(path)) {
+      throw new Error(`No codegen config found at ${path}. Run \`npx taxiql-codegen init\` to create one.`);
    }
+   const config = await compileConfig(await readFile(path, 'utf-8'), path);
+   validate(config, path);
+   return config;
 }
 
 async function compileConfig(tsCode: string, configPath: string): Promise<CodegenConfig> {
@@ -64,4 +56,20 @@ async function compileConfig(tsCode: string, configPath: string): Promise<Codege
    }
 
    return config;
+}
+
+function validate(config: CodegenConfig, configPath: string) {
+   const problems: string[] = [];
+   if (!Array.isArray(config.documents) || config.documents.length === 0) {
+      problems.push('"documents" must be a list of globs');
+   }
+   if (typeof config.outputDir !== 'string' || !config.outputDir) {
+      problems.push('"outputDir" must be set');
+   }
+   if (typeof config.taxiConf !== 'string' || !config.taxiConf) {
+      problems.push('"taxiConf" must be the path to your Taxi project\'s taxi.conf');
+   }
+   if (problems.length > 0) {
+      throw new Error(`Invalid codegen config ${configPath}:\n  ${problems.join('\n  ')}`);
+   }
 }

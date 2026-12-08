@@ -1,13 +1,11 @@
 {
   "name": "@orbitalhq/taxiql-codegen",
   "version": "0.0.0-development",
-  "description": "A tool for generating types from taxiql tags and for typing the responses of queries executed using the @orbitalhq/orbital-client SDK",
+  "description": "Generates typed TypeScript for the TaxiQL queries in your code, for use with @orbitalhq/taxiql-client",
   "license": "Apache-2.0",
   "scripts": {
     "build": "tsc --noEmit && node esbuild.config.js",
-    "_build:installer": "esbuild ./scripts/install-binary-from-npm.ts --bundle --platform=node --outfile=dist/install-binary.js",
-    "test": "npx vitest",
-    "_postinstall": "node dist/install-binary.js",
+    "test": "vitest run",
     "prepublishOnly": "npm run build",
     "debug-codegen": "node src/codeGen.ts",
     "typecheck": "tsc --noEmit"
@@ -16,14 +14,16 @@
   "type": "module",
   "dependencies": {
     "chokidar": "^4.0.3",
+    "esbuild": "^0.25.12",
     "fast-glob": "^3.3.3",
-    "minimist": "^1.2.8"
+    "minimist": "^1.2.8",
+    "picomatch": "^4.0.7"
   },
   "devDependencies": {
     "@orbitalhq/taxiql-client": "^0.1.1",
     "@types/minimist": "^1.2.5",
     "@types/node": "^22.12.0",
-    "esbuild": "^0.25.1",
+    "@types/picomatch": "^4.0.3",
     "ts-node": "^10.9.2",
     "typescript": "^5.7.3",
     "vitest": "^3.0.4"
@@ -34,10 +34,12 @@
   },
   "files": [
     "dist/build.js",
-    "!dist/build.js.map",
-    "dist/install-binary.js"
+    "!dist/build.js.map"
   ],
   "bin": {
     "taxiql-codegen": "dist/build.js"
+  },
+  "peerDependencies": {
+    "@orbitalhq/taxiql-client": "*"
   }
 }

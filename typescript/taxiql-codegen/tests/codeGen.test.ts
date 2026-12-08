@@ -1,136 +1,181 @@
-import chokidar from 'chokidar';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
-import * as moduleUnderTest from '../src/codeGen';
-import * as loadConfigModule from '../src/loadConfig';
-import * as processFilesModule from '../src/processFiles';
-import * as resolveFilesModule from '../src/resolveFiles';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import type {CodegenConfig} from '../../taxiql-client/src/types';
+import {main} from '../src/codeGen';
+import resolveFiles from '../src/resolveFiles';
+import taxiExtractor from '../src/taxiExtractor';
+import {changesToWatch, watch} from '../src/watch';
+
+let dir: string;
+const originalCwd = process.cwd();
+
+function write(file: string, content = '') {
+  const filePath = path.join(dir, file);
+  fs.mkdirSync(path.dirname(filePath), {recursive: true});
+  fs.writeFileSync(filePath, content);
+}
+
+const config: CodegenConfig = {
+  documents: ['./src/**/*.{js,jsx,ts,tsx,taxi,taxiql}'],
+  taxiConf: './taxi/taxi.conf',
+  outputDir: './src/generated',
+};
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'taxiql-codegen-')));
+  process.chdir(dir);
 });
 
-describe('codeGen tests', () => {
-  it('should initialize processing and watching when "watch" is true', async () => {
-    // Mock the loadConfig to return a valid config with watch enabled
-    const mockConfig = {
-      'documents': [
-        './**/*.{js,jsx,ts,tsx}',
-      ],
-      'taxiConf': '../taxi/taxi.conf',
-      'outputDir': './src/generated',
-      'taxiSourcePath': 'src/**/*.taxi',
-      'watch': true,
-      'orbitalServerUrl': 'http://localhost:9022/'
+afterEach(() => {
+  process.chdir(originalCwd);
+  fs.rmSync(dir, {recursive: true, force: true});
+  vi.restoreAllMocks();
+});
+
+describe('taxiExtractor', () => {
+  it('extracts each taxiQl() query verbatim, with where it starts', async () => {
+    write('src/App.tsx', [
+      `import {taxiQl} from './generated/queries';`,
+      ``,
+      `const FILMS = taxiQl(\``,
+      `query FindFilms {`,
+      `   find { Film[] }`,
+      `}\`);`,
+      `const ONE = taxiQl(  \`find { Film }\`  );`,
+    ].join('\n'));
+
+    expect(await taxiExtractor(['src/App.tsx'])).toEqual([
+      {content: '\nquery FindFilms {\n   find { Film[] }\n}', location: 'src/App.tsx:3:23'},
+      {content: 'find { Film }', location: 'src/App.tsx:7:23'},
+    ]);
+  });
+
+  it('reads a whole .taxi or .taxiql file as queries', async () => {
+    write('src/queries.taxiql', 'query A { find { Film } }');
+
+    expect(await taxiExtractor(['src/queries.taxiql'])).toEqual([
+      {content: 'query A { find { Film } }', location: 'src/queries.taxiql:1:1'},
+    ]);
+  });
+});
+
+describe('resolveFiles', () => {
+  it('skips generated code, type declarations, node_modules and the Taxi project', async () => {
+    write('src/App.tsx');
+    write('src/queries.taxi');
+    write('src/generated/queries.ts');
+    write('src/types.d.ts');
+    write('src/node_modules/lib/index.ts');
+    write('taxi/taxi.conf');
+
+    const projectInsideSrc = {...config, taxiConf: './src/schema/taxi.conf'};
+    write('src/schema/films.taxi');
+
+    expect(await resolveFiles(config)).toEqual(['src/App.tsx', 'src/queries.taxi', 'src/schema/films.taxi']);
+    expect(await resolveFiles(projectInsideSrc)).toEqual(['src/App.tsx', 'src/queries.taxi']);
+  });
+
+  it("doesn't exclude everything when the Taxi project is at the app's root", async () => {
+    write('src/App.tsx');
+
+    expect(await resolveFiles({...config, taxiConf: './taxi.conf'})).toEqual(['src/App.tsx']);
+  });
+});
+
+describe('the CLI', () => {
+  it('prints help without creating a config', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    expect(await main(['--help'])).toBe(0);
+    expect(log.mock.calls[0][0]).toContain('Usage: taxiql-codegen');
+    expect(fs.existsSync(path.join(dir, 'codegen.config.ts'))).toBe(false);
+  });
+
+  it('fails, pointing at init, when there is no config', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await main([])).toBe(1);
+    expect(error.mock.calls[0][0]).toContain('Run `npx taxiql-codegen init` to create one');
+  });
+
+  it('creates a config with init, and refuses to overwrite it', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await main(['init'])).toBe(0);
+    expect(fs.readFileSync(path.join(dir, 'codegen.config.ts'), 'utf-8')).toContain(`taxiConf: './taxi/taxi.conf'`);
+    expect(await main(['init'])).toBe(1);
+    expect(error.mock.calls[0][0]).toContain('already exists');
+  });
+
+  it('fails when the Taxi project is missing', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await main(['init']);
+
+    expect(await main([])).toBe(1);
+    expect(error.mock.calls[0][0]).toContain(`No taxi.conf found at ${path.join(dir, 'taxi/taxi.conf')}`);
+  });
+
+  it('rejects an unknown command', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await main(['generate'])).toBe(2);
+  });
+});
+
+describe('watch', () => {
+  /**
+   * Writes the file until a run starts. On macOS, chokidar can report ready before FSEvents has
+   * started, and a write in that gap isn't seen.
+   */
+  async function writeUntilRun(file: string, content: string, runs: () => number) {
+    const before = runs();
+    const start = Date.now();
+    while (runs() === before) {
+      if (Date.now() - start > 15000) throw new Error(`Timed out waiting for a run after writing ${file}`);
+      write(file, content);
+      const writtenAt = Date.now();
+      while (runs() === before && Date.now() - writtenAt < 1000) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
     }
-    vi.spyOn(loadConfigModule, 'default').mockResolvedValueOnce(mockConfig);
+  }
 
-    // Mock resolveFiles to return a dummy file list
-    vi.spyOn(resolveFilesModule, 'default').mockResolvedValueOnce(['file1.taxiql', 'file2.taxiql']);
-
-    // Mock processFiles to just resolve
-    vi.spyOn(processFilesModule, 'default').mockResolvedValueOnce(undefined);
-
-    // Mock chokidar.watch to avoid interacting with the file system
-    const watchMock = vi.fn().mockReturnValue({
-      on: vi.fn().mockReturnThis(), // Mock the .on method to chain
+  it('regenerates for new and changed files, and keeps going after a failed run', async () => {
+    write('src/App.tsx');
+    write('taxi/taxi.conf');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let runs = 0;
+    let failed = false;
+    const watcher = watch(config, async () => {
+      runs++;
+      if (!failed) {
+        failed = true;
+        throw new Error('compilation errors');
+      }
     });
-    vi.spyOn(chokidar, 'watch').mockImplementation(watchMock);
+    try {
+      await watcher.ready;
+      // The first run fails; the later ones show watching carried on
+      await writeUntilRun('src/NewComponent.tsx', 'taxiQl(`find { Film }`)', () => runs);
+      await writeUntilRun('src/App.tsx', 'changed', () => runs);
+      await writeUntilRun('taxi/films.taxi', 'model Film {}', () => runs);
+    } finally {
+      await watcher.close();
+    }
+  }, 60000);
 
-    // Spy on console.log to verify log output
-    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {
-    });
+  it('watches documents and the Taxi project, but not generated code', () => {
+    const {watchedPaths, isRelevant} = changesToWatch(config);
 
-    // Run the function
-    await moduleUnderTest.startProcessingAndWatching();
-
-    // Assertions
-
-    // Check that loadConfig was called
-    expect(loadConfigModule.default).toHaveBeenCalledTimes(1);
-
-    // Check that resolveFiles was called with the correct arguments
-    expect(resolveFilesModule.default).toHaveBeenCalledWith(
-      ['./**/*.{js,jsx,ts,tsx}'],
-      expect.objectContaining(mockConfig)
-    );
-
-    // Check that processFiles was called with resolved files and config
-    expect(processFilesModule.default).toHaveBeenCalledWith(['file1.taxiql', 'file2.taxiql'], expect.anything());
-
-    // Check that chokidar.watch was called (since watch is true)
-    expect(chokidar.watch).toHaveBeenCalledTimes(1);
-
-    // Verify that the log statements are printed correctly
-    expect(consoleLogSpy).toHaveBeenCalledWith('config:', expect.objectContaining(mockConfig));
-    expect(consoleLogSpy).toHaveBeenCalledWith('Watching for file changes...');
+    expect(watchedPaths).toEqual(['src', path.join(dir, 'taxi')]);
+    expect(isRelevant('src/App.tsx')).toBe(true);
+    expect(isRelevant('src/queries.taxiql')).toBe(true);
+    expect(isRelevant('taxi/films.taxi')).toBe(true);
+    expect(isRelevant('src/generated/queries.ts')).toBe(false);
+    expect(isRelevant('src/styles.css')).toBe(false);
   });
-
-  it('should not start watching if "watch" is false', async () => {
-    // Mock the loadConfig to return a config with watch set to false
-    vi.spyOn(loadConfigModule, 'default').mockResolvedValueOnce({
-      documents: ['src/**/*.taxiql'],
-      watch: false,
-      outputDir: 'output/',
-      taxiConf: 'taxi-conf',
-      taxiSourcePath: 'src/taxi-source/',
-    });
-
-    // Mock resolveFiles and processFiles to resolve with dummy data
-    vi.spyOn(resolveFilesModule, 'default').mockResolvedValueOnce(['file1.taxiql']);
-    vi.spyOn(processFilesModule, 'default').mockResolvedValueOnce(undefined);
-
-    // Mock chokidar.watch to ensure it's not called
-    const watchMock = vi.fn();
-    vi.spyOn(chokidar, 'watch').mockImplementation(watchMock);
-
-    // Spy on console.log to verify log output
-    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {
-    });
-
-    // Run the function
-    await moduleUnderTest.startProcessingAndWatching();
-
-    // Assertions
-
-    // Check that loadConfig was called
-    expect(loadConfigModule.default).toHaveBeenCalledTimes(1);
-
-    // Ensure chokidar.watch was not called since watch is false
-    expect(watchMock).not.toHaveBeenCalled();
-
-    // Verify the correct log message
-    expect(consoleLogSpy).toHaveBeenCalledWith('config:', expect.objectContaining({
-      documents: ['src/**/*.taxiql'],
-      watch: false,
-    }));
-    expect(consoleLogSpy).toHaveBeenCalledWith('File watching is disabled, exiting');
-  });
-
-  it('should throw an error if "documents" is not an array', async () => {
-    // Mock the loadConfig to return invalid config (documents is not an array)
-    vi.spyOn(loadConfigModule, 'default').mockResolvedValueOnce({
-      // @ts-ignore
-      'documents': 'not-an-array', // Invalid config
-      'taxiConf': '../taxi/taxi.conf',
-      'outputDir': './src/generated',
-      'taxiSourcePath': 'src/**/*.taxi',
-      'watch': true,
-      'orbitalServerUrl': 'http://localhost:9022/'
-    });
-
-    // Spy on console.error to catch the error log
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
-    });
-
-    // Run the function
-    await moduleUnderTest.startProcessingAndWatching();
-
-    // Ensure the error log is printed
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      expect.stringContaining('Error initializing processing and watching:'),
-      expect.objectContaining({
-        message: expect.stringContaining('Invalid configuration: "documents" must be an array.')
-      })
-    );
-  });
-})
+});
