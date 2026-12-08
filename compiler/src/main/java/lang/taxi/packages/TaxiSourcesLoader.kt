@@ -252,10 +252,9 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
             emptyList()
          }
 
-         // A transpiler can give the project and its dependencies the same source (see SourceTranspiler)
          return TaxiPackageSources(
             project,
-            (projectSources.sources + dependencySources).distinct(),
+            projectSources.sources + dependencySources,
             readme,
             projectSources.messages + stateFilesOutside + stateFileErrors,
             projectSources.sourceMap,

@@ -347,6 +347,8 @@ Still open:
   cheap to change.
 - Publishing the package waits for the public taxihub. Until then it's installed from the repository with
   `taxi install` in `taxi-packages/rdf`, which is what the RDF docs say to do.
+- Until then, a project with RDF files can't be published to taxihub (the hub can't fetch the package), and
+  every machine that loads one, Orbital included, needs the package installed by hand.
 
 ### S-08 · Only a format's module knows about the format
 
@@ -468,7 +470,8 @@ risk that's mostly limited to RDF. Left until the actual risk is clearer. Worth 
 >   `.taxi/transpiled/<transpiler class>.json`. Both are found by the same key, so they can't disagree. A
 >   project held as content (no directory) is only kept in memory. A self-contained load uses neither.
 > - The key is a SHA-256 of: Taxi's version; the transpiler's class; the project's absolute root and its
->   `sourceRoot`; the `additionalSources` entries (key and glob) for the keys the transpiler reads; and, for
+>   `sourceRoot`; the `additionalSources` entries (key and glob) for the keys the transpiler reads; the
+>   project's dependencies (name and version), as a transpiler can report one that's missing ([S-07](#s-07)); and, for
 >   each file passed in (settings and state files included), its name, path, language and content. Nothing else
 >   in `taxi.conf` is in it: transpilers only use those parts of the project, which `SourceTranspiler`'s
 >   documentation now says.
@@ -515,6 +518,7 @@ The key is:
 
 - the transpiler, and Taxi's version (every transpiler is released with Taxi);
 - where the project is, and its `additionalSources` entry;
+- the project's dependencies, as a transpiler can report one that's missing ([S-07](#s-07));
 - the name, path and content of every file passed in ([S-01](#s-01)), settings files included.
 
 The key covers the content, not modification times. A file saved unchanged hits the cache. The project's

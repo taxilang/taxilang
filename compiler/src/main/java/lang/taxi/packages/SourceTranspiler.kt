@@ -71,12 +71,10 @@ interface SourceTranspiler {
     * A transpiler works only from the content it's given, and doesn't read the file system. A project's files
     * aren't always on disk, and the result is cached against the content of [files]. From [project], it only uses
     * where the project is ([TaxiPackageProject.taxiConfFile] and what's worked out from it), its
-    * [TaxiPackageProject.sourceRoot], and its `additionalSources` entries for [sourcesTypes]: the cache is kept
+    * [TaxiPackageProject.sourceRoot], its `additionalSources` entries for [sourcesTypes], and the packages it
+    * depends on ([TaxiPackageProject.dependencies], such as to say one is missing): the cache is kept
     * against those, so a change to anything else in the project doesn't convert the files again.
     * A problem converting a file is returned as a message placed in that file, not thrown.
-    *
-    * A source given for several projects, with the same name and content, is kept once when the projects are
-    * loaded together.
     */
    fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult
 }
