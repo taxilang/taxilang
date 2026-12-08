@@ -288,18 +288,15 @@ alias taxip=/home/some/path/.taxi/1.37.0/taxi/bin/taxi
 
 #### Release vscode plugin
 
-To get a personal access token, log in at [https://dev.azure.com/taxi-lang/taxi-vscode-plugin](Azure), and 
-follow the instructions [here](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) to create a token.
+The extension is published by a release tag (`./tag-release.sh -p <version>`). The tag reaches the
+GitHub mirror (github.com/taxilang/taxilang), where the `Publish VS Code extension` workflow
+(`.github/workflows/publish-vscode.yml`) builds and publishes it. There's no token to manage: the
+Marketplace trusts that workflow through Trusted Publishing.
 
-Then
+To publish an existing tag, run the workflow from GitHub's Actions tab and give it the tag, or:
 
 ```bash
-cd language-server/vscode-extension
-
-npm install
-npm run sync-pom-version
-npm run vsce:package
-npm run vsce:publish
+gh workflow run publish-vscode.yml -R taxilang/taxilang -f tag=<version>
 ```
 
 

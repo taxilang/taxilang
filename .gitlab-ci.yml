@@ -542,19 +542,8 @@ build-intellij-plugin:
       expire_in: 30 days
 
 
-publish-plugin:
-   stage: deploy-plugin
-   script:
-      - *setup-nvm
-      - *prepare-vscode-plugin-build
-      - 'npm run vsce:publish'
-   only:
-      - tags
-   artifacts:
-      paths:
-         - 'language-server/vscode-extension/*.vsix'
-   after_script:
-      - *cleanup-after-vscode-plugin-build
+# The VS Code extension is published from GitHub Actions (.github/workflows/publish-vscode.yml), as
+# Marketplace Trusted Publishing doesn't accept GitLab tokens.
 
 publish-intellij-plugin:
    stage: deploy-plugin

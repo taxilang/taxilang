@@ -1,0 +1,85 @@
+# Publishes the VS Code extension to the Marketplace.
+#
+# The repo lives on GitLab and is push-mirrored to github.com/taxilang/taxilang. This runs here, not in
+# GitLab CI, because Marketplace Trusted Publishing only accepts GitHub Actions tokens. There are no
+# secrets: the Marketplace's Trusted Publishing policy for the taxi-lang publisher trusts this workflow
+# file (publish-vscode.yml) in taxilang/taxilang, so renaming the file breaks publishing.
+#
+# Runs when a release tag (e.g. 1.75.0, from tag-release.sh) reaches GitHub through the mirror.
+# To publish an existing tag, run it manually and give the tag.
+#
+# Building (Maven, npm ci and its install scripts) happens in a job that can't publish. Only the publish
+# job can request the token, and it installs nothing but vsce, without install scripts. vsce is pinned
+# here rather than taken from the extension's package.json, so older tags publish with the same version.
+name: Publish VS Code extension
+
+on:
+   push:
+      tags:
+         - '[0-9]+.[0-9]+.[0-9]+'
+   workflow_dispatch:
+      inputs:
+         tag:
+            description: Release tag to publish (e.g. 1.74.0)
+            required: true
+
+permissions:
+   contents: read
+
+env:
+   VSCE_VERSION: 4.1.1
+
+jobs:
+   build:
+      runs-on: ubuntu-latest
+      steps:
+         - uses: actions/checkout@v4
+           with:
+              ref: ${{ inputs.tag || github.ref }}
+
+         - uses: actions/setup-java@v4
+           with:
+              distribution: temurin
+              java-version: '21'
+              cache: maven
+
+         - uses: actions/setup-node@v4
+           with:
+              node-version: 22
+
+         # The extension bundles the language server jar (copied in by vscode:prepublish)
+         - name: Build the language server
+           run: ./mvnw -B -pl language-server/taxi-lang-server-standalone -am package -DskipTests
+
+         # vscode:prepublish sets the version from the pom, so the .vsix carries the release version
+         - name: Package the extension
+           working-directory: language-server/vscode-extension
+           run: |
+              npm ci
+              npx --yes @vscode/vsce@$VSCE_VERSION package --out "$RUNNER_TEMP/taxi.vsix"
+
+         - uses: actions/upload-artifact@v4
+           with:
+              name: vsix
+              path: ${{ runner.temp }}/taxi.vsix
+              if-no-files-found: error
+
+   publish:
+      needs: build
+      runs-on: ubuntu-latest
+      permissions:
+         id-token: write
+      steps:
+         - uses: actions/download-artifact@v4
+           with:
+              name: vsix
+              path: vsix
+
+         - uses: actions/setup-node@v4
+           with:
+              node-version: 22
+
+         - name: Publish
+           run: |
+              npm install --ignore-scripts --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/vsce" "@vscode/vsce@$VSCE_VERSION"
+              "$RUNNER_TEMP/vsce/node_modules/.bin/vsce" publish --oidc --packagePath vsix/taxi.vsix
