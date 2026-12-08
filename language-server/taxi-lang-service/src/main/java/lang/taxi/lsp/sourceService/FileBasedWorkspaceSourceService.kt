@@ -6,6 +6,7 @@ import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
+import lang.taxi.packages.combineReportedWarnings
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 import lang.taxi.packages.SourceTranspilers
@@ -55,6 +56,11 @@ open class FileBasedWorkspaceSourceService(
 
    override fun sourceMessages(): List<CompilationMessage> = sourceMessages
 
+   @Volatile
+   private var reportedWarnings: Map<String, Set<String>> = emptyMap()
+
+   override fun reportedWarnings(): Map<String, Set<String>> = reportedWarnings
+
    /**
     * The workspace's projects, as [loadTaxiPackages] last found them.
     */
@@ -94,6 +100,7 @@ open class FileBasedWorkspaceSourceService(
       if (projects.isEmpty()) {
          dependencyProblems = emptyList()
          sourceMessages = emptyList()
+         reportedWarnings = emptyMap()
          return emptyList()
       }
       val resolution = packageManager(projects).resolve(projects)
@@ -103,6 +110,7 @@ open class FileBasedWorkspaceSourceService(
          TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project)
       }
       sourceMessages = packages.flatMap { it.messages }.distinct()
+      reportedWarnings = combineReportedWarnings(packages.map { it.reportedWarnings })
       return packages
    }
 

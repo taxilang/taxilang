@@ -15,6 +15,7 @@ import lang.taxi.generators.SourceMap
 import lang.taxi.messages.Severity
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
+import org.taxilang.packagemanager.DependencyFetcher
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -358,6 +359,30 @@ class SourceTranspilersSpec : DescribeSpec({
       warnings(emptyMap()) shouldBe listOf("generated.taxi", "mine.taxi")
       warnings(mapOf("generated.taxi" to setOf(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode))) shouldBe listOf("mine.taxi")
       warnings(mapOf("generated.taxi" to setOf("SOME_OTHER_CODE"))) shouldBe listOf("generated.taxi", "mine.taxi")
+   }
+
+   it("leaves out the warnings a dependency's transpiler already reported, once its sources are merged with the project's") {
+      fun wordsProject(name: String, vararg lines: String): Path {
+         val root = Files.createTempDirectory("reported-warnings")
+         writeFile(root, "taxi.conf", "name: acme/$name\nversion: 0.1.0\nadditionalSources: { \"${WordsTranspiler.KEY}\" = \"*.words\" }")
+         writeFile(root, "some.words", lines.joinToString("\n"))
+         return root
+      }
+      // A relationship no concept takes part in, which the compiler warns about
+      val dependencyRoot = wordsProject("issuers", "IssuerId", "taxi:concept Issuer { IssuerId }", "taxi:relationship isIssuedBy -> Issuer[]")
+      val dependency = load(dependencyRoot)
+      val root = wordsProject("app", "Name")
+      val dependencies = object : DependencyFetcher {
+         override fun fetchDependencies(projectConfig: TaxiPackageProject) = listOf(dependency)
+      }
+
+      val sources = TaxiSourcesLoader.loadPackageAndDependencies(root, load(root), dependencies)
+
+      fun relationshipWarnings(sources: TaxiPackageSources) = Compiler(sources).compileWithMessages().first
+         .filter { it.errorCode == ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode }
+      relationshipWarnings(sources).shouldBeEmpty()
+      // Without them, the compiler does warn
+      relationshipWarnings(sources.copy(reportedWarnings = emptyMap())) shouldHaveSize 1
    }
 
    it("reports the messages from loading when the sources have syntax errors") {

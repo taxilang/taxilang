@@ -49,6 +49,13 @@ interface WorkspaceSourceService {
    fun sourceMessages(): List<CompilationMessage> = emptyList()
 
    /**
+    * Compiler warnings that [sourceMessages] already report, as of when [loadSources] last ran: their codes, by the
+    * name of the source they're about (see [lang.taxi.packages.TaxiPackageSources.reportedWarnings]). The compiler
+    * leaves them out, so each problem is shown once.
+    */
+   fun reportedWarnings(): Map<String, Set<String>> = emptyMap()
+
+   /**
     * Whether a change to the file at [path] changes what [loadSources] returns, other than through `.taxi`
     * files and taxi.conf: a file in another format that a project converts to Taxi, or a settings file for one.
     * False for a source service that only loads Taxi files.

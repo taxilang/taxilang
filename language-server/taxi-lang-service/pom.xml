@@ -72,6 +72,12 @@
          <version>${project.version}</version>
          <scope>test</scope>
       </dependency>
+      <dependency>
+         <groupId>org.taxilang</groupId>
+         <artifactId>rdf-to-taxi</artifactId>
+         <version>${project.version}</version>
+         <scope>test</scope>
+      </dependency>
    </dependencies>
 
    <dependencyManagement>

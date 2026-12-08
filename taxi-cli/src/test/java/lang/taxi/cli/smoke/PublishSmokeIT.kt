@@ -230,7 +230,7 @@ class PublishSmokeIT {
          }
          val missing = cli.taxi("publish", dir = project, env = token).shouldFail(1)
          missing.stderr.shouldContain("rdf/ontology-import.lock.json:1:1: error: rdf/ontology-import.lock.json doesn't exist yet.")
-         missing.stderr.shouldContain("Run taxi build to write it, then commit it.")
+         missing.stderr.shouldContain("Run taxi build to write it, then commit it, and tag that commit.")
          project.resolve("rdf/ontology-import.lock.json").shouldNotExist()
 
          // A term added since the lock file was written

@@ -64,6 +64,14 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
       val warnings: List<CompilationMessage> = emptyList()
    )
 
+   /**
+    * Each transpiler's latest result for each project, reused while the project and the files it's given are
+    * unchanged.
+    *
+    * Known gap: the WSDL and XSD converters also read files their files import, from disk. A change to an imported
+    * file that the project's pattern doesn't match isn't noticed, so the old result is used until something
+    * else changes.
+    */
    private val cache: Cache<CacheKey, CachedResult> = CacheBuilder.newBuilder()
       .maximumSize(500)
       .build()

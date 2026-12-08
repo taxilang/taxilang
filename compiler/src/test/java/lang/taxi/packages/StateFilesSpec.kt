@@ -7,6 +7,7 @@ import io.kotest.matchers.paths.shouldNotExist
 import io.kotest.matchers.shouldBe
 import lang.taxi.messages.Severity
 import lang.taxi.types.SourceNames
+import org.taxilang.packagemanager.DependencyFetcher
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.listDirectoryEntries
@@ -74,7 +75,7 @@ class StateFilesSpec : DescribeSpec({
          error.severity shouldBe Severity.ERROR
          error.sourceName shouldBe SourceNames.normalize(lockFile(root).toUri())
          error.detailMessage shouldBe "words.lock doesn't exist yet. It's kept in the project so its files convert the same way " +
-            "every time, and it's published with them. Run taxi build to write it, then commit it."
+            "every time, and it's published with them. Run taxi build to write it, then commit it, and tag that commit."
          lockFile(root).shouldNotExist()
       }
 
@@ -93,6 +94,25 @@ class StateFilesSpec : DescribeSpec({
          lockFile(root).writeText("Name")
 
          load(root, StateFileUse.CHECK).messages.shouldBeEmpty()
+      }
+
+      it("doesn't check a dependency's state files") {
+         val dependencyRoot = project("Age")
+         val dependency = TaxiPackageLoader.forDirectoryContainingTaxiFile(dependencyRoot).load()
+         val root = project("Name")
+         lockFile(root).writeText("Name")
+         val dependencies = object : DependencyFetcher {
+            override fun fetchDependencies(projectConfig: TaxiPackageProject) = listOf(dependency)
+         }
+
+         val sources = TaxiSourcesLoader.loadPackageAndDependencies(
+            root, TaxiPackageLoader.forDirectoryContainingTaxiFile(root).load(), dependencies, stateFiles = StateFileUse.CHECK
+         )
+
+         // The dependency's lock file doesn't exist, and that's not an error
+         sources.messages.shouldBeEmpty()
+         sources.stateFiles shouldBe listOf(StateFile(lockFile(root), "Name"))
+         lockFile(dependencyRoot).shouldNotExist()
       }
 
       it("doesn't check the state files when converting the files fails") {

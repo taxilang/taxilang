@@ -98,15 +98,19 @@ data class TranspileResult(
       messages + other.messages,
       sourceMap.combine(other.sourceMap),
       stateFiles + other.stateFiles,
-      (reportedWarnings.keys + other.reportedWarnings.keys).associateWith { sourceName ->
-         reportedWarnings[sourceName].orEmpty() + other.reportedWarnings[sourceName].orEmpty()
-      }
+      combineReportedWarnings(listOf(reportedWarnings, other.reportedWarnings))
    )
 
    companion object {
       val EMPTY = TranspileResult(emptyList())
    }
 }
+
+/**
+ * Several sets of [TranspileResult.reportedWarnings] as one, with every code given for each source name.
+ */
+fun combineReportedWarnings(all: Iterable<Map<String, Set<String>>>): Map<String, Set<String>> =
+   all.flatMap { it.entries }.groupBy({ it.key }, { it.value }).mapValues { (_, codes) -> codes.flatten().toSet() }
 
 /**
  * A file a transpiler keeps in the project, at [path], with the [content] a conversion gives it
@@ -170,10 +174,22 @@ val SourceCode.directory: String
  * When the file or the project wasn't loaded from disk, or the file is outside the project, it's the file's own name.
  */
 fun TaxiPackageProject.nameInProject(file: SourceCode): String {
-   val root = packageRootPath?.toAbsolutePath()?.normalize()
-   val path = file.path?.toAbsolutePath()?.normalize()
-   if (root == null || path == null || !path.startsWith(root)) {
-      return file.sourceName
-   }
-   return root.relativize(path).joinToString("/")
+   return file.path?.let { pathFromRoot(it) } ?: file.sourceName
+}
+
+/**
+ * The name a project knows the file at [path] by: its path from the project root, with `/` between the parts,
+ * such as `src/openapi/petstore.yaml`. When the project wasn't loaded from disk, or the file is outside the
+ * project, it's [path] in full.
+ */
+fun TaxiPackageProject.nameInProject(path: Path): String = pathFromRoot(path) ?: path.toString()
+
+/**
+ * [path] from the project root, with `/` between the parts. Null when the project wasn't loaded from disk, or the
+ * file is outside it.
+ */
+private fun TaxiPackageProject.pathFromRoot(path: Path): String? {
+   val root = packageRootPath?.toAbsolutePath()?.normalize() ?: return null
+   val absolute = path.toAbsolutePath().normalize()
+   return if (absolute.startsWith(root)) root.relativize(absolute).joinToString("/") else null
 }

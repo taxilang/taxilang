@@ -31,15 +31,12 @@ internal object StateFiles {
    }
 
    /**
-    * An error, placed in the file, for each of [files] that's missing or isn't current. [projectRoot] is used to
-    * name each file in the message.
+    * An error, placed in the file, for each of [files] that's missing or isn't current. Each file is named by its
+    * path in [project].
     */
-   fun check(files: List<StateFile>, projectRoot: Path?): List<CompilationMessage> {
+   fun check(files: List<StateFile>, project: TaxiPackageProject): List<CompilationMessage> {
       return files.filterNot { isCurrent(it) }.map { file ->
-         val name = projectRoot?.toAbsolutePath()?.normalize()
-            ?.takeIf { file.path.toAbsolutePath().normalize().startsWith(it) }
-            ?.relativize(file.path.toAbsolutePath().normalize())?.joinToString("/")
-            ?: file.path.toString()
+         val name = project.nameInProject(file.path)
          val problem = if (file.path.exists()) {
             "$name doesn't hold what converting the project's files gives now."
          } else {
@@ -48,7 +45,7 @@ internal object StateFiles {
          CompilationMessage(
             1, 0,
             "$problem It's kept in the project so its files convert the same way every time, and it's published " +
-               "with them. Run taxi build to write it, then commit it.",
+               "with them. Run taxi build to write it, then commit it, and tag that commit.",
             SourceNames.normalize(file.path.toUri()),
             Severity.ERROR
          )

@@ -10,6 +10,7 @@ import lang.taxi.packages.ImporterConfig
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
+import lang.taxi.packages.nameInProject
 import lang.taxi.packages.StateFileUse
 import org.slf4j.LoggerFactory
 import org.taxilang.packagemanager.DependencyFetcher
@@ -36,9 +37,8 @@ fun compileProject(environment: TaxiProjectEnvironment, stateFiles: StateFileUse
    checkSourceRootExists(environment)
    val (sources, dependencyRoots) = loadSources(environment, stateFiles)
    val doc = compileTaxi(environment, sources, dependencyRoots)
-   val projectRoot = environment.projectRoot.toAbsolutePath().normalize()
    sources.writeStateFiles().forEach { written ->
-      compileLog.info("Wrote ${projectRoot.relativize(written.toAbsolutePath().normalize())}")
+      compileLog.info("Wrote ${sources.project.nameInProject(written)}")
    }
    return CompiledProject(doc, sources.stateFiles.map { it.path })
 }

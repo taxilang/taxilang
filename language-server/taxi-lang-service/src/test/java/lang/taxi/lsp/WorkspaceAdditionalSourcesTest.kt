@@ -5,6 +5,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import lang.taxi.ErrorCodes
 import lang.taxi.messages.Severity
 import lang.taxi.types.SourceNames
 import org.eclipse.lsp4j.Diagnostic
@@ -32,7 +33,7 @@ import kotlin.io.path.writeText
 
 /**
  * A project can name files in other formats under additionalSources in its taxi.conf. The converters for
- * OpenAPI and Avro are on the test classpath, so these load as Taxi.
+ * OpenAPI, Avro and RDF are on the test classpath, so these load as Taxi.
  */
 class WorkspaceAdditionalSourcesTest {
    @field:TempDir
@@ -269,6 +270,41 @@ class WorkspaceAdditionalSourcesTest {
       compilerService.compilationResults.blockFirst(Duration.ofSeconds(30))
 
       loads.get().shouldBe(1)
+   }
+
+   @Test
+   fun `a warning the converter already reported isn't shown again for the Taxi it generated`() {
+      writeFile(
+         "taxi.conf",
+         """
+         name: acme/fi
+         version: 1.0.0
+         additionalSources: { "@taxi/rdf": "rdf/*.ttl" }
+         """.trimIndent()
+      )
+      // An object property with no domain, which no concept takes part in
+      val rdfFile = writeFile(
+         "rdf/ontology.ttl",
+         """
+         @prefix fi:   <https://ontology.acme.example/fi/> .
+         @prefix owl:  <http://www.w3.org/2002/07/owl#> .
+         fi:Bond a owl:Class .
+         fi:hasParty a owl:ObjectProperty .
+         """.trimIndent()
+      )
+      val sourceService = sourceService()
+      val compilerService = TaxiCompilerService()
+      compilerService.initialize(sourceService)
+
+      val result = compilerService.compile()
+
+      // Reported once, as a decision on the RDF file
+      val decision = sourceService.sourceMessages().filter { it.detailMessage.startsWith("DOMAIN_MISSING: ") }.single()
+      decision.severity.shouldBe(Severity.WARNING)
+      decision.sourceName.shouldBe(SourceNames.normalize(rdfFile.toUri()))
+      // And not by the compiler, on the generated Taxi
+      result.errors.filter { it.errorCode == ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode }.shouldBeEmpty()
+      result.errors.filter { it.sourceName.orEmpty().contains("GeneratedFromRdf") }.shouldBeEmpty()
    }
 
    private fun projectRoot(): Path = workspace.resolve("pets")

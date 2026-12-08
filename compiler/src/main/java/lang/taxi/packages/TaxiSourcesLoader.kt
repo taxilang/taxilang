@@ -59,7 +59,7 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          return loaded.copy(
             messages = (loaded.messages + dependencies.messages).distinct(),
             sourceMap = loaded.sourceMap.combine(dependencies.sourceMap),
-            reportedWarnings = (TranspileResult(emptyList(), reportedWarnings = loaded.reportedWarnings) + dependencies).reportedWarnings
+            reportedWarnings = combineReportedWarnings(listOf(loaded.reportedWarnings, dependencies.reportedWarnings))
          )
       }
 
@@ -111,7 +111,7 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
          // Checking a file that's out of date because the conversion failed would only repeat the failure
          val conversionFailed = projectSources.messages.any { it.severity == Severity.ERROR }
          val stateFileErrors = if (stateFiles == StateFileUse.CHECK && !conversionFailed) {
-            StateFiles.check(projectSources.stateFiles, project.packageRootPath)
+            StateFiles.check(projectSources.stateFiles, project)
          } else {
             emptyList()
          }

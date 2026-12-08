@@ -317,8 +317,16 @@ class Compiler(
    val importSources: List<TaxiDocument> = emptyList(),
    private val tokenCache: CompilerTokenCache = CompilerTokenCache(),
    val config: CompilerConfig = CompilerConfig(),
-   val importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
+   val importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything,
+   /**
+    * The codes of the compiler's warnings that loading the sources has already reported, by source name
+    * (see [TaxiPackageSources.reportedWarnings]). They're left out of the compiler's messages.
+    */
+   reportedWarnings: Map<String, Set<String>> = emptyMap()
 ) {
+   private val reportedWarnings: Map<String, Set<String>> =
+      reportedWarnings.entries.associate { (sourceName, codes) -> SourceNames.normalize(sourceName) to codes }
+
    constructor(
       input: CharStream,
       importSources: List<TaxiDocument> = emptyList(),
@@ -357,10 +365,10 @@ class Compiler(
       project.sources.map { CharStreams.fromString(it.content, it.sourceName) },
       config = config,
       importSources = importSources,
-      importSymbolFilter = importSymbolFilter
+      importSymbolFilter = importSymbolFilter,
+      reportedWarnings = project.reportedWarnings
    ) {
       loadingMessages = project.messages
-      reportedWarnings = project.reportedWarnings.entries.associate { (sourceName, codes) -> SourceNames.normalize(sourceName) to codes }
    }
 
    /**
@@ -368,12 +376,6 @@ class Compiler(
     * Reported with the compiler's own messages.
     */
    private var loadingMessages: List<CompilationMessage> = emptyList()
-
-   /**
-    * The codes of the compiler's warnings that loading has already reported, by source name
-    * (see [TaxiPackageSources.reportedWarnings]). They're left out of the compiler's messages.
-    */
-   private var reportedWarnings: Map<String, Set<String>> = emptyMap()
 
    /**
     * The compiler's [messages] that loading hasn't already reported, then the messages from loading.

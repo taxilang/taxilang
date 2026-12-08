@@ -44,6 +44,13 @@ class TaxiCompilerService(
 ) {
    private var taxiProjects: List<TaxiPackageProject> = emptyList()
    private lateinit var workspaceSourceService: WorkspaceSourceService
+
+   /**
+    * Compiler warnings that loading the sources already reported, so they're left out when compiling
+    * (see [WorkspaceSourceService.reportedWarnings]).
+    */
+   @Volatile
+   private var reportedWarnings: Map<String, Set<String>> = emptyMap()
    private val sources: MutableMap<URI, String> = mutableMapOf()
    private val charStreams: MutableMap<URI, CharStream> = mutableMapOf()
 
@@ -222,6 +229,7 @@ class TaxiCompilerService(
       // reported against the taxi.conf, and don't stop the sources loading.
       // Nor do files in other formats that couldn't be converted to Taxi, which are reported on those files.
       reportProjectProblems(this.workspaceSourceService.dependencyProblems(), this.workspaceSourceService.sourceMessages())
+      reportedWarnings = this.workspaceSourceService.reportedWarnings()
 
       loadedSources
          .flatMap { it.second }
@@ -377,7 +385,12 @@ class TaxiCompilerService(
       val configWithTaxiProjectSettings = compilerConfig.copy(
          linterRuleConfiguration = linterRules
       )
-      val compiler = Compiler(charStreams, tokenCache = tokenCache, config = configWithTaxiProjectSettings)
+      val compiler = Compiler(
+         charStreams,
+         tokenCache = tokenCache,
+         config = configWithTaxiProjectSettings,
+         reportedWarnings = reportedWarnings
+      )
       return Pair(charStreams, compiler)
    }
 
