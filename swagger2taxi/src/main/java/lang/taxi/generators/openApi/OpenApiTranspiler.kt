@@ -42,7 +42,7 @@ class OpenApiTranspiler : SourceTranspiler {
       fun settingsFileName(specName: String): String = specName.substringBeforeLast('.') + SETTINGS_FILE_SUFFIX
    }
 
-   override val sourcesTypes = listOf(SourcesTypes.OPENAPI, SourcesTypes.OPENAPI_LEGACY)
+   override val sourcesTypes = setOf(SourcesTypes.OPENAPI, SourcesTypes.OPENAPI_LEGACY)
 
    override fun isSettingsFile(fileName: String): Boolean = fileName.endsWith(SETTINGS_FILE_SUFFIX)
 

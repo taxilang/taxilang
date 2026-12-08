@@ -17,10 +17,10 @@ import lang.taxi.types.SourceNames
  */
 interface SourceTranspiler {
    /**
-    * The `additionalSources` keys this transpiler reads. The first is the name to use, such as `@taxi/openapi`.
-    * Any others are older names that still work, such as `@orbital/openapi`.
+    * The `additionalSources` keys this transpiler reads, such as `@taxi/openapi`, and an older name that still
+    * works, such as `@orbital/openapi`. Only one transpiler can read each key.
     */
-   val sourcesTypes: List<SourcesType>
+   val sourcesTypes: Set<SourcesType>
 
    /**
     * Whether a file with this name holds settings this transpiler reads, such as `petstore.taxi.conf` for an

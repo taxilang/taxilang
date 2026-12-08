@@ -43,7 +43,7 @@ class XsdTranspiler : SourceTranspiler {
       const val SETTINGS_FILE_NAME = "xsd.taxi.conf"
    }
 
-   override val sourcesTypes = listOf(SourcesTypes.XSD, SourcesTypes.XSD_LEGACY)
+   override val sourcesTypes = setOf(SourcesTypes.XSD, SourcesTypes.XSD_LEGACY)
 
    override fun isSettingsFile(fileName: String): Boolean = fileName == SETTINGS_FILE_NAME
 

@@ -34,6 +34,15 @@ object SourceTranspilers : SourceTranspilerRunner(
  * Use [SourceTranspilers], which runs the transpilers on the classpath.
  */
 open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
+   init {
+      // Each entry is converted by one transpiler, so two can't read the same key
+      transpilers.flatMap { transpiler -> transpiler.sourcesTypes.map { it to transpiler } }
+         .groupBy({ it.first }, { it.second::class.java.name })
+         .filterValues { it.size > 1 }
+         .forEach { (key, readers) ->
+            error("More than one transpiler reads $key from additionalSources: ${readers.joinToString(" and ")}. Only one of them can be on the classpath.")
+         }
+   }
 
    /**
     * One entry per transpiler per project: the project's taxi.conf file when it has one, otherwise its identifier.

@@ -19,7 +19,7 @@ import lang.taxi.sources.SourceCode
  * A file that can't be converted gives an error on that file, and the other files are still converted.
  */
 class AvroTranspiler : SourceTranspiler {
-   override val sourcesTypes = listOf(SourcesTypes.AVRO, SourcesTypes.AVRO_LEGACY)
+   override val sourcesTypes = setOf(SourcesTypes.AVRO, SourcesTypes.AVRO_LEGACY)
 
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       return files.map { file -> transpile(project, file) }.combined()

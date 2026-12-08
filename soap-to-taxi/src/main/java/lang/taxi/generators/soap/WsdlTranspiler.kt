@@ -31,7 +31,7 @@ import lang.taxi.sources.SourceCode
  * an error.
  */
 class WsdlTranspiler : SourceTranspiler {
-   override val sourcesTypes = listOf(SourcesTypes.WSDL, SourcesTypes.WSDL_LEGACY)
+   override val sourcesTypes = setOf(SourcesTypes.WSDL, SourcesTypes.WSDL_LEGACY)
 
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       val result = files.filter { it.fileName.endsWith(".wsdl") }.map { convert(project, it, files) }.combined()

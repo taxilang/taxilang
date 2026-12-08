@@ -31,7 +31,7 @@ import lang.taxi.types.SourceNames
  * - Each term that needs a decision is a warning, on the profile, or on the first RDF file when there's no profile.
  */
 class RdfTranspiler : SourceTranspiler {
-   override val sourcesTypes: List<SourcesType> = listOf(SourcesTypes.RDF)
+   override val sourcesTypes: Set<SourcesType> = setOf(SourcesTypes.RDF)
 
    override fun isSettingsFile(fileName: String): Boolean = RdfProjectSettings.isSettingsFile(fileName)
 

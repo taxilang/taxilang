@@ -31,7 +31,7 @@ import okio.fakefilesystem.FakeFileSystem
  * names, or on the first file if it doesn't name one.
  */
 class ProtobufTranspiler : SourceTranspiler {
-   override val sourcesTypes = listOf(SourcesTypes.PROTOBUF, SourcesTypes.PROTOBUF_LEGACY)
+   override val sourcesTypes = setOf(SourcesTypes.PROTOBUF, SourcesTypes.PROTOBUF_LEGACY)
 
    override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
       val protoFiles = files.filter { it.fileName.endsWith(".proto") }

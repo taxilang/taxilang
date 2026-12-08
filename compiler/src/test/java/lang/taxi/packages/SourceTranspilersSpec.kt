@@ -24,7 +24,7 @@ import kotlin.io.path.writeText
  * Given [fileToKeep], it asks for a file of that name to be kept in the project root, listing the models.
  */
 private class FakeTranspiler(
-   override val sourcesTypes: List<SourcesType> = listOf("@taxi/fake", "@orbital/fake"),
+   override val sourcesTypes: Set<SourcesType> = setOf("@taxi/fake", "@orbital/fake"),
    private val failure: Exception? = null,
    private val fileToKeep: String? = null
 ) : SourceTranspiler {
@@ -224,6 +224,14 @@ class SourceTranspilersSpec : DescribeSpec({
       }
    }
 
+   it("refuses two transpilers that read the same key") {
+      val error = shouldThrow<IllegalStateException> {
+         SourceTranspilerRunner(listOf(FakeTranspiler(), FakeTranspiler(sourcesTypes = setOf("@taxi/other", "@orbital/fake"))))
+      }
+      error.message shouldBe "More than one transpiler reads @orbital/fake from additionalSources: " +
+         "lang.taxi.packages.FakeTranspiler and lang.taxi.packages.FakeTranspiler. Only one of them can be on the classpath."
+   }
+
    describe("keys no transpiler reads") {
       it("leaves them alone, whatever their prefix") {
          val root = project(
@@ -320,7 +328,7 @@ class SourceTranspilersSpec : DescribeSpec({
 
    it("keeps the source map each transpiler gives") {
       val root = project(""" "@taxi/fake" = "one/*.fake", "@taxi/other" = "two/*.fake" """, "one/a.fake" to "A", "two/b.fake" to "B")
-      val transpilers = listOf(FakeTranspiler(), FakeTranspiler(listOf("@taxi/other")))
+      val transpilers = listOf(FakeTranspiler(), FakeTranspiler(setOf("@taxi/other")))
 
       val result = SourceTranspilerRunner(transpilers).transpile(load(root))
 
@@ -330,7 +338,7 @@ class SourceTranspilersSpec : DescribeSpec({
 
    it("keeps the files each transpiler wants kept in the project") {
       val root = project(""" "@taxi/fake" = "one/*.fake", "@taxi/other" = "two/*.fake" """, "one/a.fake" to "A", "two/b.fake" to "B")
-      val transpilers = listOf(FakeTranspiler(fileToKeep = "one.lock"), FakeTranspiler(listOf("@taxi/other"), fileToKeep = "two.lock"))
+      val transpilers = listOf(FakeTranspiler(fileToKeep = "one.lock"), FakeTranspiler(setOf("@taxi/other"), fileToKeep = "two.lock"))
 
       val result = SourceTranspilerRunner(transpilers).transpile(load(root))
 
