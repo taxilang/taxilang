@@ -7,6 +7,7 @@ import lang.taxi.cli.utils.resultLog
 import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.messages.Severity
 import lang.taxi.packages.ImporterConfig
+import lang.taxi.packages.MalformedTaxiConfFileException
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
@@ -30,12 +31,13 @@ data class CompiledProject(val doc: TaxiDocument, val stateFiles: List<Path>)
  * and prints the messages from loading and compiling it. Throws a [CommandFailedException] when the project doesn't
  * compile.
  *
- * [stateFiles] says what loading does with the files the project's transpilers keep in it (see [StateFileUse]).
- * Once the project compiles, any that loading says to write are written.
+ * For `taxi build`, the files the project's transpilers keep in it are written once it compiles
+ * ([StateFileUse.WRITE]). [forPublishing] loads it as taxihub will instead: self-contained, with those files checked
+ * (see [TaxiSourcesLoader.loadSelfContained]).
  */
-fun compileProject(environment: TaxiProjectEnvironment, stateFiles: StateFileUse): CompiledProject {
+fun compileProject(environment: TaxiProjectEnvironment, forPublishing: Boolean): CompiledProject {
    checkSourceRootExists(environment)
-   val (sources, dependencyRoots) = loadSources(environment, stateFiles)
+   val (sources, dependencyRoots) = loadSources(environment, forPublishing)
    val doc = compileTaxi(environment, sources, dependencyRoots)
    sources.writeStateFiles().forEach { written ->
       compileLog.info("Wrote ${sources.project.nameInProject(written)}")
@@ -99,19 +101,28 @@ private fun checkSourceRootExists(environment: TaxiProjectEnvironment) {
 /** The project's sources and its dependencies', and the directory of each dependency */
 private data class LoadedSources(val sources: TaxiPackageSources, val dependencyRoots: List<Path>)
 
-private fun loadSources(projectEnvironment: TaxiProjectEnvironment, stateFiles: StateFileUse): LoadedSources {
-   val project = projectEnvironment.project
+private fun loadSources(projectEnvironment: TaxiProjectEnvironment, forPublishing: Boolean): LoadedSources {
    val dependencyRoots = mutableListOf<Path>()
-   val taxiProject = try {
+   // Notes where each dependency is, to tell its files from the project's
+   fun dependencyFetcher(project: TaxiPackageProject): DependencyFetcher {
       val packageManager = PackageManager.withDefaultRepositorySystem(ImporterConfig.forProject(project))
-      // Notes where each dependency is, to tell its files from the project's
-      val dependencyFetcher = object : DependencyFetcher {
+      return object : DependencyFetcher {
          override fun fetchDependencies(projectConfig: TaxiPackageProject): List<TaxiPackageProject> =
             packageManager.fetchDependencies(projectConfig).also { dependencies ->
                dependencyRoots += dependencies.mapNotNull { it.packageRootPath?.toAbsolutePath()?.normalize() }
             }
       }
-      TaxiSourcesLoader.loadPackageAndDependencies(projectEnvironment.projectRoot, project, dependencyFetcher, stateFiles = stateFiles)
+   }
+   val taxiProject = try {
+      if (forPublishing) {
+         TaxiSourcesLoader.loadSelfContained(projectEnvironment.projectRoot, ::dependencyFetcher)
+      } else {
+         val project = projectEnvironment.project
+         TaxiSourcesLoader.loadPackageAndDependencies(projectEnvironment.projectRoot, project, dependencyFetcher(project), stateFiles = StateFileUse.WRITE)
+      }
+   } catch (e: MalformedTaxiConfFileException) {
+      val line = e.lineNumber?.let { " (line $it)" } ?: ""
+      throw CommandFailedException("Invalid project file ${e.path}$line: ${e.message}", cause = e)
    } catch (e: Exception) {
       if (e !is TaxiConfigurationException) throw e
       throw CommandFailedException(

@@ -10,7 +10,6 @@ import lang.taxi.cli.utils.Terminals
 import lang.taxi.cli.utils.resultLog
 import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.messages.Severity
-import lang.taxi.packages.StateFileUse
 import org.springframework.stereotype.Component
 import org.taxilang.packagemanager.repository.taxihub.PublishException
 import org.taxilang.packagemanager.repository.taxihub.PublishJobFailedException
@@ -60,8 +59,9 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
       if (dryRun && noWait) {
          throw UsageException("--dry-run and --no-wait can't be used together: a dry run's result is only known by waiting for it.", name)
       }
-      // The files the project's transpilers keep in it were checked against the working tree, so they must be committed too
-      val stateFiles = if (skipLocalBuild) emptyList() else compileProject(environment, StateFileUse.CHECK).stateFiles
+      // Loaded as taxihub will load it. The files the project's transpilers keep in it were checked against the
+      // working tree, so they must be committed too
+      val stateFiles = if (skipLocalBuild) emptyList() else compileProject(environment, forPublishing = true).stateFiles
       val publishOptions = PublishOptions(parseTimeout(timeout), tag, repository, dryRun, wait = !noWait, requiredFiles = stateFiles)
 
       val printer = PublishProgressPrinter(inPlace = Terminals.isInteractive, quiet = options.quietMode)
