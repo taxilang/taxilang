@@ -52,6 +52,21 @@ describe('taxiExtractor', () => {
     ]);
   });
 
+  it('extracts the string the template literal evaluates to', async () => {
+    write('src/App.tsx', 'taxiQl(`find { Film( Title == "a\\\\b" ) } \\`quoted\\``)');
+
+    const [query] = await taxiExtractor(['src/App.tsx']);
+    expect(query.content).toBe('find { Film( Title == "a\\b" ) } `quoted`');
+  });
+
+  it('skips a query with ${...} interpolation, with a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    write('src/App.tsx', 'taxiQl(`find { ${type} }`)');
+
+    expect(await taxiExtractor(['src/App.tsx'])).toEqual([]);
+    expect(warn.mock.calls[0][0]).toContain('src/App.tsx:1:9: skipped a taxiQl() query containing ${...}');
+  });
+
   it('reads a whole .taxi or .taxiql file as queries', async () => {
     write('src/queries.taxiql', 'query A { find { Film } }');
 
@@ -75,6 +90,12 @@ describe('resolveFiles', () => {
 
     expect(await resolveFiles(config)).toEqual(['src/App.tsx', 'src/queries.taxi', 'src/schema/films.taxi']);
     expect(await resolveFiles(projectInsideSrc)).toEqual(['src/App.tsx', 'src/queries.taxi']);
+  });
+
+  it('accepts absolute globs', async () => {
+    write('src/App.tsx');
+
+    expect(await resolveFiles({...config, documents: [path.join(dir, 'src/**/*.tsx')]})).toEqual(['src/App.tsx']);
   });
 
   it("doesn't exclude everything when the Taxi project is at the app's root", async () => {
@@ -119,6 +140,15 @@ describe('the CLI', () => {
     expect(error.mock.calls[0][0]).toContain(`No taxi.conf found at ${path.join(dir, 'taxi/taxi.conf')}`);
   });
 
+  it('treats --watch as a flag', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // "init" is the command, not the value of --watch
+    expect(await main(['--no-watch', 'init'])).toBe(0);
+    expect(fs.existsSync(path.join(dir, 'codegen.config.ts'))).toBe(true);
+  });
+
   it('rejects an unknown command', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -159,7 +189,10 @@ describe('watch', () => {
     });
     try {
       await watcher.ready;
-      // The first run fails; the later ones show watching carried on
+      // The first run starts once watching is ready, and fails; the later ones show watching carried on
+      const start = Date.now();
+      while (runs === 0 && Date.now() - start < 15000) await new Promise(resolve => setTimeout(resolve, 50));
+      expect(runs).toBe(1);
       await writeUntilRun('src/NewComponent.tsx', 'taxiQl(`find { Film }`)', () => runs);
       await writeUntilRun('src/App.tsx', 'changed', () => runs);
       await writeUntilRun('taxi/films.taxi', 'model Film {}', () => runs);
@@ -167,6 +200,21 @@ describe('watch', () => {
       await watcher.close();
     }
   }, 60000);
+
+  it('never regenerates for generated code, even when the Taxi project is at the root', () => {
+    const {isRelevant} = changesToWatch({...config, taxiConf: './taxi.conf'});
+
+    expect(isRelevant('taxi.conf')).toBe(true);
+    expect(isRelevant('src/App.tsx')).toBe(true);
+    expect(isRelevant('src/generated/queries.ts')).toBe(false);
+    expect(isRelevant('node_modules/lib/index.ts')).toBe(false);
+  });
+
+  it('matches absolute document globs', () => {
+    const {isRelevant} = changesToWatch({...config, documents: [path.join(dir, 'src/**/*.tsx')]});
+
+    expect(isRelevant(path.join(dir, 'src/App.tsx'))).toBe(true);
+  });
 
   it('watches documents and the Taxi project, but not generated code', () => {
     const {watchedPaths, isRelevant} = changesToWatch(config);

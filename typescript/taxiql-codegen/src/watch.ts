@@ -2,12 +2,13 @@ import chokidar from 'chokidar';
 import path from 'path';
 import picomatch from 'picomatch';
 import {CodegenConfig} from '../../taxiql-client/src/types'; // I tried REALLY HARD to get inter-module links working. Nx and everything. But couldn't, and screw you, TS. See giving-up-on-modules.md
-import {ignoredPaths, toPosix} from './resolveFiles.js';
+import {ignoredPaths, relativePattern, toPosix} from './resolveFiles.js';
 
 /**
- * Calls `generate` whenever a file matching the documents (including a new one) changes, or a file in
- * the Taxi project does. Runs one generation at a time: changes made during a run start another
- * once it finishes. A failed run is reported and watching carries on.
+ * Calls `generate` once the watcher is ready, and then whenever a file matching the documents
+ * (including a new one) changes, or a file in the Taxi project does. Runs one generation at a time:
+ * changes made during a run start another once it finishes. A failed run is reported and watching
+ * carries on.
  */
 export function watch(config: CodegenConfig, generate: () => Promise<void>): { ready: Promise<void>, close: () => Promise<void> } {
    const {watchedPaths, isRelevant} = changesToWatch(config);
@@ -54,7 +55,11 @@ export function watch(config: CodegenConfig, generate: () => Promise<void>): { r
       }
    });
 
-   const ready = new Promise<void>(resolve => watcher.once('ready', () => resolve()));
+   // The first run starts once the watcher is ready, so a change made during it isn't missed
+   const ready = new Promise<void>(resolve => watcher.once('ready', () => {
+      void runOnce();
+      resolve();
+   }));
 
    return {
       /** Resolves once the initial scan is done, so later changes are seen */
@@ -71,8 +76,10 @@ export function watch(config: CodegenConfig, generate: () => Promise<void>): { r
  * (other than generated code), and anything in the Taxi project.
  */
 export function changesToWatch(config: CodegenConfig): { watchedPaths: string[], isRelevant: (file: string) => boolean } {
-   const documents = config.documents.map(pattern => toPosix(pattern).replace(/^\.\//, ''));
-   const isDocument = picomatch(documents, {ignore: ignoredPaths(config)});
+   const documents = config.documents.map(relativePattern);
+   const isDocument = picomatch(documents);
+   const isIgnored = picomatch(ignoredPaths(config));
+   const outputDir = path.resolve(config.outputDir);
    const projectDir = config.taxiConf ? path.resolve(path.dirname(config.taxiConf)) : undefined;
 
    const watchedPaths = new Set(documents.map(pattern => picomatch.scan(pattern).base || '.'));
@@ -80,8 +87,16 @@ export function changesToWatch(config: CodegenConfig): { watchedPaths: string[],
 
    const isRelevant = (file: string) => {
       const absolute = path.resolve(file);
-      if (projectDir && (absolute === projectDir || absolute.startsWith(projectDir + path.sep))) return true;
-      return isDocument(toPosix(path.relative(process.cwd(), absolute)));
+      const relative = toPosix(path.relative(process.cwd(), absolute));
+      // Every run rewrites the generated code, so it must never start one (even when it's inside the
+      // Taxi project's directory), and nor do dependencies
+      if (isWithin(absolute, outputDir) || /(^|\/)node_modules\//.test(relative)) return false;
+      if (projectDir && isWithin(absolute, projectDir)) return true;
+      return isDocument(relative) && !isIgnored(relative);
    };
    return {watchedPaths: [...watchedPaths], isRelevant};
+}
+
+function isWithin(file: string, dir: string): boolean {
+   return file === dir || file.startsWith(dir + path.sep);
 }

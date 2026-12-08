@@ -49,8 +49,9 @@ npx taxiql-codegen
 ```
 
 `FILMS` is now a `TypedQuery<Film[]>`, so `client.query(FILMS)` and `useQuery(FILMS)` return typed results.
-`taxiQl()` finds a query by its exact text, so run the codegen again after changing one. Until then,
-TypeScript reports the call as an error.
+`taxiQl()` finds a query by its exact text, so run the codegen again after adding or changing one.
+Until then, the call has no generated type (TypeScript reports it as an error once `queries.ts` has
+any queries), and `taxiQl()` throws at runtime saying to rerun the codegen.
 
 ## Run it while you work
 

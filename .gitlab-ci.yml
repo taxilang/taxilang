@@ -635,7 +635,7 @@ release-taxiql-codegen:
       - npx nx build taxiql-codegen
       - *npm-install-sync-pom
       - cd typescript/taxiql-codegen
-      - sync-pom-version -b $CI_PIPELINE_IID --pin @orbitalhq/taxiql-codegen-cli-darwin @orbitalhq/taxiql-codegen-cli-linux
+      - sync-pom-version -b $CI_PIPELINE_IID --pin @orbitalhq/taxiql-codegen-cli-darwin @orbitalhq/taxiql-codegen-cli-linux @orbitalhq/taxiql-client
       - *npm-set-version-and-publish
    cache:
       key: ${CI_COMMIT_REF_SLUG}-typescript

@@ -4,7 +4,7 @@ import path from 'path';
 
 /** The files matching the config's documents, other than generated code and the Taxi project's own sources */
 export default async function resolveFiles(config: CodegenConfig): Promise<string[]> {
-   const files = await fg(config.documents.map(pattern => toPosix(pattern).replace(/^\.\//, '')), {ignore: ignoredPaths(config)});
+   const files = await fg(config.documents.map(relativePattern), {ignore: ignoredPaths(config)});
    return [...new Set(files)].sort();
 }
 
@@ -29,6 +29,12 @@ export function ignoredPaths(config: CodegenConfig): string[] {
 /** A directory relative to the working directory, in posix form, without a leading ./ or trailing / */
 function relativeDir(dir: string): string {
    return toPosix(path.relative(process.cwd(), path.resolve(dir)));
+}
+
+/** A glob relative to the working directory, in posix form, without a leading ./ */
+export function relativePattern(pattern: string): string {
+   const relative = path.isAbsolute(pattern) ? path.relative(process.cwd(), pattern) : pattern;
+   return toPosix(relative).replace(/^\.\//, '');
 }
 
 export function toPosix(pattern: string): string {

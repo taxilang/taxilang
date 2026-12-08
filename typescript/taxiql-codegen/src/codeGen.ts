@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import {realpathSync} from 'fs';
 import minimist from 'minimist';
+import {fileURLToPath} from 'url';
 import loadConfig, {DEFAULT_CONFIG_PATH, initConfig} from './loadConfig.js';
 import processFiles from './processFiles.js';
 import {watch} from './watch.js';
@@ -13,13 +15,16 @@ Commands:
 
 Options:
   --config <file>    The codegen config (default: ${DEFAULT_CONFIG_PATH})
-  --watch            Keep running, and regenerate whenever a query or the schema changes
+  --watch            Keep running, and regenerate whenever a query (or, with taxiConf, the Taxi
+                     project) changes
   --no-watch         Generate once and exit (overrides "watch" in the config)
   -h, --help         Show this help
 `;
 
 export async function main(argv: string[]): Promise<number> {
-   const args = minimist(argv, {string: ['config'], boolean: ['help'], alias: {h: 'help'}});
+   const args = minimist(argv, {string: ['config'], boolean: ['help', 'watch'], alias: {h: 'help'}});
+   // minimist sets an absent boolean to false, so check whether --watch / --no-watch was given
+   const watchFlagGiven = argv.some(arg => /^--(no-)?watch(=|$)/.test(arg));
    const [command] = args._;
 
    if (args.help) {
@@ -39,15 +44,14 @@ export async function main(argv: string[]): Promise<number> {
       }
 
       const config = await loadConfig(args.config);
-      // --watch / --no-watch override the config. minimist leaves args.watch undefined when neither is given.
-      const shouldWatch = args.watch ?? config.watch ?? false;
+      // --watch / --no-watch override the config
+      const shouldWatch = watchFlagGiven ? args.watch : (config.watch ?? false);
       if (!shouldWatch) {
          await processFiles(config);
          return 0;
       }
 
-      await processFiles(config).catch(reportError);
-      watch(config, () => processFiles(config));
+      await watch(config, () => processFiles(config)).ready;
       console.log('Watching for changes...');
       // Keep running until stopped
       return await new Promise<number>(() => {
@@ -63,7 +67,18 @@ function reportError(e: unknown) {
    console.error(e instanceof Error ? e.message : String(e));
 }
 
-// Run when executed as the CLI (not when imported, eg. by tests)
-if (!process.env.VITEST) {
-   main(process.argv.slice(2)).then(code => process.exit(code));
+function isEntryPoint(): boolean {
+   try {
+      return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+   } catch {
+      return false;
+   }
+}
+
+// Run when executed as the CLI (not when imported, eg. by tests). Setting exitCode rather than
+// calling process.exit() lets output still being written to a pipe finish.
+if (isEntryPoint()) {
+   main(process.argv.slice(2)).then(code => {
+      process.exitCode = code;
+   });
 }

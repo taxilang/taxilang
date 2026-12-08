@@ -1,5 +1,6 @@
 import {CodegenConfig} from '../../taxiql-client/src/types'; // I tried REALLY HARD to get inter-module links working. Nx and everything. But couldn't, and screw you, TS. See giving-up-on-modules.md
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import runBinary from './binaryUtil.js';
 import resolveFiles from './resolveFiles.js';
@@ -23,12 +24,19 @@ export default async function processFiles(config: CodegenConfig): Promise<void>
       console.log(`Found ${plural(queries.length, 'query', 'queries')} in ${plural(fileCount, 'file', 'files')}`);
    }
 
-   const args = [
-      '--config', config.taxiConf,
-      '--output', config.outputDir,
-      ...queries.flatMap(query => ['--source', query.content, '--source-name', query.location]),
-   ];
-   await run(args);
+   // Queries go in a file, as there's a limit on the length of a command line (and of each argument)
+   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'taxiql-codegen-'));
+   try {
+      const sourcesFile = path.join(tempDir, 'sources.json');
+      fs.writeFileSync(sourcesFile, JSON.stringify(queries.map(query => ({content: query.content, name: query.location}))));
+      await run([
+         '--config', config.taxiConf,
+         '--output', config.outputDir,
+         '--sources-file', sourcesFile,
+      ]);
+   } finally {
+      fs.rmSync(tempDir, {recursive: true, force: true});
+   }
 }
 
 function run(args: string[]): Promise<void> {
