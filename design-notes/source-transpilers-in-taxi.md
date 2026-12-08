@@ -2,12 +2,16 @@
 title: Source transpilers in Taxi
 description: Move the loading of a project's Avro, OpenAPI, Protobuf, XSD and WSDL files from Orbital into Taxi, as RDF now does, and cache what they convert to.
 status: proposed
-updated: 2026-12-07
+updated: 2026-12-08
 tags: [packages, additional-sources, language-server, rdf, openapi, avro, caching, publishing, taxihub]
 ---
 
 > [!NOTE]
-> RDF already works this way, once taxi-lang!717 is on develop. Nothing else in this note is built.
+> Items marked implemented are built on the `feat/source-transpilers` branch (taxi-lang!724), not yet
+> merged. That branch also moves the Avro, OpenAPI, Protobuf, XSD and WSDL loaders into Taxi
+> ([D-01](#d-01), Taxi's side only), and the CLI and standalone language server carry every transpiler
+> ([H-01](#h-01), not yet taxihub or Orbital). Its cache is in memory only ([C-04](#c-04) is still to
+> do). taxihub's use of Check ([S-06](#s-06)) and its guard test ([S-08](#s-08)) belong to taxihub.
 
 ## Summary
 
@@ -35,14 +39,14 @@ taxihub get the same answer without knowing anything about the formats. The rule
 |---|---|---|
 | [D-01](#d-01) | Taxi loads the files a project keeps in other formats | :status[proposed] |
 | [D-02](#d-02) | What stays in Orbital | :status[proposed] |
-| [S-01](#s-01) | The loader reads the files and passes them in | :status[proposed] |
-| [S-02](#s-02) | A transpiler returns messages placed in the original file | :status[proposed] |
+| [S-01](#s-01) | The loader reads the files and passes them in | :status[implemented] |
+| [S-02](#s-02) | A transpiler returns messages placed in the original file | :status[implemented] |
 | [S-03](#s-03) | A `@taxi/` key with no transpiler is an error | :status[rejected] |
 | [S-04](#s-04) | Settings live in the project | :status[proposed] |
-| [S-05](#s-05) | A transpiler declares the keys it reads | :status[proposed] |
-| [S-06](#s-06) | A transpiler declares its state files; the loader reads, writes or checks them | :status[proposed] |
+| [S-05](#s-05) | A transpiler declares the keys it reads | :status[implemented] |
+| [S-06](#s-06) | A transpiler declares its state files; the loader reads, writes or checks them | :status[implemented] |
 | [S-07](#s-07) | Declarations generated code needs come from a dependency | :status[proposed] |
-| [S-08](#s-08) | Only a format's module knows about the format | :status[proposed] |
+| [S-08](#s-08) | Only a format's module knows about the format | :status[implemented] |
 | [L-01](#l-01) | Taxi can load a project self-contained | :status[proposed] |
 | [L-02](#l-02) | What self-contained rules out | :status[proposed] |
 | [L-03](#l-03) | `taxi publish` and taxihub both load self-contained | :status[proposed] |
@@ -141,7 +145,7 @@ expensive later.
 
 ### S-01 · The loader reads the files and passes them in
 
-:status[proposed]
+:status[implemented]
 
 Today a transpiler is given the project and reads the files itself:
 
@@ -183,7 +187,7 @@ the lock file anywhere (`lockFile`). Both become fixed names in the directory th
 
 ### S-02 · A transpiler returns messages placed in the original file
 
-:status[proposed]
+:status[implemented]
 
 ```kotlin
 data class TranspileResult(
@@ -232,7 +236,7 @@ manifest provider is deleted.
 
 ### S-05 · A transpiler declares the keys it reads
 
-:status[proposed]
+:status[implemented]
 
 Each transpiler declares the `additionalSources` keys it reads ([S-01](#s-01)). The loader gives each
 entry to the transpiler that declares its key, and leaves entries no transpiler declares alone. Those
@@ -247,7 +251,7 @@ Two transpilers declaring the same key is an error when the loader starts.
 
 ### S-06 · A transpiler declares its state files; the loader reads, writes or checks them
 
-:status[proposed]
+:status[implemented]
 
 Some formats keep state between conversions in the project. RDF's lock file records the Taxi name given
 to every term, so a reworded label never renames a type. Today `taxi-cli` knows the lock file exists,
@@ -307,7 +311,7 @@ example, published to a local hub first).
 
 ### S-08 · Only a format's module knows about the format
 
-:status[proposed]
+:status[implemented]
 
 Nothing outside `rdf-to-taxi` (or, later, `swagger2taxi` and the rest) imports from it, except the
 `ServiceLoader` entry that finds the transpiler. A test in each host fails if one does: `taxi-cli`,
