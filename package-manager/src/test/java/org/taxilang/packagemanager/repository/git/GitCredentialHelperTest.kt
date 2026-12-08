@@ -1,0 +1,66 @@
+package org.taxilang.packagemanager.repository.git
+
+import io.kotest.matchers.shouldBe
+import org.eclipse.jgit.transport.CredentialItem
+import org.eclipse.jgit.transport.URIish
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import kotlin.io.path.writeText
+
+class GitCredentialHelperTest {
+   @TempDir
+   lateinit var directory: Path
+
+   @BeforeEach
+   fun gitIsInstalled() {
+      val installed = try {
+         ProcessBuilder("git", "--version").start().waitFor() == 0
+      } catch (e: Exception) {
+         false
+      }
+      assumeTrue(installed, "git isn't installed")
+   }
+
+   /** git, with only a config file whose credential helper answers for one host */
+   private fun helper(): GitCredentialHelper {
+      val config = directory.resolve("gitconfig")
+      config.writeText(
+         """
+         [credential "https://git.acme.example"]
+            helper = "!f() { test \"${'$'}1\" = get && echo username=alice && echo password=s3cret; }; f"
+         """.trimIndent()
+      )
+      return GitCredentialHelper(
+         mapOf(
+            "GIT_CONFIG_GLOBAL" to config.toString(),
+            "GIT_CONFIG_NOSYSTEM" to "1",
+            "HOME" to directory.toString(),
+            "XDG_CONFIG_HOME" to directory.toString(),
+         )
+      )
+   }
+
+   @Test
+   fun `gives JGit the credentials git's credential helper has for the host`() {
+      val username = CredentialItem.Username()
+      val password = CredentialItem.Password()
+
+      helper().get(URIish("https://git.acme.example/acme/orders.git"), username, password) shouldBe true
+
+      username.value shouldBe "alice"
+      String(password.value) shouldBe "s3cret"
+   }
+
+   @Test
+   fun `has no credentials for a host git has none for, and doesn't ask for them`() {
+      helper().credentials(URIish("https://other.example/acme/orders.git")) shouldBe null
+   }
+
+   @Test
+   fun `isn't asked for an ssh URL`() {
+      helper().credentials(URIish("ssh://git@git.acme.example/acme/orders.git")) shouldBe null
+   }
+}

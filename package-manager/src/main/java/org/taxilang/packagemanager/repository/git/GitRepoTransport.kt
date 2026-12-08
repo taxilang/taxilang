@@ -295,6 +295,8 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
          try {
             Git.cloneRepository()
                .setURI(gitUri.toASCIIString())
+               // A private repository is cloned with the credentials `git clone` would use
+               .setCredentialsProvider(GitCredentialHelper())
                .setDirectory(checkoutDir)
                .setDepth(1)
                .setCloneAllBranches(false)
