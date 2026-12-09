@@ -1,36 +1,105 @@
 package lang.taxi.generators.rdf
 
+import lang.taxi.CompilationMessage
+import lang.taxi.ErrorCodes
+import lang.taxi.messages.Severity
 import lang.taxi.packages.SourceTranspiler
+import lang.taxi.packages.StateFile
+import lang.taxi.packages.SourcesType
+import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.packages.TranspileResult
+import lang.taxi.packages.generatedSourceName
+import lang.taxi.packages.nameInProject
 import lang.taxi.sources.SourceCode
-import lang.taxi.types.SourceNames
-import java.nio.file.Path
 
 /**
- * Transpiles the RDF files a project names under `@taxi/rdf` (see [RdfProjectImport]) whenever the project's
- * sources are loaded, so they compile with the rest of the project.
+ * Converts the RDF files a project names under `@taxi/rdf` (see [RdfProjectImport]) to Taxi, so they compile
+ * with the rest of the project.
  *
  * Each generated source is named `GeneratedFromRdf_<n>.taxi`, in the project's source directory. The declarations
  * of the annotations the generated Taxi uses come with them, named [RdfAnnotations.SOURCE_NAME].
  *
- * Nothing is written to disk. `taxi build` also shows the terms that need a decision, and updates the lock file.
+ * For a project on disk, the lock file, holding the names this conversion gave, is returned as a state file
+ * (see [TranspileResult.stateFiles]). Whoever loads the project decides whether it's written. Nothing is written here.
+ *
+ * Problems are returned as messages:
+ * - A file that can't be read is an error on that file. The files must be UTF-8: an RDF/XML file that declares
+ *   another encoding is an error.
+ * - Removing, renaming or changing the kind of a declaration the lock file records is an error on the lock file,
+ *   unless the profile sets `allowBreakingChanges`. This includes deleting every RDF file while the lock file
+ *   remains. As the lock file is only written when the project compiles, it stays as it was.
+ * - Each term that needs a decision is a warning, on the profile, or on the first RDF file when there's no profile.
+ *   A relationship no concept takes part in is one of these (`DOMAIN_MISSING`), so the compiler's own warning about
+ *   it in the generated Taxi is left out: the decision says how to settle it in the profile.
  */
 class RdfTranspiler : SourceTranspiler {
-   override fun transpile(project: TaxiPackageProject): List<SourceCode> {
-      val import = RdfProjectImport.of(project)
-      if (import == null || import.files.isEmpty()) {
-         return emptyList()
+   override val sourcesTypes: Set<SourcesType> = setOf(SourcesTypes.RDF)
+
+   override val settingsFileNames = RdfProjectSettings.FILE_NAMES
+
+   override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
+      val import = try {
+         RdfProjectImport.of(project, files)
+      } catch (e: RdfImportException) {
+         val sourceName = e.fileName ?: files.first().sourceName
+         return TranspileResult(emptyList(), listOf(CompilationMessage(e.location, e.message.orEmpty(), sourceName, Severity.ERROR)))
+      } ?: return TranspileResult.EMPTY
+      val generated = if (import.files.isEmpty()) emptyList() else {
+         import.result.taxi.mapIndexed { index, taxi ->
+            SourceCode(project.generatedSourceName("GeneratedFromRdf_$index.taxi"), taxi)
+         }
       }
-      // Set when the project names RDF files, as they're found relative to it
-      val sourceRoot = project.sourceRootPath!!
-      return import.result.taxi.mapIndexed { index, taxi ->
-         SourceCode(generatedSourceName(sourceRoot, index), taxi)
-      } + SourceCode(RdfAnnotations.SOURCE_NAME, RdfAnnotations.taxi)
+      val annotations = if (import.files.isEmpty()) emptyList() else listOf(SourceCode(RdfAnnotations.SOURCE_NAME, RdfAnnotations.taxi))
+      val lockFile = import.settings.lockPath?.let { path -> StateFile(path, import.result.lock.toJson()) }
+      return TranspileResult(
+         generated + annotations,
+         needsDecisionWarnings(project, import) + breakingChangesError(project, import),
+         stateFiles = listOfNotNull(lockFile),
+         reportedWarnings = generated.associate { it.sourceName to setOf(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode) }
+      )
    }
 
-   companion object {
-      /** The name of the [index]th source converted from a project's RDF files, whose source directory is [sourceRoot] */
-      fun generatedSourceName(sourceRoot: Path, index: Int): String =
-         SourceNames.normalize(sourceRoot.resolve("GeneratedFromRdf_$index.taxi").normalize().toUri())
+   private fun needsDecisionWarnings(project: TaxiPackageProject, import: RdfProjectImport): List<CompilationMessage> {
+      val sourceName = (import.settings.profileFile ?: import.files.firstOrNull())?.sourceName
+      val settledIn = "Most decisions are settled with a setting in ${profileName(project, import.settings)}."
+      return import.result.report.entries(ReportBucket.NEEDS_DECISION).map { entry ->
+         CompilationMessage(1, 0, "${entry.toText()}. $settledIn", sourceName, Severity.WARNING)
+      }
+   }
+
+   /**
+    * One error, on the lock file, listing the changes to names it records that break anything using them.
+    */
+   private fun breakingChangesError(project: TaxiPackageProject, import: RdfProjectImport): List<CompilationMessage> {
+      val settings = import.settings
+      val breaking = import.result.changes?.changes.orEmpty().filter { it.change.breaking }
+      val lockFile = settings.lockFile
+      if (breaking.isEmpty() || lockFile == null || settings.profile.allowBreakingChanges) {
+         return emptyList()
+      }
+      val changes = breaking.joinToString("\n") { change ->
+         val names = listOfNotNull(change.previousName, change.name?.takeIf { it != change.previousName }).joinToString(" -> ")
+         "  ${change.change} ${change.key} $names" + (change.detail?.let { " ($it)" } ?: "")
+      }
+      return listOf(CompilationMessage(
+         1, 0,
+         "The RDF files change names that ${project.nameInProject(lockFile)} records, which breaks anything that uses them:\n" +
+            changes + "\n" +
+            "To allow it, set allowBreakingChanges: true in ${profileName(project, settings)}, and run taxi build " +
+            "to record the new names in the lock file.",
+         lockFile.sourceName,
+         Severity.ERROR
+      ))
+   }
+
+   /**
+    * The profile's path from the project root, or where one would be found when there isn't one.
+    */
+   private fun profileName(project: TaxiPackageProject, settings: RdfProjectSettings): String {
+      settings.profileFile?.let { return project.nameInProject(it) }
+      val expected = settings.lockPath?.resolveSibling(RdfProjectSettings.PROFILE_FILE_NAME)
+         ?: return RdfProjectSettings.PROFILE_FILE_NAME
+      return project.nameInProject(expected)
    }
 }

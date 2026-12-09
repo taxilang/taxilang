@@ -15,25 +15,16 @@
  */
 package com.squareup.wire.schema
 
-import com.squareup.kotlinpoet.FileSpec
-import com.squareup.wire.ProtoAdapter
-import com.squareup.wire.kotlin.KotlinGenerator
-import com.squareup.wire.kotlin.RpcCallStyle
-import com.squareup.wire.kotlin.RpcRole
 import okio.Path.Companion.toPath
-import okio.buffer
 import okio.fakefilesystem.FakeFileSystem
-import okio.source
-import java.io.File
-import java.io.IOException
 
 // This file is taken from
 // https://raw.githubusercontent.com/square/wire/master/wire-library/wire-test-utils/src/main/java/com/squareup/wire/schema/RepoBuilder.kt
-// However, as per this discussion: https://github.com/square/wire/discussions/2194, square stopped publishing
+// However, as per this discussion: https://github.com/square/wire/discussions/2194, square stopped publishing.
+// Cut down to building a schema, as the rest needs wire's code generators.
 
 /**
- * Builds a repository of `.proto` and `.wire` files to create schemas, profiles, and adapters for
- * testing.
+ * Builds a repository of `.proto` and `.wire` files to create schemas for testing.
  */
 class RepoBuilder {
    private val fs = FakeFileSystem()
@@ -45,113 +36,18 @@ class RepoBuilder {
       require(name.endsWith(".proto") || name.endsWith(".wire")) {
          "unexpected file extension: $name"
       }
-
-      val relativePath = name.toPath()
-      try {
-         val resolvedPath = root / relativePath
-         val parent = resolvedPath.parent
-         if (parent != null) {
-            fs.createDirectories(parent)
-         }
-         fs.write(resolvedPath) {
-            writeUtf8(protoFile)
-         }
-      } catch (e: IOException) {
-         throw AssertionError(e)
+      val resolvedPath = root / name.toPath()
+      resolvedPath.parent?.let { fs.createDirectories(it) }
+      fs.write(resolvedPath) {
+         writeUtf8(protoFile)
       }
-
       return this
    }
 
-   @Throws(IOException::class)
-   fun add(path: String): RepoBuilder {
-      val file = File("../wire-tests/src/commonTest/proto/java/$path")
-      file.source().use { source ->
-         val protoFile = source.buffer().readUtf8()
-         return add(path, protoFile)
-      }
-   }
-
-   @Throws(IOException::class)
-   fun addLocal(path: String): RepoBuilder {
-      val file = File(path)
-      file.source().use { source ->
-         val protoFile = source.buffer().readUtf8()
-         return add(path, protoFile)
-      }
-   }
-
-   @Throws(IOException::class)
    fun schema(): Schema {
-      var result = schema
-      if (result == null) {
-         schemaLoader.initRoots(sourcePath = listOf(Location.get("/source")))
-         result = schemaLoader.loadSchema()
-         schema = result
+      return schema ?: run {
+         schemaLoader.initRoots(sourcePath = listOf(Location.get(root.toString())))
+         schemaLoader.loadSchema().also { schema = it }
       }
-      return result
-   }
-
-   @Throws(IOException::class)
-   private fun profile(profileName: String?): Profile {
-      if (profileName == null) return Profile()
-      return schemaLoader.loadProfile(profileName, schema())
-   }
-
-   @Throws(IOException::class)
-   fun protoAdapter(messageTypeName: String): ProtoAdapter<Any> {
-      return schema().protoAdapter(messageTypeName, true)
-   }
-
-   fun generateKotlin(
-      typeName: String,
-      profileName: String? = null,
-      boxOneOfsMinSize: Int = 5_000,
-   ): String {
-      val schema = schema()
-      val kotlinGenerator = KotlinGenerator(
-         schema,
-         profile = profile(profileName),
-         boxOneOfsMinSize = boxOneOfsMinSize
-      )
-      val type = schema.getType(typeName)!!
-      val typeSpec = kotlinGenerator.generateType(type)
-      val packageName = kotlinGenerator.generatedTypeName(type).packageName
-      val fileSpec = FileSpec.builder(packageName, "_")
-         .addType(typeSpec)
-         .addImport("com.squareup.wire.kotlin", "decodeMessage")
-         .build()
-      return fileSpec.toString()
-   }
-
-   fun generateGrpcKotlin(
-      serviceName: String,
-      rpcName: String? = null,
-      rpcCallStyle: RpcCallStyle = RpcCallStyle.SUSPENDING,
-      rpcRole: RpcRole = RpcRole.CLIENT,
-      profileName: String? = null,
-      nameSuffix: String? = null,
-   ): List<String> {
-      if (rpcRole === RpcRole.NONE) return emptyList()
-
-      val schema = schema()
-      val grpcGenerator = KotlinGenerator(
-         schema = schema,
-         profile = profile(profileName),
-         emitAndroid = false,
-         javaInterop = false,
-         rpcCallStyle = rpcCallStyle,
-         rpcRole = rpcRole,
-         nameSuffix = nameSuffix,
-      )
-      val service = schema.getService(serviceName)!!
-      val rpc = rpcName?.let { service.rpc(rpcName)!! }
-      return grpcGenerator.generateServiceTypeSpecs(service, rpc)
-         .map { (typeName, typeSpec) ->
-            FileSpec.builder(typeName.packageName, "_")
-               .addType(typeSpec)
-               .build()
-         }
-         .map(FileSpec::toString)
    }
 }

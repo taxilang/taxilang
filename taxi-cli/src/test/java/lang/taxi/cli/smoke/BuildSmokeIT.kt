@@ -1,12 +1,16 @@
 package lang.taxi.cli.smoke
 
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.paths.shouldExist
 import io.kotest.matchers.paths.shouldNotExist
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.listDirectoryEntries
@@ -127,11 +131,10 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `creates the directory of the lock file the profile names`(cli: TaxiCli) {
+   fun `writes the lock file only when the names change, saying so`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
-      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"locks/names.lock.json\"")
-      cli.taxi("build", dir = project).shouldSucceed()
-      project.resolve("rdf/locks/names.lock.json").shouldExist()
+      cli.taxi("build", dir = project).shouldSucceed().output.shouldContain("Wrote rdf/ontology-import.lock.json")
+      cli.taxi("build", dir = project).shouldSucceed().output.shouldNotContain("Wrote rdf/ontology-import.lock.json")
    }
 
    @Test
@@ -149,7 +152,9 @@ class BuildSmokeIT {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText("namespaces { broken")
       val result = cli.taxi("build", dir = project).shouldFail(1)
-      result.stderr.shouldContain("Build failed: Can't read the import profile")
+      result.stderr.shouldContain(Regex("rdf/ontology-import.conf:\\d+:\\d+: error: Can't read the import profile"))
+      result.stderr.split("Can't read the import profile").size.shouldBe(2)
+      result.stderr.trim().lines().last().shouldBe("Build failed: 1 error")
       result.stderr.shouldNotContain("--debug")
    }
 
@@ -158,7 +163,7 @@ class BuildSmokeIT {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\ndefaultNamespace: \${SMOKE_SECRET}")
       val result = cli.taxi("build", dir = project, env = mapOf("SMOKE_SECRET" to "s3cr3t")).shouldFail(1)
-      result.stderr.shouldContain("Build failed: Can't read the import profile")
+      result.stderr.shouldContain("rdf/ontology-import.conf:1:1: error: Can't read the import profile")
       result.output.shouldNotContain("s3cr3t")
 
       project.resolve("rdf/ontology-import.conf").writeText("include file(\"${project.resolve("taxi.conf")}\")")
@@ -167,12 +172,13 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `a lock file outside the project fails the build`(cli: TaxiCli) {
+   fun `a lock file linked to a file outside the project fails the build`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
-      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\nlockFile: \"../../outside.lock.json\"")
+      val outside = Files.createTempFile("outside", ".lock.json")
+      Files.createSymbolicLink(project.resolve("rdf/ontology-import.lock.json"), outside)
       cli.taxi("build", dir = project).shouldFail(1)
          .stderr.shouldContain("is outside the project")
-      project.resolve("../outside.lock.json").shouldNotExist()
+      outside.text().shouldBe("")
    }
 
    @Test
@@ -183,6 +189,7 @@ class BuildSmokeIT {
 
       project.resolve("rdf/fi.ttl").writeText(PREFIXES + "fi:Bond a owl:Class .")
       val result = cli.taxi("build", dir = project).shouldFail(1)
+      result.stderr.shouldContain("rdf/ontology-import.lock.json:1:1: error: The RDF files change names that rdf/ontology-import.lock.json records")
       result.stderr.shouldContain("REMOVED https://ontology.acme.example/fi/Loan acme.fi.Loan")
       result.stderr.shouldContain("set allowBreakingChanges: true in rdf/ontology-import.conf")
       project.resolve("rdf/ontology-import.lock.json").text().shouldBe(lockBefore)
@@ -238,14 +245,13 @@ class BuildSmokeIT {
    fun `warns about each RDF term that needs a decision`(cli: TaxiCli) {
       val project = rdfProject(cli, "fi:Bond a owl:Class .\nfi:hasParty a owl:ObjectProperty .\nfi:hasCode a owl:DatatypeProperty .")
       val result = cli.taxi("build", dir = project).shouldSucceed()
-      result.stderr.shouldContain("2 things in the RDF files need a decision. Most are settled with a setting in rdf/ontology-import.conf.")
-      result.stderr.shouldContain("DOMAIN_MISSING: An object property with no usable domain")
+      result.stderr.shouldContain("rdf/ontology-import.conf:1:1: warning: DOMAIN_MISSING: An object property with no usable domain")
       result.stderr.shouldContain("https://ontology.acme.example/fi/hasParty")
-      result.stderr.shouldContain("RANGE_MISSING: ")
+      result.stderr.shouldContain("rdf/ontology-import.conf:1:1: warning: RANGE_MISSING: ")
       result.stderr.shouldContain("https://ontology.acme.example/fi/hasCode")
       // DOMAIN_MISSING already says no concept takes part in hasParty, so the compiler's warning isn't shown too
       result.stderr.shouldNotContain("No concept takes part in relationship")
-      result.stdout.shouldContain("Compilation succeeded\n")
+      result.stdout.shouldContain("Compilation succeeded with 2 warnings\n")
    }
 
    @Test
@@ -294,14 +300,191 @@ class BuildSmokeIT {
       file("rdf/fi.ttl", PREFIXES + turtle)
    }
 
-   private companion object {
-      const val PREFIXES = """
+   @Test
+   fun `compiles a project's Avro schemas`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(name = "demo/avro", more = """additionalSources: { "@taxi/avro" = "avro/*.avsc" }""")
+         file("avro/person.avsc", PERSON_AVRO_SCHEMA)
+      }
+      cli.shouldBuildWithType(project, "com.acme.Person")
+   }
+
+   @Test
+   fun `compiles a project whose Avro schemas are named with the older @orbital key`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(name = "demo/avro", more = """additionalSources: { "@orbital/avro" = "avro/*.avsc" }""")
+         file("avro/person.avsc", PERSON_AVRO_SCHEMA)
+      }
+      cli.shouldBuildWithType(project, "com.acme.Person")
+   }
+
+   @Test
+   fun `compiles a project's protobuf files, which import each other`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(name = "demo/protobuf", more = """additionalSources: { "@taxi/protobuf" = "src/proto/**/*.proto" }""")
+         file(
+            "src/proto/acme/names/names.proto", """
+            syntax = "proto3";
+            package acme.names;
+            message Name {
+               string first = 1;
+               string last = 2;
+            }
+         """
+         )
+         file(
+            "src/proto/acme/people/person.proto", """
+            syntax = "proto3";
+            package acme.people;
+            import "acme/names/names.proto";
+            message Person {
+               int32 id = 1;
+               acme.names.Name name = 2;
+            }
+         """
+         )
+      }
+      cli.shouldBuildWithType(project, "acme.people.Person")
+   }
+
+   @Test
+   fun `compiles a project's OpenAPI specs`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(name = "demo/pets", more = """additionalSources: { "@taxi/openapi": "src/openapi/*.yaml" }""")
+         file("src/openapi/petstore.yaml", PETSTORE_OPENAPI_SPEC)
+         // untypedScalars is read into an enum, which the native binary needs registering for
+         file("src/openapi/petstore.taxi.conf", "defaultNamespace: com.acme.pets\nuntypedScalars: Primitive")
+      }
+      cli.shouldBuildWithType(project, "com.acme.pets.Pet")
+   }
+
+   @Test
+   fun `an OpenAPI spec without a settings file beside it fails the build, naming the spec`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(name = "demo/pets", more = """additionalSources: { "@taxi/openapi": "src/openapi/*.yaml" }""")
+         file("src/openapi/petstore.yaml", PETSTORE_OPENAPI_SPEC)
+      }
+      val result = cli.taxi("build", dir = project).shouldFail(1)
+      result.stderr.shouldContain(Regex("src/openapi/petstore.yaml:\\d+:\\d+: error: The OpenAPI spec petstore.yaml has no settings file. Add petstore.taxi.conf beside it"))
+      result.output.shouldNotContain("Compilation succeeded")
+   }
+
+   @Test
+   fun `compiles a project's XSD files`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(name = "demo/orders", more = """additionalSources: { "@taxi/xsd": "xsd/*.xsd" }""")
+         file(
+            "xsd/purchase-order.xsd", """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                        xmlns:tns="http://tempuri.org/PurchaseOrderSchema.xsd"
+                        targetNamespace="http://tempuri.org/PurchaseOrderSchema.xsd"
+                        elementFormDefault="qualified">
+               <xsd:element name="PurchaseOrder" type="tns:PurchaseOrderType"/>
+               <xsd:complexType name="PurchaseOrderType">
+                  <xsd:sequence>
+                     <xsd:element name="customerName" type="xsd:string"/>
+                  </xsd:sequence>
+                  <xsd:attribute name="OrderDate" type="xsd:date"/>
+               </xsd:complexType>
+            </xsd:schema>
+         """
+         )
+         // Read into the XSD settings classes, which the native binary needs registering for.
+         // A settings file that can't be read fails the build.
+         file("xsd/xsd.taxi.conf", "defaultModelModifiers = []")
+      }
+      cli.shouldBuildWithType(project, "org.tempuri.PurchaseOrderType")
+   }
+
+   @Test
+   @OnlyOn(
+      Distribution.JAVA,
+      reason = "reading a WSDL generates Java classes and compiles them while the CLI runs, which the native binary can't do"
+   )
+   fun `compiles a project's WSDL files`(cli: TaxiCli) {
+      // A type declared in the WSDL. It's only there if the whole WSDL, services included, was converted
+      cli.shouldBuildWithType(cli.sample("wsdl"), "com.test.CountryName")
+   }
+
+   @Test
+   @OnlyOn(
+      Distribution.NATIVE,
+      reason = "the native binary can't convert a WSDL (it can't compile the classes generated for it), so the build fails"
+   )
+   fun `a WSDL fails the build on the native binary, naming the WSDL`(cli: TaxiCli) {
+      val project = cli.sample("wsdl")
+      // The sample's taxi.conf names src/ as its source directory
+      project.resolve("src").createDirectories()
+      val result = cli.taxi("build", dir = project)
+      result.exitCode.shouldNotBeNull().shouldNotBe(0)
+      result.output.shouldContain("CountryInfoService.wsdl")
+   }
+
+   /**
+    * Builds [project] with a Taxi source that refers to [type], so the build only succeeds if [type] was
+    * converted from the project's files in other formats.
+    */
+   private fun TaxiCli.shouldBuildWithType(project: Path, type: String) {
+      ProjectFiles(project).file("src/ConvertedTypeCheck.taxi", "model ConvertedTypeCheck { value : $type }")
+      taxi("build", dir = project)
+         .shouldSucceed()
+         .stdout.shouldContain("Compilation succeeded")
+   }
+
+   companion object {
+      private const val PREFIXES = """
          @prefix fi:   <https://ontology.acme.example/fi/> .
          @prefix owl:  <http://www.w3.org/2002/07/owl#> .
          @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
          @prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
       """
-      const val PROFILE = """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }"""
+      private const val PROFILE = """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }"""
+
+      private val PERSON_AVRO_SCHEMA = """
+         {
+            "type": "record",
+            "name": "Person",
+            "namespace": "com.acme",
+            "fields": [
+               { "name": "id", "type": "int" },
+               { "name": "name", "type": "string" }
+            ]
+         }
+      """
+
+      private val PETSTORE_OPENAPI_SPEC = """
+         openapi: 3.0.3
+         info:
+           title: Petstore
+           version: 1.0.0
+         servers:
+           - url: http://petstore.acme.com
+         paths:
+           /pets/{id}:
+             get:
+               operationId: getPet
+               parameters:
+                 - name: id
+                   in: path
+                   required: true
+                   schema:
+                     type: string
+               responses:
+                 '200':
+                   description: A pet
+                   content:
+                     application/json:
+                       schema:
+                         ${'$'}ref: '#/components/schemas/Pet'
+         components:
+           schemas:
+             Pet:
+               type: object
+               properties:
+                 name:
+                   type: string
+      """
    }
 
    @Test

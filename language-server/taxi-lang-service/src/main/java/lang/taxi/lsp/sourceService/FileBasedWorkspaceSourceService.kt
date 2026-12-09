@@ -1,12 +1,17 @@
 package lang.taxi.lsp.sourceService
 
+import lang.taxi.CompilationMessage
 import lang.taxi.packages.ImporterConfig
 import lang.taxi.packages.TaxiPackageLoader
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TaxiPackageSources
 import lang.taxi.packages.TaxiSourcesLoader
+import lang.taxi.packages.combineReportedWarnings
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
+import lang.taxi.packages.SourceTranspilers
+import lang.taxi.packages.isSettingsFile
+import lang.taxi.utils.PathGlob
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.services.LanguageClient
 import org.taxilang.packagemanager.DependencyProblem
@@ -46,25 +51,67 @@ open class FileBasedWorkspaceSourceService(
 
    override fun dependencyProblems(): List<DependencyProblem> = dependencyProblems
 
+   @Volatile
+   private var sourceMessages: List<CompilationMessage> = emptyList()
+
+   override fun sourceMessages(): List<CompilationMessage> = sourceMessages
+
+   @Volatile
+   private var reportedWarnings: Map<String, Set<String>> = emptyMap()
+
+   override fun reportedWarnings(): Map<String, Set<String>> = reportedWarnings
+
+   /**
+    * The workspace's projects, as [loadTaxiPackages] last found them.
+    */
+   @Volatile
+   private var projects: List<TaxiPackageProject> = emptyList()
+
+   /**
+    * A file matches the pattern of an `additionalSources` entry that a converter on the classpath reads,
+    * or is in the project and has a name that converter reads settings from (such as `petstore.taxi.conf`).
+    */
+   override fun isProjectInputFile(path: Path): Boolean {
+      val file = path.toAbsolutePath().normalize()
+      return projects.any { project ->
+         val projectRoot = project.packageRootPath?.toAbsolutePath()?.normalize() ?: return@any false
+         if (!file.startsWith(projectRoot)) return@any false
+         val relativePath = projectRoot.relativize(file)
+         SourceTranspilers.transpilers.any { transpiler ->
+            val globs = transpiler.sourcesTypes.mapNotNull { project.additionalSources[it] }
+            globs.isNotEmpty() && (transpiler.isSettingsFile(file.fileName.toString()) || globs.any { glob ->
+               PathGlob(projectRoot, glob).matches(relativePath)
+            })
+         }
+      }
+   }
+
    /**
     * Loads the projects in the workspace, and the packages they depend on.
     *
     * The projects are resolved together, so that a dependency on another project in the workspace
     * uses that project, and so that the workspace gets one version of each package.
     * A dependency that can't be resolved doesn't stop the projects loading: see [dependencyProblems].
+    * Neither does a file in another format that can't be converted to Taxi: see [sourceMessages].
     */
    protected fun loadTaxiPackages(): List<TaxiPackageSources> {
       val projects = loadProjects()
+      this.projects = projects
       if (projects.isEmpty()) {
          dependencyProblems = emptyList()
+         sourceMessages = emptyList()
+         reportedWarnings = emptyMap()
          return emptyList()
       }
       val resolution = packageManager(projects).resolve(projects)
       dependencyProblems = resolution.problems
       val dependencies = resolution.packages.map { it.project }
-      return (projects + dependencies).map { project ->
+      val packages = (projects + dependencies).map { project ->
          TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project)
       }
+      sourceMessages = packages.flatMap { it.messages }.distinct()
+      reportedWarnings = combineReportedWarnings(packages.map { it.reportedWarnings })
+      return packages
    }
 
    protected open fun packageManager(projects: List<TaxiPackageProject>): PackageManager {

@@ -286,3 +286,39 @@ XSD primitive types map to Taxi types:
 | xsd:date     | Date      |
 | xsd:dateTime | DateTime  |
 | xsd:time     | Time      |
+
+## In a Taxi project
+
+Keep your XSD files in your Taxi project, and list them under `additionalSources` in `taxi.conf`:
+
+```hocon
+additionalSources: {
+   "@taxi/xsd": "xsd/*.xsd"
+}
+```
+
+Each XSD is converted to Taxi whenever the project loads, and compiles with the project's `.taxi` files.
+
+A settings file named `xsd.taxi.conf` is optional. Put it in the directory the pattern starts from (`xsd/` for
+`xsd/**/*.xsd`). It applies to every XSD the pattern finds:
+
+```hocon
+// Read the XSD for this namespace from a local file, instead of the schemaLocation in the xs:import
+xsdImportOverrides: {
+   "http://acme.com/schemas/common": "common.xsd"
+}
+// Modifiers added to every generated model. Defaults to [CLOSED]
+defaultModelModifiers: [CLOSED]
+```
+
+File paths in `xsd.taxi.conf` are relative to its directory. So `xsdImportOverrides` can only be used in a project
+on disk, not one held in memory (such as a project sent to a server).
+
+An `xs:import` or `xs:include` needs a full url in its `schemaLocation` (`http://…` or `file:…`).
+An `xs:import` can use an entry in `xsdImportOverrides` instead. A relative `schemaLocation`, such as `common.xsd`,
+can't be found, and the XSD isn't converted.
+
+An XSD that can't be converted is reported as an error against that file. You see it in the output of `taxi build`,
+and in the editor. The other XSDs are still converted.
+
+The older key, `@orbital/xsd`, still works. See [Files in other formats](/docs/packages/taxi-projects#files-in-other-formats).

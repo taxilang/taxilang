@@ -83,13 +83,24 @@ class FileDiagnosticMessageCollection() : DiagnosticMessagesWrapper {
 
    /**
     * Folds the other wrapper into this.
+    *  - The messages for a file are added to any already held for it.
     *  - The countOfSources is appended.
     *  - The duration is max()'d
     */
    fun fold(wrapper: DiagnosticMessagesWrapper): FileDiagnosticMessageCollection {
-      _messages.putAll(wrapper.messages)
+      fold(wrapper.messages)
       this.duration = maxOf(duration, wrapper.duration)
       this.countOfSources += wrapper.countOfSources
+      return this
+   }
+
+   /**
+    * Adds diagnostics, grouped by the file each is about, to any already held for those files.
+    */
+   fun fold(messages: Map<String, List<Diagnostic>>): FileDiagnosticMessageCollection {
+      messages.forEach { (sourceName, diagnostics) ->
+         _messages[sourceName] = _messages[sourceName].orEmpty() + diagnostics
+      }
       return this
    }
 
@@ -135,7 +146,13 @@ class FileDiagnosticMessage(private val path: Path, private val diagnostics: Lis
  * Note - use a URI, not a Path here, as the changed path may be
  * an imnemory:// file, when using a web-client LSP client.
  */
-data class CompilationTrigger(val changedPath: URI?)
+data class CompilationTrigger(
+   val changedPath: URI?,
+   /**
+    * Whether to load the sources again (from disk, converting any files in other formats) before compiling.
+    */
+   val reloadSources: Boolean = false
+)
 
 class TaxiTextDocumentService(services: LspServicesConfig) : TextDocumentService,
    LanguageClientAware {
@@ -386,6 +403,8 @@ class TaxiTextDocumentService(services: LspServicesConfig) : TextDocumentService
       if (isSupportedHoconFile(params.textDocument.uri)) {
          taxiConfContents.remove(params.textDocument.uri)
          taxiConfService.clearCache(params.textDocument.uri)
+      } else {
+         compilerService.documentClosed(params.textDocument.uri)
       }
    }
 

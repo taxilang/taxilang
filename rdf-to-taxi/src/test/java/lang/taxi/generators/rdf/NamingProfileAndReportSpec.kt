@@ -8,6 +8,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.writeText
 
 /**
  * Naming, the profile file, and the import report.
@@ -213,9 +214,7 @@ class NamingProfileAndReportSpec : DescribeSpec({
             }
             opaqueLocalName: "^FI[0-9]+$"
             unstatedCardinality: "optional"
-            lockFile: "names.lock.json"
-            """.trimIndent(),
-            baseDirectory = Path.of("/projects/acme")
+            """.trimIndent()
          )
          profile.source shouldBe SourceSettings(language = "fr")
          profile.namespaces shouldBe mapOf(
@@ -225,16 +224,29 @@ class NamingProfileAndReportSpec : DescribeSpec({
          profile.names shouldBe mapOf("https://ontology.acme.example/fi/FI_0000417" to "CouponRate")
          profile.opaqueLocalName shouldBe "^FI[0-9]+$"
          profile.unstatedCardinality shouldBe UnstatedCardinality.OPTIONAL
-         profile.lockFilePath shouldBe Path.of("/projects/acme/names.lock.json")
+      }
+
+      it("N-03 doesn't resolve a setting from an environment variable or a system property") {
+         val variable = System.getenv().keys.first { it.matches(Regex("[A-Z_]+")) }
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${$variable}") }
+            .message shouldContain "Can't read the import profile"
+         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${user.home}") }
+         // A setting can still refer to another in the profile
+         RdfImportProfile.parse("ns: \"acme\"\ndefaultNamespace: \${ns}").defaultNamespace shouldBe "acme"
+      }
+
+      it("N-03 refuses to include other files or URLs") {
+         val other = Files.createTempFile("other", ".conf")
+         other.writeText("defaultNamespace: included")
+         listOf("include file(\"$other\")", "include \"$other\"", "include url(\"${other.toUri()}\")", "include classpath(\"reference.conf\")")
+            .forEach { include ->
+               shouldThrow<RdfImportException> { RdfImportProfile.parse(include) }
+                  .message shouldContain "can't include other files or URLs"
+            }
       }
 
       it("N-03 everything has a default") {
          RdfImportProfile.parse("") shouldBe RdfImportProfile()
-      }
-
-      it("N-03 a profile file that doesn't exist is an error, rather than an empty profile") {
-         val missing = Files.createTempDirectory("rdf-import").resolve("ontology-imprt.conf")
-         shouldThrow<RdfImportException> { RdfImportProfile.load(missing) }.message shouldContain "doesn't exist"
       }
 
       it("N-03 a namespace reserved for Taxi's own declarations is rejected, as nothing written into it would be kept") {

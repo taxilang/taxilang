@@ -39,7 +39,7 @@ class OutputSmokeIT {
       }
       val lockFile = project.resolve("rdf/ontology-import.lock.json")
       cli.taxi("build", dir = project).shouldSucceed()
-         .stdout.shouldContain("Wrote the names given to the RDF terms")
+         .stdout.shouldContain("Wrote rdf/ontology-import.lock.json")
 
       lockFile.deleteExisting()
       val quiet = cli.taxi("-q", "build", dir = project).shouldSucceed()

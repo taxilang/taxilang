@@ -33,7 +33,7 @@ data class CompilationResult(
 
    override val messages: Map<String, List<Diagnostic>>
       get() {
-         return convertCompilerMessagesToDiagnotics(this.errors)
+         return this.errors.toDiagnostics()
       }
 
 
@@ -77,29 +77,33 @@ data class CompilationResult(
 
    val successful = document != null && errors.none { it.severity == Severity.ERROR }
 
-   private fun convertCompilerMessagesToDiagnotics(compilerMessages: List<CompilationError>): Map<String, List<Diagnostic>> {
-      val diagnostics = compilerMessages.map { error ->
-         // Note - for VSCode, we can use the same position for start and end, and it
-         // highlights the entire word
-         val position = Position(
-            error.line - 1,
-            error.char
-         )
-         val severity: DiagnosticSeverity = when (error.severity) {
-            Severity.DISABLED -> DiagnosticSeverity.Hint // This shouldn't happen -- DISABLED errors get filtered out in the underlying collection, but need to satisfy the compiler
-            Severity.INFO -> DiagnosticSeverity.Information
-            Severity.WARNING -> DiagnosticSeverity.Warning
-            Severity.ERROR -> DiagnosticSeverity.Error
-         }
-         (error.sourceName ?: UnknownSource.UNKNOWN_SOURCE) to Diagnostic(
-            Range(position, position),
-            error.detailMessage,
-            severity,
-            "Compiler"
-         )
-      }
-      return diagnostics.groupBy({ it.first }, { it.second })
-         .mapKeys { (fileUri, _) -> SourceNames.normalize(fileUri) }
-   }
-
 }
+
+/**
+ * The compiler's messages as diagnostics, grouped by the file each is about.
+ */
+fun List<CompilationError>.toDiagnostics(): Map<String, List<Diagnostic>> {
+   val diagnostics = this.map { error ->
+      // Note - for VSCode, we can use the same position for start and end, and it
+      // highlights the entire word
+      val position = Position(
+         error.line - 1,
+         error.char
+      )
+      val severity: DiagnosticSeverity = when (error.severity) {
+         Severity.DISABLED -> DiagnosticSeverity.Hint // This shouldn't happen -- DISABLED errors get filtered out in the underlying collection, but need to satisfy the compiler
+         Severity.INFO -> DiagnosticSeverity.Information
+         Severity.WARNING -> DiagnosticSeverity.Warning
+         Severity.ERROR -> DiagnosticSeverity.Error
+      }
+      (error.sourceName ?: UnknownSource.UNKNOWN_SOURCE) to Diagnostic(
+         Range(position, position),
+         error.detailMessage,
+         severity,
+         "Compiler"
+      )
+   }
+   return diagnostics.groupBy({ it.first }, { it.second })
+      .mapKeys { (fileUri, _) -> SourceNames.normalize(fileUri) }
+}
+
