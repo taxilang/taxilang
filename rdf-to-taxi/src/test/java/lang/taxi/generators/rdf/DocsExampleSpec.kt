@@ -23,7 +23,7 @@ class DocsExampleSpec : DescribeSpec({
       val expectedTaxi = codeBlocks("taxi").first()
       val result = RdfTaxiGenerator(profile).generate(turtle)
       result.shouldCompileWithoutErrors()
-      TestHelpers.expectToCompileTheSame(listOf(RdfAnnotations.taxi) + result.taxi, listOf(RdfAnnotations.taxi, expectedTaxi))
+      TestHelpers.expectToCompileTheSame(listOf(rdfAnnotationsTaxi) + result.taxi, listOf(rdfAnnotationsTaxi, expectedTaxi))
       result.reported(ReportCode.UNHANDLED_STATEMENT).shouldBeEmpty()
    }
 

@@ -196,6 +196,12 @@ class TranspilerCacheSpec : DescribeSpec({
          convertsAgain(root, { project("Name", glob = "some.words", root = root) })
       }
 
+      it("the project's dependencies change") {
+         val root = project("Name")
+         val taxiConf = root.resolve("taxi.conf")
+         convertsAgain(root, { taxiConf.writeText(taxiConf.readText() + "\ndependencies: { \"acme/other\": \"1.0.0\" }") })
+      }
+
       it("the version of Taxi changes") {
          val root = project("Name")
          convertsAgain(root, {}, taxiVersion = "2.0.0")
@@ -258,7 +264,7 @@ class TranspilerCacheSpec : DescribeSpec({
    it("doesn't convert again when something else in taxi.conf changes") {
       val root = project("Name")
       transpileInNewProcess(root)
-      write(root, "taxi.conf", load(root).taxiConfFile!!.readText() + "\ndependencies: { \"acme/other\": \"1.0.0\" }")
+      write(root, "taxi.conf", load(root).taxiConfFile!!.readText() + "\nversion: 0.2.0")
 
       val transpiler = CountingWords()
       transpileInNewProcess(root, transpiler)

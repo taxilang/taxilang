@@ -5,8 +5,7 @@ import lang.taxi.types.Annotation
 /**
  * The annotations the RDF importer writes on the declarations it generates.
  *
- * [taxi] holds their declarations.  Include it alongside the generated schema, so the
- * annotations resolve to these types.
+ * They're declared in the [PACKAGE] package, which is compiled alongside the generated schema.
  */
 object RdfAnnotations {
    const val NAMESPACE = "lang.taxi.formats.rdf"
@@ -15,49 +14,13 @@ object RdfAnnotations {
    const val DEPRECATED = "$NAMESPACE.Deprecated"
 
    /**
-    * The source name [taxi] has when it's loaded with a project's RDF files (see [RdfTranspiler]).
-    *
-    * Each project with RDF files is loaded with its own copy. One load of a project and its dependencies keeps one.
-    * A tool that loads several projects separately and compiles them together must keep only one too: it can find
-    * each project's copy by this name.
+    * The Taxi package that declares these annotations. A project with RDF files depends on it.
+    * Its source is in `taxi-packages/rdf` in the Taxi repository.
     */
-   const val SOURCE_NAME = "$NAMESPACE.taxi"
+   const val PACKAGE = "taxi/rdf"
 
-   val taxi = """
-      namespace $NAMESPACE {
-         [[
-         The full IRI of the ontology term this declaration was imported from.
-         The Taxi name is only a local alias: the IRI is the term's identity.
-         ]]
-         annotation Iri {
-            value : String
-         }
-
-         [[
-         Something the original ontology says here that Taxi doesn't enforce.
-
-         Taxi keeps it for reference only: the compiler doesn't check it, and queries don't rely on it.
-         It's written in OWL (Manchester syntax), with every term as its full IRI, so it can be read
-         without the rest of the schema.  A declaration can have several.
-
-         On a concept, or a line in a concept's body, it's a statement about every instance of the concept.
-         For example, `<https://example.com/isPlayedBy> some <https://example.com/Person>` says each one has
-         at least one player that is a Person.  On a relationship or semantic type, it's the property's
-         domain or range, for example `Domain: <https://example.com/Bond> or <https://example.com/Loan>`.
-         ]]
-         annotation OwlStatement {
-            value : String
-         }
-
-         [[
-         Marks a declaration whose ontology term is deprecated (owl:deprecated true).
-         replacedBy is the IRI of the term to use instead, when the ontology names one.
-         ]]
-         annotation Deprecated {
-            replacedBy : String?
-         }
-      }
-   """.trimIndent()
+   /** The latest version of the [PACKAGE] package, given in the line to add to taxi.conf. Any version works */
+   const val PACKAGE_VERSION = "0.1.0"
 
    fun iri(iri: String): Annotation = Annotation(IRI, mapOf("value" to iri))
 
