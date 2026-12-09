@@ -1902,6 +1902,48 @@
       ]
     },
     {
+      "type": "lang.taxi.generators.MemberRef",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.MemberRef$FieldRef",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.MemberRef$OperationParameterRef",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.MemberRef$OperationRef",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.MemberRef$OperationReturnRef",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.MemberRef$ServiceRef",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.generators.MemberRef$TypeRef",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "lang.taxi.generators.TaxiProjectEnvironment",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
@@ -2049,7 +2091,55 @@
       "allDeclaredFields": true
     },
     {
+      "type": "lang.taxi.packages.TranspileResultFile$Entry",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.TranspileResultFile$Location",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.TranspileResultFile$Message",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.TranspileResultFile$Source",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.TranspileResultFile$SourceMapEntry",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.packages.TranspileResultFile$StateFileEntry",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
       "type": "lang.taxi.plugins.ArtifactId",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.sources.SourceLocation",
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "lang.taxi.sources.SourceLocation$Companion",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
       "allDeclaredFields": true

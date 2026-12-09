@@ -302,15 +302,15 @@ class PackageManager(
          unzipDir.toFile().mkdirs()
          try {
             ZipFile(file).extractAll(unzipDir.absolutePathString())
+            // What Taxi keeps for a project on one machine, such as converted files. A package made by Taxi never has
+            // one, and one that does isn't trusted: Taxi keeps its own there once the package is unpacked.
+            // Not following a link, which could lead anywhere
+            unzipDir.resolve(PROJECT_TAXI_FOLDER).deleteRecursively()
          } catch (e: Exception) {
             // Don't leave a partial directory behind, as it would be taken for a complete bundle next time.
             unzipDir.toFile().deleteRecursively()
             throw e
          }
-         // What Taxi keeps for a project on one machine, such as converted files. A package made by Taxi never has
-         // one, and one that does isn't trusted: Taxi keeps its own there once the package is unpacked.
-         // Not following a link, which could lead anywhere
-         unzipDir.resolve(PROJECT_TAXI_FOLDER).deleteRecursively()
          markAllFilesAsReadOnly(unzipDir)
          unzipDir
       }

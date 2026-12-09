@@ -1,10 +1,11 @@
 package lang.taxi.packages
 
-import com.typesafe.config.ConfigFactory
-import com.typesafe.config.ConfigParseOptions
-import com.typesafe.config.ConfigRenderOptions
-import com.typesafe.config.ConfigSyntax
-import com.typesafe.config.ConfigValueFactory
+import com.fasterxml.jackson.annotation.JsonSubTypes
+import com.fasterxml.jackson.annotation.JsonTypeInfo
+import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
 import lang.taxi.CompilationMessage
 import lang.taxi.generators.MemberRef
 import lang.taxi.generators.SourceMap
@@ -22,46 +23,82 @@ import java.nio.file.Path
  * following symbolic links: [TranspilerCache] checks where a state file really is before using an entry, as state
  * files are written by `taxi build`. The other paths are only used to name files, not to read or write them.
  * The exception behind a message ([CompilationMessage.throwable]) isn't kept.
+ *
+ * Reading a file with a field that's missing, or that isn't one of those written, fails. A field that can be null
+ * may be left out.
  */
 internal object TranspileResultFile {
-   private val parseOptions: ConfigParseOptions = ConfigParseOptions.defaults()
-      .setSyntax(ConfigSyntax.JSON)
-      .setAllowMissing(false)
+   /** Fails on a missing number, rather than reading it as 0 */
+   private val mapper: ObjectMapper = jacksonObjectMapper()
+      .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+
+   /** The file's content: a [TranspileResult], and the [TranspilerCache.key] it's kept for */
+   private data class Entry(
+      val key: String,
+      val sources: List<Source>,
+      val messages: List<Message>,
+      val sourceMap: SourceMapEntry,
+      val stateFiles: List<StateFileEntry>,
+      val reportedWarnings: Map<String, Set<String>>,
+   )
+
+   /** A [SourceCode], with its path relative to the project */
+   private data class Source(val name: String, val content: String, val language: String, val path: String?)
+
+   /** A [CompilationMessage], without its exception */
+   private data class Message(
+      val line: Int,
+      val char: Int,
+      val message: String,
+      val sourceName: String?,
+      val severity: Severity,
+      val errorCode: String?,
+   )
+
+   /** A [SourceMap], with [SourceMap.locations] as a list, as its keys aren't strings */
+   private data class SourceMapEntry(
+      val types: Map<String, List<String>>,
+      val services: Map<String, List<String>>,
+      val locations: List<Location>,
+   )
+
+   /** Where [member] came from: one entry of [SourceMap.locations] */
+   private data class Location(
+      @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+      @JsonSubTypes(
+         JsonSubTypes.Type(MemberRef.TypeRef::class, name = "type"),
+         JsonSubTypes.Type(MemberRef.FieldRef::class, name = "field"),
+         JsonSubTypes.Type(MemberRef.ServiceRef::class, name = "service"),
+         JsonSubTypes.Type(MemberRef.OperationRef::class, name = "operation"),
+         JsonSubTypes.Type(MemberRef.OperationParameterRef::class, name = "parameter"),
+         JsonSubTypes.Type(MemberRef.OperationReturnRef::class, name = "return"),
+      )
+      val member: MemberRef,
+      val source: Source,
+      val location: SourceLocation,
+   )
+
+   /** A [StateFile], with its path relative to the project */
+   private data class StateFileEntry(val path: String, val content: String)
 
    /** [result] as JSON, with [key], the [TranspilerCache.key] it's kept for */
    fun write(result: TranspileResult, projectRoot: Path, key: String): String {
       val paths = Paths(projectRoot)
-      val json = mapOf(
-         "key" to key,
-         "sources" to result.sources.map { sourceCode(it, paths) },
-         "messages" to result.messages.map { message ->
-            mapOf(
-               "line" to message.line,
-               "char" to message.char,
-               "message" to message.detailMessage,
-               "sourceName" to message.sourceName,
-               "severity" to message.severity.name,
-               "errorCode" to message.errorCode,
-            ).withoutNulls()
+      val entry = Entry(
+         key = key,
+         sources = result.sources.map { source(it, paths) },
+         messages = result.messages.map {
+            Message(it.line, it.char, it.detailMessage, it.sourceName, it.severity, it.errorCode)
          },
-         "sourceMap" to mapOf(
-            "types" to names(result.sourceMap.types),
-            "services" to names(result.sourceMap.services),
-            "locations" to result.sourceMap.locations.map { (member, unit) ->
-               mapOf(
-                  "member" to memberRef(member),
-                  "source" to sourceCode(unit.source, paths),
-                  "line" to unit.location.line,
-                  "char" to unit.location.char,
-               )
-            },
+         sourceMap = SourceMapEntry(
+            result.sourceMap.types,
+            result.sourceMap.services,
+            result.sourceMap.locations.map { (member, unit) -> Location(member, source(unit.source, paths), unit.location) },
          ),
-         "stateFiles" to result.stateFiles.map { mapOf("path" to paths.relative(it.path), "content" to it.content) },
-         "reportedWarnings" to result.reportedWarnings.map { (sourceName, codes) ->
-            mapOf("sourceName" to sourceName, "codes" to codes.toList())
-         },
+         stateFiles = result.stateFiles.map { StateFileEntry(paths.relative(it.path), it.content) },
+         reportedWarnings = result.reportedWarnings,
       )
-      return ConfigValueFactory.fromAnyRef(json).render(ConfigRenderOptions.concise())
+      return mapper.writeValueAsString(entry)
    }
 
    /**
@@ -69,82 +106,29 @@ internal object TranspileResultFile {
     * @throws Exception when [content] isn't a result written by [write], or names a path outside the project
     */
    fun read(content: String, projectRoot: Path, key: String): TranspileResult? {
-      val json = ConfigFactory.parseString(content, parseOptions).root().unwrapped()
-      if (json["key"] != key) return null
+      val entry = mapper.readValue<Entry>(content)
+      if (entry.key != key) return null
       val paths = Paths(projectRoot)
-      val sourceMap = json.obj("sourceMap")
       return TranspileResult(
-         sources = json.list("sources").map { sourceCode(it, paths) },
-         messages = json.list("messages").map { message ->
-            CompilationMessage(
-               message.int("line"),
-               message.int("char"),
-               message.string("message"),
-               message.stringOrNull("sourceName"),
-               Severity.valueOf(message.string("severity")),
-               message.stringOrNull("errorCode"),
-            )
+         sources = entry.sources.map { sourceCode(it, paths) },
+         messages = entry.messages.map {
+            CompilationMessage(it.line, it.char, it.message, it.sourceName, it.severity, it.errorCode)
          },
          sourceMap = SourceMap(
-            readNames(sourceMap.list("types")),
-            readNames(sourceMap.list("services")),
-            sourceMap.list("locations").associate { location ->
-               memberRef(location.obj("member")) to CompilationUnit(
-                  sourceCode(location.obj("source"), paths),
-                  SourceLocation(location.int("line"), location.int("char"))
-               )
-            },
+            entry.sourceMap.types,
+            entry.sourceMap.services,
+            entry.sourceMap.locations.associate { it.member to CompilationUnit(sourceCode(it.source, paths), it.location) },
          ),
-         stateFiles = json.list("stateFiles").map { StateFile(paths.absolute(it.string("path")), it.string("content")) },
-         reportedWarnings = json.list("reportedWarnings").associate { warnings ->
-            warnings.string("sourceName") to (warnings["codes"] as List<*>).map { it as String }.toSet()
-         },
+         stateFiles = entry.stateFiles.map { StateFile(paths.absolute(it.path), it.content) },
+         reportedWarnings = entry.reportedWarnings,
       )
    }
 
-   private fun sourceCode(source: SourceCode, paths: Paths): Map<String, Any> = mapOf(
-      "name" to source.sourceName,
-      "content" to source.content,
-      "language" to source.language,
-      "path" to source.path?.let { paths.relative(it) },
-   ).withoutNulls()
+   private fun source(source: SourceCode, paths: Paths) =
+      Source(source.sourceName, source.content, source.language, source.path?.let { paths.relative(it) })
 
-   private fun sourceCode(json: Map<String, Any?>, paths: Paths): SourceCode = SourceCode(
-      json.string("name"),
-      json.string("content"),
-      json.stringOrNull("path")?.let { paths.absolute(it) },
-      json.string("language"),
-   )
-
-   private fun names(names: Map<String, List<String>>): List<Map<String, Any>> =
-      names.map { (name, files) -> mapOf("name" to name, "files" to files) }
-
-   private fun readNames(json: List<Map<String, Any?>>): Map<String, List<String>> =
-      json.associate { entry -> entry.string("name") to (entry["files"] as List<*>).map { it as String } }
-
-   private fun memberRef(member: MemberRef): Map<String, Any> = when (member) {
-      is MemberRef.TypeRef -> mapOf("kind" to "type", "owner" to member.typeName)
-      is MemberRef.FieldRef -> mapOf("kind" to "field", "owner" to member.typeName, "name" to member.fieldName)
-      is MemberRef.ServiceRef -> mapOf("kind" to "service", "owner" to member.serviceName)
-      is MemberRef.OperationRef -> mapOf("kind" to "operation", "owner" to member.serviceName, "name" to member.operationName)
-      is MemberRef.OperationParameterRef -> mapOf(
-         "kind" to "parameter", "owner" to member.serviceName, "name" to member.operationName, "parameter" to member.parameterName
-      )
-      is MemberRef.OperationReturnRef -> mapOf("kind" to "return", "owner" to member.serviceName, "name" to member.operationName)
-   }
-
-   private fun memberRef(json: Map<String, Any?>): MemberRef {
-      val owner = json.string("owner")
-      return when (val kind = json.string("kind")) {
-         "type" -> MemberRef.TypeRef(owner)
-         "field" -> MemberRef.FieldRef(owner, json.string("name"))
-         "service" -> MemberRef.ServiceRef(owner)
-         "operation" -> MemberRef.OperationRef(owner, json.string("name"))
-         "parameter" -> MemberRef.OperationParameterRef(owner, json.string("name"), json.string("parameter"))
-         "return" -> MemberRef.OperationReturnRef(owner, json.string("name"))
-         else -> error("Unknown kind of member: $kind")
-      }
-   }
+   private fun sourceCode(source: Source, paths: Paths) =
+      SourceCode(source.name, source.content, source.path?.let { paths.absolute(it) }, source.language)
 
    /** Paths written relative to [root], which must be inside it */
    private class Paths(root: Path) {
@@ -162,18 +146,4 @@ internal object TranspileResultFile {
          return path
       }
    }
-
-   private fun Map<String, Any?>.withoutNulls(): Map<String, Any> =
-      entries.mapNotNull { (key, value) -> value?.let { key to it } }.toMap()
-
-   private fun Map<String, Any?>.string(key: String): String = get(key) as? String ?: error("$key is missing")
-   private fun Map<String, Any?>.stringOrNull(key: String): String? = get(key)?.let { it as String }
-   private fun Map<String, Any?>.int(key: String): Int = (get(key) as? Number ?: error("$key is missing")).toInt()
-
-   @Suppress("UNCHECKED_CAST")
-   private fun Map<String, Any?>.obj(key: String): Map<String, Any?> = get(key) as? Map<String, Any?> ?: error("$key is missing")
-
-   @Suppress("UNCHECKED_CAST")
-   private fun Map<String, Any?>.list(key: String): List<Map<String, Any?>> =
-      (get(key) as? List<*> ?: error("$key is missing")).map { it as Map<String, Any?> }
 }
