@@ -7,11 +7,12 @@ tags: [packages, additional-sources, language-server, rdf, openapi, avro, cachin
 ---
 
 > [!NOTE]
-> Items marked implemented are built on the `feat/source-transpilers` branch (taxi-lang!724) and the
-> `feat/self-contained-loading` branch stacked on it, not yet merged. Those branches also move the Avro,
+> Items marked implemented are built on the `feat/source-transpilers` branch (taxi-lang!724), the
+> `feat/self-contained-loading` branch stacked on it, and the `feat/transpiler-disk-cache` branch stacked on that,
+> not yet merged. Those branches also move the Avro,
 > OpenAPI, Protobuf, XSD and WSDL loaders into Taxi ([D-01](#d-01), Taxi's side only), and the CLI and
 > standalone language server carry every transpiler ([H-01](#h-01), not yet taxihub or Orbital). The cache
-> is in memory only ([C-04](#c-04) is still to do), and a self-contained load doesn't use it. taxihub's
+> ([C-01](#c-01) to [C-04](#c-04)) is described as built under [Caching](#caching). taxihub's
 > use of Check ([S-06](#s-06)) and of the self-contained load ([L-03](#l-03)), and its guard test
 > ([S-08](#s-08)), belong to taxihub.
 >
@@ -64,10 +65,10 @@ taxihub get the same answer without knowing anything about the formats. The rule
 | [L-03](#l-03) | `taxi publish` and taxihub both load self-contained | :status[implemented] |
 | [L-04](#l-04) | Files Taxi doesn't load are packaged as they are | :status[implemented] |
 | [L-05](#l-05) | No network while loading self-contained | :status[deferred] |
-| [C-01](#c-01) | One cache, in the loader | :status[proposed] |
-| [C-02](#c-02) | The cache key is what the transpiler read | :status[proposed] |
-| [C-03](#c-03) | One cache entry per transpiler per project | :status[proposed] |
-| [C-04](#c-04) | The cache is on disk, in the project's `.taxi` folder | :status[proposed] |
+| [C-01](#c-01) | One cache, in the loader | :status[implemented] |
+| [C-02](#c-02) | The cache key is what the transpiler read | :status[implemented] |
+| [C-03](#c-03) | One cache entry per transpiler per project | :status[implemented] |
+| [C-04](#c-04) | The cache is on disk, in the project's `.taxi` folder | :status[implemented] |
 | [C-05](#c-05) | Converted Taxi published with the package | :status[deferred] |
 | [H-01](#h-01) | Every host carries every transpiler | :status[proposed] |
 | [H-02](#h-02) | The language server stops depending on Orbital | :status[proposed] |
@@ -436,9 +437,46 @@ risk that's mostly limited to RDF. Left until the actual risk is clearer. Worth 
 
 ## Caching
 
+> [!NOTE]
+> As built ([C-01](#c-01) to [C-04](#c-04)):
+>
+> - `TranspilerCache` is the one cache. `SourceTranspilerRunner` (which `TaxiSourcesLoader` uses) asks it before
+>   running a transpiler. It keeps entries in memory, for the editor's frequent reloads, and on disk, in
+>   `.taxi/transpiled/<transpiler class>.json`. Both are found by the same key, so they can't disagree. A
+>   project held as content (no directory) is only kept in memory. A self-contained load uses neither.
+> - The key is a SHA-256 of: Taxi's version; the transpiler's class; the project's absolute root and its
+>   `sourceRoot`; the `additionalSources` entries (key and glob) for the keys the transpiler reads; and, for
+>   each file passed in (settings and state files included), its name, path, language and content. Nothing else
+>   in `taxi.conf` is in it: transpilers only use those parts of the project, which `SourceTranspiler`'s
+>   documentation now says.
+> - The version is Taxi's, from a properties file the compiler's build writes. Every transpiler is released
+>   with Taxi, so a transpiler module's own version isn't read. A development build keeps the same
+>   `-SNAPSHOT` version as it's rebuilt, so someone changing a transpiler deletes the `.taxi` folder of the project
+>   they try it on.
+> - Because the key holds the project's location, a moved project is converted again. Paths in an entry are
+>   written relative to the project, and an entry naming a path outside it is ignored. So is an entry with a
+>   state file that isn't one of the transpiler's, where the loader looks for them, or that's outside the
+>   project through a symbolic link. So an entry can't make `taxi build` write a state file anywhere else.
+> - An entry is JSON, written and read with Typesafe Config (already used for `taxi.conf`), which needs no
+>   reflection in the native CLI. The exception behind a message isn't kept.
+> - A glob never passes a transpiler the files in the project's `.taxi` folder.
+> - `taxi init` already ignored `.taxi/` (it holds the CLI's `debug.log` too). `taxi publish` warns when the
+>   folder exists and git doesn't ignore it.
+> - A package never carries the `.taxi` folder, even when git tracks it, and a `.taxi` folder in a package is
+>   deleted when the package is unpacked. So a dependency's entries are only ever the ones written on this
+>   machine, in its folder under `~/.taxi/repository` (its files are read-only, its folders aren't).
+> - `taxi build` already converted once. `Compiler.forPackageWithDependencies` converted twice (once only to read
+>   `taxi.conf`), and now converts once.
+> - Known gap, as before: the WSDL and XSD converters read the files their files import from disk, and the
+>   OpenAPI converter reads the file an external `$ref` names (by an absolute path, or a path from the process's
+>   working directory). A change to one the project's glob doesn't match isn't noticed until something else
+>   changes, or `.taxi` is deleted.
+> - Because a state file is one of the inputs, the build after one that writes a state file converts again
+>   once, then uses the cache.
+
 ### C-01 · One cache, in the loader
 
-:status[proposed]
+:status[implemented]
 
 `TaxiSourcesLoader` caches what transpilers return. Transpilers don't each build their own cache. Where
 it's stored is [C-04](#c-04).
@@ -448,16 +486,17 @@ loader ask for the same conversion, and the second is served from the cache.
 
 ### C-02 · The cache key is what the transpiler read
 
-:status[proposed]
+:status[implemented]
 
 The key is:
 
-- the transpiler, and the version of the module it's in;
-- the project's `additionalSources` entry;
-- the name and content hash of every file passed in ([S-01](#s-01)), settings files included.
+- the transpiler, and Taxi's version (every transpiler is released with Taxi);
+- where the project is, and its `additionalSources` entry;
+- the name, path and content of every file passed in ([S-01](#s-01)), settings files included.
 
-The key covers the content, not file paths or modification times. A file saved unchanged hits the cache. Upgrading Taxi changes the version, so nothing
-converted by an older converter is reused. A stored entry holds the whole `TranspileResult`, messages
+The key covers the content, not modification times. A file saved unchanged hits the cache. The project's
+location is part of the key, so a moved project is converted again. Upgrading Taxi changes the version, so
+nothing converted by an older converter is reused. A stored entry holds the whole `TranspileResult`, messages
 included, so a cached load reports the same problems as a fresh one.
 
 Because transpilers read nothing except what they're given, the key covers everything that can change the
@@ -465,7 +504,7 @@ output. That's the main reason [S-01](#s-01) comes first.
 
 ### C-03 · One cache entry per transpiler per project
 
-:status[proposed]
+:status[implemented]
 
 A cache entry is one transpiler's whole conversion for one project. RDF has to convert an ontology
 together, because terms in one file refer to terms in others. Changing one file converts that project's
@@ -476,7 +515,7 @@ cheaper still. It's left out until the editor shows it's needed.
 
 ### C-04 · The cache is on disk, in the project's `.taxi` folder
 
-:status[proposed]
+:status[implemented]
 
 The cache is stored in a `.taxi` folder at the project's root, next to `taxi.conf`. It's on disk so that
 `taxi build`, which starts a new process each run, gets it too. On something the size of FIBO,

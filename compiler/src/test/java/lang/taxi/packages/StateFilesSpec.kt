@@ -81,7 +81,7 @@ class StateFilesSpec : DescribeSpec({
          load(root, StateFileUse.WRITE).writeStateFiles()
 
          lockFile(root).readText() shouldBe "Name"
-         root.listDirectoryEntries().map { it.fileName.toString() }.sorted() shouldContainExactly listOf("some.words", "taxi.conf", "words.lock")
+         root.listDirectoryEntries().map { it.fileName.toString() }.sorted() shouldContainExactly listOf(".taxi", "some.words", "taxi.conf", "words.lock")
       }
    }
 

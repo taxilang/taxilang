@@ -53,12 +53,32 @@ class PublishSmokeIT {
          result.stdout.shouldContain("✓ clone\n✓ compile\n✓ commit\n")
          result.stdout.shouldContain("Published demo/pub 0.1.0\n  ${hub.url}/p/demo/pub/0.1.0")
          result.output.shouldNotContain("thp_smoke")
+         result.output.shouldNotContain("isn't ignored by git")
          project.resolve(".taxi/debug.log").text().shouldNotContain("thp_smoke")
 
          hub.requests.map { it.toString() }.shouldContainExactly("POST /v1/packages/demo/pub/versions", "GET /v1/jobs/job-1")
          hub.requests.forEach { it.headers["authorization"].shouldBe("Bearer thp_smoke") }
          json.readValue<PublishRequest>(hub.requests.first().body)
             .shouldBe(PublishRequest("0.1.0", ORIGIN, ".", "v0.1.0", commit.name, commit.tree.name))
+      }
+   }
+
+   @Test
+   fun `warns when git doesn't ignore the project's taxi folder`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub) { file(".gitignore", "") }
+         cli.taxi("publish", dir = project, env = token).shouldSucceed()
+            .stderr.shouldContain(".taxi/ isn't ignored by git. It's where taxi keeps converted files and its log, which shouldn't be committed. Add .taxi/ to .gitignore.")
+      }
+   }
+
+   @Test
+   fun `warns when git ignores only some of the files in the project's taxi folder`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         // Ignores the log taxi writes to .taxi/debug.log, but not the folder
+         val (project, _) = cli.gitProject(hub) { file(".gitignore", "*.log\n") }
+         cli.taxi("publish", dir = project, env = token).shouldSucceed()
+            .stderr.shouldContain(".taxi/ isn't ignored by git.")
       }
    }
 

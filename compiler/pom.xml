@@ -29,15 +29,14 @@
          <groupId>io.arrow-kt</groupId>
          <artifactId>arrow-core</artifactId>
       </dependency>
+      <!-- Converted files kept on disk are written as JSON -->
       <dependency>
          <groupId>com.fasterxml.jackson.module</groupId>
          <artifactId>jackson-module-kotlin</artifactId>
-         <scope>test</scope>
       </dependency>
       <dependency>
          <groupId>com.fasterxml.jackson.core</groupId>
          <artifactId>jackson-core</artifactId>
-         <scope>test</scope>
       </dependency>
       <dependency>
          <groupId>com.google.guava</groupId>
@@ -121,6 +120,24 @@
       </dependency>
    </dependencies>
    <build>
+      <resources>
+         <!-- Gives the version of Taxi at run time (see TranspilerCache). Only that file is filtered, so
+              ${...} and @...@ in any other resource are left as they are -->
+         <resource>
+            <directory>src/main/resources</directory>
+            <filtering>true</filtering>
+            <includes>
+               <include>**/taxi-version.properties</include>
+            </includes>
+         </resource>
+         <resource>
+            <directory>src/main/resources</directory>
+            <filtering>false</filtering>
+            <excludes>
+               <exclude>**/taxi-version.properties</exclude>
+            </excludes>
+         </resource>
+      </resources>
       <plugins>
          <plugin>
             <groupId>org.antlr</groupId>

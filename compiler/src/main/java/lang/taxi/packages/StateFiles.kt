@@ -5,8 +5,11 @@ import lang.taxi.messages.Severity
 import lang.taxi.types.SourceNames
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.exists
@@ -53,6 +56,21 @@ internal object StateFiles {
             SourceNames.normalize(file.path.toUri()),
             Severity.ERROR
          )
+      }
+   }
+
+   /**
+    * Deletes the temporary files [writeAtomically] left next to [target] when the process writing it was stopped
+    * part way. Only those last changed more than [olderThan] ago, as a newer one may be another process writing
+    * [target] now.
+    */
+   fun removeLeftBehind(target: Path, olderThan: Duration) {
+      val folder = target.parent
+      if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) return
+      val before = Instant.now() - olderThan
+      Files.newDirectoryStream(folder, ".${target.fileName}.*.tmp").use { files ->
+         files.filter { Files.getLastModifiedTime(it, LinkOption.NOFOLLOW_LINKS).toInstant() < before }
+            .forEach { Files.deleteIfExists(it) }
       }
    }
 
