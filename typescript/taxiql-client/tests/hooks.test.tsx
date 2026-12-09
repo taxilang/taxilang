@@ -39,6 +39,26 @@ describe('useSubscription', () => {
   });
 });
 
+describe('a stream that cannot start', () => {
+  it('is the error of useSubscription and useLazySubscription, not left loading', async () => {
+    const client = {
+      subscribe: () => {
+        throw new Error('The query is undefined');
+      }
+    } as unknown as TaxiClient;
+    const wrapper = ({children}: { children: React.ReactNode }) => <TaxiProvider client={client}>{children}</TaxiProvider>;
+
+    const subscription = renderHook(() => useSubscription(stream), {wrapper});
+    expect(subscription.result.current.loading).toBe(false);
+    expect(subscription.result.current.error?.message).toBe('The query is undefined');
+
+    const lazy = renderHook(() => useLazySubscription(stream), {wrapper});
+    await act(() => lazy.result.current[0]());
+    expect(lazy.result.current[1].loading).toBe(false);
+    expect(lazy.result.current[1].error?.message).toBe('The query is undefined');
+  });
+});
+
 describe('useLazySubscription', () => {
   it('clears the previous error when started again, and ends its stream on unmount', () => {
     const {subscriptions, wrapper} = fakeClient();

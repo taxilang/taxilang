@@ -60,34 +60,44 @@ export function internalUseSubscription<T>(
   // A new stream starts without the previous one's error
   setQueryResult((prev) => ({ ...prev, error: null, loading: true, called: true }));
 
+  const fail = (error: Error) => {
+    setQueryResult((prev) => ({ ...prev, error, loading: false }));
+    callbacks?.onError?.(error)
+  };
+
   // Create subscription
-  const subscription = client.subscribe<T>(
-    query,
-    {
-      next: (newData: T) => {
-        callbacks?.onData?.(newData)
-        setQueryResult((prev) => {
-          return {
-            loading: false,
-            error: null,
-            called: true,
-            data: newData,
-          };
-        });
+  let subscription: { unsubscribe: () => void };
+  try {
+    subscription = client.subscribe<T>(
+      query,
+      {
+        next: (newData: T) => {
+          callbacks?.onData?.(newData)
+          setQueryResult((prev) => {
+            return {
+              loading: false,
+              error: null,
+              called: true,
+              data: newData,
+            };
+          });
+        },
+        error: fail,
+        complete: () => {
+          setQueryResult((prev) => ({ ...prev, loading: false }));
+          callbacks?.onComplete?.()
+        },
+        _unsubscribe: () => {
+          setQueryResult((prev) => ({ ...prev, loading: false, called: false /* Does this make sense...? */}));
+        }
       },
-      error: (error: Error) => {
-        setQueryResult((prev) => ({ ...prev, error, loading: false }));
-        callbacks?.onError?.(error)
-      },
-      complete: () => {
-        setQueryResult((prev) => ({ ...prev, loading: false }));
-        callbacks?.onComplete?.()
-      },
-      _unsubscribe: () => {
-        setQueryResult((prev) => ({ ...prev, loading: false, called: false /* Does this make sense...? */}));
-      }
-    },
-    transportMethod
-  );
+      transportMethod
+    );
+  } catch (e) {
+    // The stream couldn't start (eg. the query is undefined): report it as the hook's error, as for a
+    // stream that fails later, rather than leaving the hook loading
+    fail(e instanceof Error ? e : new Error(String(e)));
+    return {unsubscribe: () => {}};
+  }
   return subscription
 }
