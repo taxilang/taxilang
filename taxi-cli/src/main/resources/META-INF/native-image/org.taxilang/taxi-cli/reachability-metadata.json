@@ -2091,6 +2091,9 @@
       "allDeclaredFields": true
     },
     {
+      "type": "lang.taxi.packages.TranspileResultFile"
+    },
+    {
       "type": "lang.taxi.packages.TranspileResultFile$Entry",
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
@@ -2175,8 +2178,26 @@
       "type": "org.crac.Core"
     },
     {
+      "type": "org.eclipse.jgit.dircache.DirCache$DirCacheVersion",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.eclipse.jgit.internal.JGitText",
       "allDeclaredFields": true
+    },
+    {
+      "type": "org.eclipse.jgit.lib.GcConfig$PackRefsMode",
+      "methods": [
+        {
+          "name": "values",
+          "parameterTypes": []
+        }
+      ]
     },
     {
       "type": "org.eclipse.jgit.lib.CoreConfig$AutoCRLF",
