@@ -10,6 +10,7 @@ import lang.taxi.services.*
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
+import lang.taxi.utils.asTaxiStringLiteral
 import org.http4k.appendIfNotBlank
 
 typealias AnnotationFilter = (Annotatable, Annotation) -> Boolean
@@ -254,7 +255,7 @@ $operations
                "@${annotation.qualifiedName}($annotationParams)"
             }
          }.joinToString("\n")
-      val formats = declaredFormats.joinToString("\n") { "@Format(\"$it\") " }
+      val formats = declaredFormats.joinToString("\n") { "@Format(${it.asTaxiStringLiteral()}) " }
       return (annotations + "\n" + formats).trim()
    }
 
@@ -429,7 +430,7 @@ $body
          // We just output the inheritence, as all the values come from the base typpe
          return buildString {
             appendLine(enumDocs)
-            appendLine("""${generateAnnotations(type).appendNewlineIfNotEmpty()} enum ${type.toQualifiedName().typeName}${getInheritanceString(type, currentNamespace)}""")
+            appendLine("""${generateAnnotations(type).appendNewlineIfNotEmpty()} ${enumKeyword(type)} ${type.toQualifiedName().typeName}${getInheritanceString(type, currentNamespace)}""")
          }.trimEmptyLinesOutsideDocs()
       }
 
@@ -448,7 +449,7 @@ $body
 ${generateAnnotations(enumValue)} ${enumValue.name.reservedWordEscaped()}$enumValueDeclaration${synonymDeclaration}""".trim().trimEmptyLinesOutsideDocs()
       }.joinToString(",\n").prependIndent()
       return """$enumDocs
-${generateAnnotations(type).appendNewlineIfNotEmpty()} enum ${type.toQualifiedName().typeName} {
+${generateAnnotations(type).appendNewlineIfNotEmpty()} ${enumKeyword(type)} ${type.toQualifiedName().typeName} {
 $enumValueDeclarations
 }
         """.trimEmptyLinesOutsideDocs()
@@ -566,8 +567,8 @@ $enumValueDeclarations
 
    private fun writeFormat(formats: List<String>?, offset: Int?): String {
       return when {
-         formats != null && offset != null -> """@format = [${formats.joinToString(", ") { """"$it"""" }}] @offset = $offset"""
-         formats != null -> formats.joinToString(", ") { """@format = "$it"""" }
+         formats != null && offset != null -> """@format = [${formats.joinToString(", ") { it.asTaxiStringLiteral() }}] @offset = $offset"""
+         formats != null -> formats.joinToString(", ") { "@format = ${it.asTaxiStringLiteral()}" }
          offset != null -> """@offset = $offset"""
          else -> ""
       }
@@ -614,10 +615,13 @@ private fun String.trimEmptyLinesOutsideDocs(): String {
       .joinToString("\n")
 }
 
+private fun enumKeyword(type: EnumType): String = if (type.isLenient) "lenient enum" else "enum"
+
 private fun Any.inQuotesIfNeeded(): String {
    return when (this) {
       is Boolean -> this.toString()
       is Number -> this.toString()
-      else -> "\"${this}\""
+      else -> this.toString().asTaxiStringLiteral()
    }
 }
+
