@@ -76,12 +76,12 @@ class SourceTranspilersSpec : DescribeSpec({
       it("passes the files the glob matches, with the settings files for the entry and beside each file") {
          val root = project(
             """ "@taxi/fake" = "fake/**/*.fake" """,
-            "fake.conf" to "above the directory the glob starts from",
-            "fake/fake.conf" to "in the directory the glob starts from",
+            "fake.conf" to "where: above the directory the glob starts from",
+            "fake/fake.conf" to "where: in the directory the glob starts from",
             "fake/orders/Order.fake" to "Order",
-            "fake/orders/Order.fake.conf" to "beside Order",
-            "fake/orders/fake.conf" to "below the directory the glob starts from",
-            "fake/orders/Other.fake.conf" to "beside nothing",
+            "fake/orders/Order.fake.conf" to "where: beside Order",
+            "fake/orders/fake.conf" to "where: below the directory the glob starts from",
+            "fake/orders/Other.fake.conf" to "where: beside nothing",
             "fake/Customer.fake" to "Customer",
             "fake/unrelated.conf" to "not a settings file",
             "fake/orders/other.txt" to "not matched"
@@ -122,7 +122,7 @@ class SourceTranspilersSpec : DescribeSpec({
       }
 
       it("doesn't call the transpiler when no files or settings files match, and warns about the key") {
-         val root = project(""" "@taxi/fake" = "fake/*.fake" """, "other/fake.conf" to "not found")
+         val root = project(""" "@taxi/fake" = "fake/*.fake" """, "other/fake.conf" to "where: not found")
          val transpiler = FakeTranspiler()
 
          val result = SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
@@ -136,7 +136,7 @@ class SourceTranspilersSpec : DescribeSpec({
       }
 
       it("gives the transpiler its settings files when no files match, and warns about the key") {
-         val root = project(""" "@taxi/fake" = "fake/*.fake" """, "fake/fake.conf" to "in the directory the glob starts from")
+         val root = project(""" "@taxi/fake" = "fake/*.fake" """, "fake/fake.conf" to "where: in the directory the glob starts from")
          val transpiler = FakeTranspiler()
 
          val result = SourceTranspilerRunner(listOf(transpiler)).transpile(load(root))
@@ -299,13 +299,27 @@ class SourceTranspilersSpec : DescribeSpec({
          transpiler.calls shouldHaveSize 3
       }
 
-      it("converts again when a settings file's content changes") {
-         val root = project(""" "@taxi/fake" = "*.fake" """, "Order.fake" to "Order", "fake.conf" to "one")
+      it("isn't used or kept by a self-contained load") {
+         val root = project(""" "@taxi/fake" = "*.fake" """, "Order.fake" to "Order")
          val transpiler = FakeTranspiler()
          val runner = SourceTranspilerRunner(listOf(transpiler))
 
          runner.transpile(load(root))
-         root.resolve("fake.conf").writeText("two")
+         runner.transpile(load(root), selfContained = true)
+         runner.transpile(load(root), selfContained = true)
+         transpiler.calls shouldHaveSize 3
+         // The normal load's result is still kept
+         runner.transpile(load(root))
+         transpiler.calls shouldHaveSize 3
+      }
+
+      it("converts again when a settings file's content changes") {
+         val root = project(""" "@taxi/fake" = "*.fake" """, "Order.fake" to "Order", "fake.conf" to "version: one")
+         val transpiler = FakeTranspiler()
+         val runner = SourceTranspilerRunner(listOf(transpiler))
+
+         runner.transpile(load(root))
+         root.resolve("fake.conf").writeText("version: two")
          runner.transpile(load(root))
 
          transpiler.calls shouldHaveSize 2

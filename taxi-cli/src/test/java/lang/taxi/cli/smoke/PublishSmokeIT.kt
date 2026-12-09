@@ -20,9 +20,11 @@ import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.revwalk.RevCommit
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 
 /**
@@ -268,6 +270,66 @@ class PublishSmokeIT {
          result.stderr.shouldContain("REMOVED https://ontology.acme.example/fi/Loan acme.fi.Loan (no longer emitted)")
          result.stderr.shouldContain("To allow it, set allowBreakingChanges: true in rdf/ontology-import.conf, and run taxi build")
          hub.requests.shouldBeEmpty()
+      }
+   }
+
+   @Test
+   fun `won't publish or build a taxi conf that reads the environment`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, moreConf = "output: \${SMOKE_OUTPUT}")
+         val env = token + mapOf("SMOKE_OUTPUT" to "s3cr3t-output/")
+         listOf("publish", "build").forEach { command ->
+            val result = cli.taxi(command, dir = project, env = env).shouldFail(1)
+            result.stderr.shouldContain(
+               "taxi.conf reads \${SMOKE_OUTPUT}, which isn't a setting in the file. A project's taxi.conf never reads " +
+                  "environment variables or system properties."
+            )
+            result.output.shouldNotContain("s3cr3t-output")
+         }
+         hub.requests.shouldBeEmpty()
+      }
+   }
+
+   @Test
+   fun `won't publish a taxi conf that includes another file, which taxi build reads`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val (project, _) = cli.gitProject(hub, moreConf = "include \"more.conf\"") {
+            file("more.conf", "output: \"dist/\"")
+         }
+         cli.taxi("publish", dir = project, env = token).shouldFail(1)
+            .stderr.shouldContain("taxi.conf:1:1: error: taxi.conf includes \"more.conf\". A published package must be self-contained")
+         hub.requests.shouldBeEmpty()
+
+         cli.taxi("build", dir = project).shouldSucceed()
+      }
+   }
+
+   @Test
+   fun `won't publish a file in another format that's a link to one outside the package, which taxi build reads`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val outside = cli.directory.resolve("shared").createDirectories().resolve("fi.ttl")
+         outside.writeText(RDF_PREFIXES + "fi:Bond a owl:Class .")
+         val (project, _) = cli.gitProject(hub, moreConf = """additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }""") {
+            file("rdf/ontology-import.conf", """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
+         }
+         Files.createSymbolicLink(project.resolve("rdf/fi.ttl"), outside)
+         cli.taxi("build", dir = project).shouldSucceed().stdout.shouldContain("Compilation succeeded")
+         commitAndTag(project, tag = "v0.1.0-linked")
+
+         cli.taxi("publish", "--tag", "v0.1.0-linked", dir = project, env = token).shouldFail(1)
+            .stderr.shouldContain("rdf/fi.ttl:1:1: error: rdf/fi.ttl is outside the package, through a symbolic link.")
+         hub.requests.shouldBeEmpty()
+      }
+   }
+
+   @Test
+   fun `publishes with a token ~ taxi taxi conf reads from the environment`(cli: TaxiCli) {
+      FakeHub(jobs = listOf(job("succeeded", "commit"))).use { hub ->
+         val userConf = cli.home.resolve(".taxi").createDirectories().resolve("taxi.conf")
+         userConf.writeText("credentials: [ { repositoryName: taxihub, token: \${SMOKE_HUB_TOKEN} } ]")
+         val (project, _) = cli.gitProject(hub)
+         cli.taxi("publish", dir = project, env = mapOf("SMOKE_HUB_TOKEN" to "thp_from_env")).shouldSucceed()
+         hub.requests.first().headers["authorization"].shouldBe("Bearer thp_from_env")
       }
    }
 

@@ -11,6 +11,7 @@ import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 import lang.taxi.packages.SourceTranspilers
 import lang.taxi.packages.isSettingsFile
+import lang.taxi.packages.isStateFile
 import lang.taxi.utils.PathGlob
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.services.LanguageClient
@@ -69,7 +70,8 @@ open class FileBasedWorkspaceSourceService(
 
    /**
     * A file matches the pattern of an `additionalSources` entry that a converter on the classpath reads,
-    * or is in the project and has a name that converter reads settings from (such as `petstore.taxi.conf`).
+    * or is in the project and has a name that converter reads settings from (such as `petstore.taxi.conf`), or keeps
+    * state in (such as a lock file).
     */
    override fun isProjectInputFile(path: Path): Boolean {
       val file = path.toAbsolutePath().normalize()
@@ -79,7 +81,8 @@ open class FileBasedWorkspaceSourceService(
          val relativePath = projectRoot.relativize(file)
          SourceTranspilers.transpilers.any { transpiler ->
             val globs = transpiler.sourcesTypes.mapNotNull { project.additionalSources[it] }
-            globs.isNotEmpty() && (transpiler.isSettingsFile(file.fileName.toString()) || globs.any { glob ->
+            val fileName = file.fileName.toString()
+            globs.isNotEmpty() && (transpiler.isSettingsFile(fileName) || transpiler.isStateFile(fileName) || globs.any { glob ->
                PathGlob(projectRoot, glob).matches(relativePath)
             })
          }
@@ -106,8 +109,10 @@ open class FileBasedWorkspaceSourceService(
       val resolution = packageManager(projects).resolve(projects)
       dependencyProblems = resolution.problems
       val dependencies = resolution.packages.map { it.project }
-      val packages = (projects + dependencies).map { project ->
+      val packages = projects.map { project ->
          TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project)
+      } + dependencies.map { project ->
+         TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project, dependency = true)
       }
       sourceMessages = packages.flatMap { it.messages }.distinct()
       reportedWarnings = combineReportedWarnings(packages.map { it.reportedWarnings })

@@ -4,7 +4,9 @@ import com.sun.xml.xsom.XSSchemaSet
 import com.sun.xml.xsom.parser.XSOMParser
 import lang.taxi.TaxiDocument
 import lang.taxi.sources.SourceCode
+import lang.taxi.xsd.EXTERNAL_ENTITY_FEATURES
 import lang.taxi.xsd.SaxErrorHandler
+import lang.taxi.xsd.xsdParserFactory
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.NodeList
@@ -16,7 +18,6 @@ import java.net.URL
 import java.nio.file.Paths
 import javax.xml.namespace.NamespaceContext
 import javax.xml.parsers.DocumentBuilderFactory
-import javax.xml.parsers.SAXParserFactory
 import javax.xml.xpath.XPathConstants
 import javax.xml.xpath.XPathExpression
 import javax.xml.xpath.XPathFactory
@@ -52,7 +53,7 @@ class SoapTypeMapper {
 
    private fun parseXsdSchemas(schemas: NodeList, doc: Document, wsdlSourceUrl: URL): Pair<XSSchemaSet, List<SourceCode>> {
       val capturedXsds = mutableListOf<SourceCode>()
-      val parser = XSOMParser(SAXParserFactory.newDefaultInstance())
+      val parser = XSOMParser(xsdParserFactory())
       parser.errorHandler = SaxErrorHandler()
       parser.entityResolver = RecordingEntityResolver(capturedXsds)
 
@@ -92,6 +93,7 @@ class SoapTypeMapper {
    private fun parseDocument(wsdlSourceUrl: URL): Document {
       val documentBuilderFactory = DocumentBuilderFactory.newInstance()
       documentBuilderFactory.isNamespaceAware = true
+      EXTERNAL_ENTITY_FEATURES.forEach { documentBuilderFactory.setFeature(it, false) }
       val docBuilder = documentBuilderFactory.newDocumentBuilder()
       val doc = docBuilder.parse(wsdlSourceUrl.toExternalForm())
       return doc

@@ -86,27 +86,28 @@ dependencies: {
 ```
 
 ### Authenticating to Git repos
-To provide authentication credentials, use a Username + Personal Authentication Token (supported in Github and Gitlab).
+A dependency in a private git repository is cloned with the credentials `git clone` uses: Taxi asks git's own
+[credential helper](https://git-scm.com/docs/gitcredentials) (`git credential fill`) for them.
+So if `git clone` works for the repository on your machine, so does depending on it, and there's no token to write into `taxi.conf`.
 
-For example:
+Only the `taxi` CLI does this, as it runs as you. The editor plugins, and servers that load Taxi projects (such as a taxihub),
+don't use git's credentials, so there a private git dependency needs its credentials in the URL, or isn't fetched.
 
-```hocon
-dependencies: {
-    "com.orbitalhq/core" : "https://alexhamilton:glpat-dundadadadundundun@github.com/taxi-conf/reynolds-pamphlet.git"
-}
+For example, to sign in to GitHub once and let git remember it:
+
+```bash
+gh auth login              # once, if you haven't signed in to the GitHub CLI
+gh auth setup-git          # or: git config --global credential.helper osxkeychain (macOS), manager (Windows), store or cache
+git clone https://github.com/acme/private-taxi.git   # asks once, if the helper has nothing yet
 ```
 
-HOCON supports env variable substitution, so you can also move sensitive credentials into an env variable:
+A few things to know:
 
-```hocon
-dependencies: {
-    // Note the variable is outside of quotes.
-    "com.orbitalhq/core" : "https://"${GH_PAT}"@github.com/taxi-conf/reynolds-pamphlet.git"
-}
-```
-
-However, be careful of gotcha's with variable substitution in HOCON - see more information in [this issue](https://github.com/lightbend/config/issues/633) in the HOCON library
-
+* git must be installed and on the `PATH`. Taxi never asks for a password itself: if the helper has nothing for the host,
+  the clone fails as it would without credentials.
+* This is for https URLs. An ssh URL (`git@github.com:acme/private-taxi.git`) uses your ssh keys.
+* A username and token written into the URL (`https://alexhamilton:glpat-…@gitlab.com/…`) still works, but it's stored in `taxi.conf`,
+  for anyone who can read the project to see.
 
 ## Sharing projects with taxihub
 A taxihub is a registry of Taxi projects. Projects published to a taxihub can be used as dependencies by other projects.
@@ -225,11 +226,11 @@ Published acme/orders 1.2.0
 
 Before it calls taxihub, `taxi publish`:
 
-* compiles the project, as `taxi build` does, with one difference: it doesn't write the files that converting the project's
-  [files in other formats](/docs/packages/taxi-projects#files-in-other-formats) keeps in the project, such as the lock file of
-  [RDF / OWL files](/docs/other-api-specs/rdf-owl). taxihub publishes the files committed under the tag, so if one of them is
-  missing, isn't committed, or doesn't hold what converting the files gives now, `taxi publish` stops and asks you to run
-  `taxi build`, then commit the file and tag that commit
+* compiles the project as taxihub will: [self-contained](#a-published-package-is-self-contained), and without writing the
+  files that converting the project's [files in other formats](/docs/packages/taxi-projects#files-in-other-formats) keeps in
+  the project, such as the lock file of [RDF / OWL files](/docs/other-api-specs/rdf-owl). taxihub publishes the files committed
+  under the tag, so if one of them is missing, isn't committed, or doesn't hold what converting the files gives now,
+  `taxi publish` stops and asks you to run `taxi build`, then commit the file and tag that commit
 * reads the URL of the repository from the `origin` remote, in its https form (`git@github.com:acme/orders.git` becomes `https://github.com/acme/orders`)
 * checks no tracked file in the project's directory has uncommitted changes. Untracked files, and changes elsewhere in the repository, are ignored
 
@@ -258,6 +259,46 @@ Running `taxi publish` again for a version that's already published from the sam
 
 The command exits with `0` when the version is published (or was already), or a dry run passed, and `1` when anything fails.
 
+### A published package is self-contained
+A published package is compiled away from the machine that wrote it: by taxihub, and later by every project that depends on it.
+So it can only use its own files and the packages it depends on, and has to compile the same way wherever it's compiled.
+`taxi publish` loads the project that way before it calls taxihub, and taxihub loads the tagged commit the same way.
+Each of these is an error, which names the file and what it reached for, and `taxi publish` stops:
+
+| In                                                                 | Refused                                                                                     |
+|:-------------------------------------------------------------------|:--------------------------------------------------------------------------------------------|
+| `taxi.conf`, and the settings files of files in other formats (such as `petstore.taxi.conf`, `xsd.taxi.conf` or `ontology-import.conf`) | An environment variable or system property, as `${GH_PAT}` or `${?GH_PAT}`. A `${...}` naming another setting in the same file is fine |
+| The same files                                                     | `include`, of any kind                                                                      |
+| `sourceRoot`, `additionalSources`, and the files Taxi finds through them | A file outside the project's directory, through a path (such as `../shared/*.yaml`), or a symbolic link to one |
+
+Files that a format's converter opens itself aren't checked yet: an OpenAPI `$ref` to another file, or a WSDL or XSD
+import, can still reach outside the project's directory.
+
+For example:
+
+```text
+openapi/petstore.taxi.conf:2:1: error: openapi/petstore.taxi.conf reads `PETSTORE_URL` from the environment. A published package must be self-contained: it can only use its own files and the packages it depends on. Write the value into openapi/petstore.taxi.conf instead. Keep credentials in ~/.taxi/taxi.conf, which is never part of a package.
+```
+
+`taxi build`, the editor and Orbital don't follow these rules for the project you're working on, so its files can include
+other files, and its settings files can read the environment. Only publishing refuses them. The project's `taxi.conf` never
+reads the environment, even in `taxi build`: anything it needs from there goes in `~/.taxi/taxi.conf`.
+
+A dependency's `taxi.conf` and settings files follow the publishing rules in every load, including `taxi build` and the editor:
+they never read the environment or an `include`, as someone else wrote them.
+
+When it checks a project, `taxi publish` takes only `repositories` and `credentials` from `~/.taxi/taxi.conf`. Anything else there,
+such as a dependency, isn't part of the package, and taxihub wouldn't have it.
+
+Keep secrets out of the project:
+
+* Put the taxihub token in `~/.taxi/taxi.conf`, in your home directory, or in `TAXIHUB_TOKEN`. `~/.taxi/taxi.conf` isn't part
+  of any project, so it can read the environment.
+* Let git's credential helper sign in to private git repositories (see [Authenticating to Git repos](#authenticating-to-git-repos)).
+
+The rules only cover the files Taxi reads. Orbital's config files (`auth.conf`, `connections.conf`, `env.conf`, `services.conf`)
+are published as they are, and may read the environment: each place Orbital runs supplies its own secrets.
+
 ### Options
 
 | Option                   | Usage                                                                                   |
@@ -267,7 +308,7 @@ The command exits with `0` when the version is published (or was already), or a 
 | `--repository <url>`     | The URL taxihub clones, instead of the `origin` remote. https, or what the hub allows, eg: http or `file://` |
 | `--no-wait`              | Don't wait for taxihub to finish. Prints the job's id and the package's page instead    |
 | `--timeout <time>`       | How long to wait for taxihub: a number of seconds, minutes or hours, eg: `90s`, `10m` or `1h`. The default is `5m` |
-| `--skip-local-build`     | Don't compile the project before publishing. This also skips the checks on its RDF files |
+| `--skip-local-build`     | Don't compile the project before publishing. This also skips the checks on its RDF files, and the [self-contained](#a-published-package-is-self-contained) checks. taxihub still makes them |
 
 `--dry-run` and `--no-wait` can't be used together.
 
@@ -290,6 +331,7 @@ If that one is a dry run and yours isn't (or the other way round), it stops, and
 | taxihub refused the request (HTTP 403)                     | Claim the namespace on the hub, or use a token scoped to the package                              |
 | … already exists at commit …                               | A published version can't be replaced. Publish a new version                                       |
 | … doesn't exist yet, or doesn't hold what converting the project's files gives now | Run `taxi build`, commit the file, and tag that commit |
+| A published package must be self-contained                 | A file reads the environment, includes another file, or reaches outside the project. See [A published package is self-contained](#a-published-package-is-self-contained) |
 | The RDF files change names that … records                  | The RDF files remove or rename terms. See [Keeping names stable](/docs/other-api-specs/rdf-owl#keeping-names-stable) |
 | COMPILE_FAILED                                             | The compiler's messages follow, as `taxi build` prints them. A message about a dependency starts with the dependency's name and version: its maintainers have to fix it, or you can depend on another version |
 | TAG_NOT_FOUND                                              | The tag hasn't been pushed to the repository taxihub clones                                        |

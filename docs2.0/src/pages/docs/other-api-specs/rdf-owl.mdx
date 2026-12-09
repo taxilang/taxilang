@@ -307,9 +307,9 @@ missingRange: "https://ontology.acme.example/party/Party"
 An `enums` or `collapse` entry that isn't in the ontology is an error, so stale entries get noticed.
 So is a namespace Taxi can't read, such as one with a Taxi keyword in it (`fibo.external`) or a `-`.
 
-A profile is read on its own, as it travels with the package to whoever uses it. It can't `include` other files or URLs,
-and a `${...}` can only refer to another setting in the profile, not to an environment variable or system property.
-The profile and the lock file must both be in the project's directory.
+A profile is read the same way as `taxi.conf`. In a published package, it can't `include` other files or read the
+environment, and the profile and lock file must be in the project's directory: see
+[A published package is self-contained](/docs/packages/publishing#a-published-package-is-self-contained).
 
 ### Terms from other vocabularies
 

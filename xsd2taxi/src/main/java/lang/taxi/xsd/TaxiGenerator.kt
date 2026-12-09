@@ -48,7 +48,6 @@ import org.xml.sax.InputSource
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Path
-import javax.xml.parsers.SAXParserFactory
 import kotlin.io.path.inputStream
 
 data class XsdReaderConfig(
@@ -156,7 +155,7 @@ class TaxiGenerator(
    }
 
    fun generateTaxiDocument(inputStream: InputStream): TaxiDocument {
-      val parser = XSOMParser(SAXParserFactory.newDefaultInstance())
+      val parser = XSOMParser(xsdParserFactory())
       parser.setAnnotationParser(XsdDocumentationParserFactory())
       parser.entityResolver = config.entityResolver
       parser.errorHandler = SaxErrorHandler()

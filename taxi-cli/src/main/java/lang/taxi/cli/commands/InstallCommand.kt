@@ -8,6 +8,7 @@ import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.packages.ImporterConfig
 import org.springframework.stereotype.Component
 import org.taxilang.packagemanager.PackageManager
+import org.taxilang.packagemanager.repository.git.GitCredentialHelper
 import org.taxilang.packagemanager.RepositorySystemProvider
 
 @Component
@@ -27,7 +28,7 @@ class InstallCommand (private val buildCommand: BuildCommand) : ProjectShellComm
    private fun createPackageManager(environment: TaxiEnvironment): PackageManager {
       val project = environment.project!!
       val importerConfig = ImporterConfig.forProject(project)
-      val (repoSystem, session) = RepositorySystemProvider.build()
+      val (repoSystem, session) = RepositorySystemProvider.build(gitCredentials = GitCredentialHelper())
       val packageManager = PackageManager(
          importerConfig,
          repoSystem,

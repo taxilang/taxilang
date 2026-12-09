@@ -3,16 +3,6 @@ package lang.taxi.generators.rdf
 import com.typesafe.config.Config
 import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
-import com.typesafe.config.ConfigIncludeContext
-import com.typesafe.config.ConfigIncluder
-import com.typesafe.config.ConfigIncluderClasspath
-import com.typesafe.config.ConfigIncluderFile
-import com.typesafe.config.ConfigIncluderURL
-import com.typesafe.config.ConfigObject
-import com.typesafe.config.ConfigParseOptions
-import com.typesafe.config.ConfigResolveOptions
-import java.io.File
-import java.net.URL
 import lang.taxi.generators.TypeFilters
 import lang.taxi.ontology.Cardinality
 import lang.taxi.sources.SourceLocation
@@ -123,30 +113,14 @@ data class RdfImportProfile(
    companion object {
       const val DEFAULT_OPAQUE_LOCAL_NAME = "^[A-Za-z]+_[0-9]+$"
 
+      /**
+       * Reads a profile. In a project, the profile is given already read (see
+       * [lang.taxi.packages.SourceTranspiler.transpile]), so there's nothing left in it to include or look up.
+       */
       fun parse(hocon: String): RdfImportProfile {
          return readingConfig("the import profile") {
-            fromConfig(ConfigFactory.parseString(hocon, PROFILE_PARSE_OPTIONS).resolve(PROFILE_RESOLVE_OPTIONS))
+            fromConfig(ConfigFactory.parseString(hocon).resolve())
          }
-      }
-
-      /**
-       * A profile comes with a package, so it may have been written by anyone. It's read on its own: `include` is
-       * refused, so it can't read other files or URLs, and a `${...}` is only resolved against the profile itself,
-       * never against environment variables or system properties, which could hold secrets.
-       */
-      private val PROFILE_PARSE_OPTIONS: ConfigParseOptions = ConfigParseOptions.defaults().setIncluder(NoIncludes)
-      private val PROFILE_RESOLVE_OPTIONS: ConfigResolveOptions = ConfigResolveOptions.noSystem()
-
-      /** Refuses every kind of `include` */
-      private object NoIncludes : ConfigIncluder, ConfigIncluderFile, ConfigIncluderURL, ConfigIncluderClasspath {
-         private fun refuse(what: String): Nothing =
-            throw ConfigException.Generic("an import profile can't include other files or URLs (it includes $what)")
-
-         override fun withFallback(fallback: ConfigIncluder): ConfigIncluder = this
-         override fun include(context: ConfigIncludeContext, what: String): ConfigObject = refuse(what)
-         override fun includeFile(context: ConfigIncludeContext, what: File): ConfigObject = refuse(what.toString())
-         override fun includeURL(context: ConfigIncludeContext, what: URL): ConfigObject = refuse(what.toString())
-         override fun includeResources(context: ConfigIncludeContext, what: String): ConfigObject = refuse(what)
       }
 
       /**

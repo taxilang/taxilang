@@ -176,7 +176,9 @@ A key whose glob matches no files is a warning.
 Keys that aren't in the table, such as `@orbital/config`, aren't converted. They're left for the tools that read them,
 such as Orbital.
 
-The files, and their settings files, must be UTF-8. A settings file can't `include` other files.
+The files, and their settings files, must be UTF-8. Settings files are HOCON, like `taxi.conf`.
+A published package's settings files can't read the environment or include other files, and its files
+must all be in the project's directory: see [A published package is self-contained](/docs/packages/publishing#a-published-package-is-self-contained).
 
 ### Linter config
 
@@ -212,3 +214,8 @@ By default, Taxi tooling will merge configuration files from the following locat
  * The home directory - `~/.taxi/taxi.conf`
 
 This allows for storing of sensitive information - such as credentials - outside of main projects, and source control.
+
+`~/.taxi/taxi.conf` can read an environment variable with `${NAME}` (or `${?NAME}`, when it may not be set).
+It isn't part of any project, so it's never published.
+A project's own `taxi.conf` never reads the environment: a `${...}` in it can only name another setting in the same file.
+A project is a package someone may depend on, and its `taxi.conf` is read on their machine too. See [A published package is self-contained](/docs/packages/publishing#a-published-package-is-self-contained).

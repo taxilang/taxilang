@@ -6,6 +6,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.paths.shouldNotExist
 import io.kotest.matchers.shouldBe
 import lang.taxi.messages.Severity
+import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 import org.taxilang.packagemanager.DependencyFetcher
 import java.nio.file.Files
@@ -42,6 +43,24 @@ class StateFilesSpec : DescribeSpec({
          sources.messages.shouldBeEmpty()
          sources.writeStateFiles().shouldBeEmpty()
          lockFile(root).shouldNotExist()
+      }
+
+      it("gives a state file as it is, even when its name ends as a settings file's does") {
+         val root = project("Name")
+         root.resolve("words.state.conf").writeText("a = 1")
+         val given = mutableListOf<SourceCode>()
+         val transpiler = object : SourceTranspiler by WordsTranspiler() {
+            override val settingsFileSuffix: String = ".conf"
+            override val stateFileNames: Set<String> = setOf("words.state.conf")
+            override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
+               given += files
+               return TranspileResult.EMPTY
+            }
+         }
+
+         SourceTranspilerRunner(listOf(transpiler)).transpile(TaxiPackageLoader.forDirectoryContainingTaxiFile(root).load())
+
+         given.single { it.fileName == "words.state.conf" }.content shouldBe "a = 1"
       }
    }
 

@@ -8,7 +8,6 @@ import lang.taxi.utils.PathGlob
 import java.net.URI
 import java.net.URISyntaxException
 import java.nio.file.Path
-import kotlin.io.path.exists
 
 /**
  * The import profile and lock file for the RDF files stored in a Taxi project.
@@ -22,8 +21,7 @@ import kotlin.io.path.exists
  * - The lock file is [NameLock.FILE_NAME]. It keeps names stable between versions of the ontology.
  *   [RdfTranspiler] returns the content it should have, and whoever loads the project decides whether to write it.
  *
- * They're found among the files given with the RDF files. For a project on disk, both must be inside the project's
- * directory, following symbolic links, as they come with a package that anyone may have written.
+ * They're found among the files given with the RDF files.
  *
  * Import the files with `RdfTaxiGenerator(settings.profile, previousLock = settings.lock)`.
  */
@@ -50,14 +48,8 @@ data class RdfProjectSettings(
       const val PROFILE_FILE_NAME = "ontology-import.conf"
 
       /**
-       * The names of the profile and the lock file.
-       */
-      val FILE_NAMES = setOf(PROFILE_FILE_NAME, NameLock.FILE_NAME)
-
-      /**
        * Finds the profile and lock file for [rdfFiles], which are [project]'s, among [settingsFiles].
-       * Throws [RdfImportException], naming the file, when the profile or lock file can't be read, or is outside
-       * the project.
+       * Throws [RdfImportException], naming the file, when the profile or lock file can't be read.
        */
       fun find(project: TaxiPackageProject, rdfFiles: List<SourceCode>, settingsFiles: List<SourceCode>): RdfProjectSettings {
          val rdfDirectory = rdfDirectory(project, rdfFiles)
@@ -67,42 +59,9 @@ data class RdfProjectSettings(
          val lockPath = lockLocation.takeIf { it.scheme == "file" }?.let { Path.of(it) }
          val profileFile = inRdfDirectory(PROFILE_FILE_NAME)
          val lockFile = inRdfDirectory(NameLock.FILE_NAME)
-         val projectRoot = project.packageRootPath
-         if (projectRoot != null) {
-            // Checked before either file is parsed
-            profileFile?.path?.let { requireInProject(it, projectRoot, profileFile.sourceName) { path -> "The import profile $path" } }
-            lockPath?.let { requireInProject(it, projectRoot, lockFile?.sourceName ?: profileFile?.sourceName) { path -> "The lock file $path" } }
-         }
          val profile = profileFile?.let { readProfile(it) } ?: RdfImportProfile()
          val lock = lockFile?.let { readLock(it) }
          return RdfProjectSettings(profile, profileFile, lock, lockFile, lockPath)
-      }
-
-      /**
-       * [path] must be in the project's directory: `..` or a symbolic link can't make Taxi read or write a file
-       * elsewhere. Throws [RdfImportException] on [fileName] when it isn't.
-       */
-      private fun requireInProject(path: Path, projectRoot: Path, fileName: String?, describe: (Path) -> String) {
-         val root = realPath(projectRoot)
-         if (!realPath(path).startsWith(root)) {
-            throw RdfImportException(
-               "${describe(path)} is outside the project ($root). The profile and lock file must be in the project's directory.",
-               fileName
-            )
-         }
-      }
-
-      /**
-       * [path] with symbolic links followed, as far as it exists. The part that doesn't exist yet is added unchanged.
-       */
-      private fun realPath(path: Path): Path {
-         val absolute = path.toAbsolutePath().normalize()
-         var existing: Path? = absolute
-         while (existing != null && !existing.exists()) {
-            existing = existing.parent
-         }
-         if (existing == null) return absolute
-         return existing.toRealPath().resolve(existing.relativize(absolute)).normalize()
       }
 
       /**

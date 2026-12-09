@@ -11,6 +11,7 @@ import org.eclipse.aether.spi.connector.transport.PutTask
 import org.eclipse.aether.spi.connector.transport.Transporter
 import org.eclipse.aether.spi.connector.transport.TransporterFactory
 import org.eclipse.aether.transfer.NoTransporterException
+import org.eclipse.jgit.transport.CredentialsProvider
 import org.eclipse.jgit.api.CreateBranchCommand
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.api.errors.GitAPIException
@@ -86,6 +87,14 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
    Transporter {
    companion object {
       const val EXTENSION_QUERY_PARAM = "extension"
+
+      /**
+       * The session property holding the [CredentialsProvider] git dependencies are cloned with. There's none
+       * unless whoever builds the session sets one (see `RepositorySystemProvider.build`), so a private
+       * repository can't be cloned. A server shouldn't set it to its own credentials: a project it loads could
+       * then depend on any repository the server can read.
+       */
+      const val GIT_CREDENTIALS = "taxi.git.credentials"
       const val ARTIFACT_ID_PARAM = "artifactId"
 
       fun isGitUrl(uri: URI): Boolean {
@@ -260,7 +269,7 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
     */
    private fun createBundleZipAt(repoPath: Path): Path {
       val taxiConfPath = repoPath.resolve("taxi.conf")
-      val taxiConf = TaxiProjectLoader(taxiConfPath).load()
+      val taxiConf = TaxiProjectLoader(taxiConfPath, readIncludes = false).load()
       val bundle = TaxiPackageBundler.createBundle(repoPath, taxiConf.identifier)
       return bundle.zip
    }
@@ -295,6 +304,8 @@ class GitRepoTransport(private val session: RepositorySystemSession) :
          try {
             Git.cloneRepository()
                .setURI(gitUri.toASCIIString())
+               // Whatever credentials the caller chose to give, which is none unless it did (see GIT_CREDENTIALS)
+               .setCredentialsProvider(session.configProperties[GIT_CREDENTIALS] as? CredentialsProvider)
                .setDirectory(checkoutDir)
                .setDepth(1)
                .setCloneAllBranches(false)

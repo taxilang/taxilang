@@ -30,6 +30,9 @@ import org.taxilang.packagemanager.layout.TaxiArtifactType
 import org.taxilang.packagemanager.layout.TaxiDescriptorReader
 import org.taxilang.packagemanager.layout.TaxiLocalPathComposer
 import org.taxilang.packagemanager.repository.git.GitProjectLayoutFactory
+import org.eclipse.jgit.transport.CredentialsProvider
+import org.taxilang.packagemanager.repository.git.GitCredentialHelper
+import org.taxilang.packagemanager.repository.git.GitRepoTransport
 import org.taxilang.packagemanager.repository.git.GitRepoTransportFactory
 import org.taxilang.packagemanager.repository.git.GitVersionResolver
 import org.taxilang.packagemanager.repository.taxihub.TaxihubLayoutFactory
@@ -40,18 +43,24 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 
 object RepositorySystemProvider {
-   fun build(): Pair<RepositorySystem, RepositorySystemSession> {
+   /**
+    * [gitCredentials] is what git dependencies are cloned with. With none, only public repositories can be cloned.
+    * The `taxi` CLI passes [GitCredentialHelper], for the credentials the person running it has in git.
+    */
+   fun build(gitCredentials: CredentialsProvider? = null): Pair<RepositorySystem, RepositorySystemSession> {
       return build(
          mapOf(
             FileTransporterFactory.NAME to FileTransporterFactory(),
             "TaxihubTransportFactory" to TaxihubTransportFactory(),
             "GItRepoTransportFactory" to GitRepoTransportFactory(),
-         )
+         ),
+         gitCredentials
       )
    }
 
    fun build(
-      transports: Map<String, TransporterFactory>
+      transports: Map<String, TransporterFactory>,
+      gitCredentials: CredentialsProvider? = null
    ): Pair<RepositorySystem, RepositorySystemSession> {
       // Use DefaultRepositorySystemSession directly instead of MavenRepositorySystemUtils.newSession()
       // MavenRepositorySystemUtils is a Maven internal that bridges Maven↔Aether — using it here
@@ -80,6 +89,8 @@ object RepositorySystemProvider {
          setChecksumPolicy(null)          // uses default
          setUpdatePolicy(null)            // uses default
          isOffline = false
+
+         gitCredentials?.let { setConfigProperty(GitRepoTransport.GIT_CREDENTIALS, it) }
 
       }
       val repositorySystem = buildNew(transports)

@@ -2,6 +2,8 @@ package lang.taxi.generators.rdf
 
 import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.fileName
+import lang.taxi.packages.isSettingsFile
+import lang.taxi.packages.isStateFile
 import lang.taxi.sources.SourceCode
 
 /**
@@ -26,7 +28,7 @@ data class RdfProjectImport(
    companion object {
       /**
        * Converts the RDF files among [files], which also holds the profile and lock file if there are any
-       * (see [RdfProjectSettings.FILE_NAMES]). Works only from the content given: nothing is read from disk.
+       * (see [RdfTranspiler.settingsFileNames] and [RdfTranspiler.stateFileNames]). Works only from the content given: nothing is read from disk.
        *
        * Null when there's nothing to convert or check: there are no RDF files among [files], and no lock file.
        *
@@ -35,7 +37,8 @@ data class RdfProjectImport(
        * no profile.
        */
       fun of(project: TaxiPackageProject, files: List<SourceCode>): RdfProjectImport? {
-         val (settingsFiles, rdfFiles) = files.partition { it.fileName in RdfProjectSettings.FILE_NAMES }
+         val transpiler = RdfTranspiler()
+         val (settingsFiles, rdfFiles) = files.partition { transpiler.isSettingsFile(it.fileName) || transpiler.isStateFile(it.fileName) }
          val settings = RdfProjectSettings.find(project, rdfFiles, settingsFiles)
          if (rdfFiles.isEmpty() && settings.lock == null) {
             return null
