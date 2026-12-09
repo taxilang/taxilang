@@ -114,7 +114,7 @@ object TaxiPackageBundler {
    }
 
    private fun filesOutsideGit(projectHome: Path): List<Path> {
-      val output = TaxiProjectLoader(projectHome.resolve("taxi.conf")).load().output
+      val output = TaxiProjectLoader(projectHome.resolve("taxi.conf"), readIncludes = false).load().output
       val outputDir = projectHome.resolve(output).normalize()
       val gitDir = projectHome.resolve(".git")
       return projectHome.walk()

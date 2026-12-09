@@ -2,6 +2,9 @@ package org.taxilang.packagemanger
 
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
 import lang.taxi.packages.ImporterConfig
 import lang.taxi.packages.PackageIdentifier
 import lang.taxi.packages.Repository
@@ -35,6 +38,51 @@ class PackageManagerTest {
    @field:TempDir
    lateinit var remoteRepoDir: File
 
+
+   @Test
+   fun `a dependency's taxi conf is read without its includes`() {
+      val (_, baseProjectPath) = createTaxiProject(
+         projctFolder.toPath(),
+         identifier = "org.test/rootProject/0.1.0",
+         dependencies = listOf("org.test/dependencyA/0.1.0"),
+      )
+      val (dependencyIdentifier, dependencyTaxiConf) = Companion.createTaxiProject(
+         remoteRepoDir.toPath(),
+         identifier = "org.test/dependencyA/0.1.0",
+         typeNames = listOf("Person"),
+         createBundle = false
+      )
+      val secrets = cacheDir.toPath().resolveSibling("secrets.conf")
+      secrets.writeText("additionalSources: { \"@acme/secret\" = \"from-include\" }")
+      dependencyTaxiConf.toFile().appendText("\ninclude file(\"$secrets\")\n")
+      TaxiPackageBundler.createBundle(dependencyTaxiConf.parent, dependencyIdentifier).copyTo(dependencyTaxiConf.parent)
+
+      val dependency = buildPackageManager(remoteRepoDir, cacheDir).fetchDependencies(loadProject(baseProjectPath)).single()
+
+      dependency.toString().shouldNotContain("from-include")
+   }
+
+   @Test
+   fun `a dependency's taxi conf doesn't read system properties`() {
+      val (_, baseProjectPath) = createTaxiProject(
+         projctFolder.toPath(),
+         identifier = "org.test/rootProject/0.1.0",
+         dependencies = listOf("org.test/dependencyA/0.1.0"),
+      )
+      val (dependencyIdentifier, dependencyTaxiConf) = Companion.createTaxiProject(
+         remoteRepoDir.toPath(),
+         identifier = "org.test/dependencyA/0.1.0",
+         typeNames = listOf("Person"),
+         createBundle = false
+      )
+      System.getProperty("user.home").shouldNotBeNull()
+      dependencyTaxiConf.toFile().appendText("\noutput: ${'$'}{?user.home}\n")
+      TaxiPackageBundler.createBundle(dependencyTaxiConf.parent, dependencyIdentifier).copyTo(dependencyTaxiConf.parent)
+
+      val dependency = buildPackageManager(remoteRepoDir, cacheDir).fetchDependencies(loadProject(baseProjectPath)).single()
+
+      dependency.output shouldBe "dist/"
+   }
 
    @Test
    fun `can resolve transitive dependencies from file repo`() {

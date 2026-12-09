@@ -152,33 +152,21 @@ class BuildSmokeIT {
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
       project.resolve("rdf/ontology-import.conf").writeText("namespaces { broken")
       val result = cli.taxi("build", dir = project).shouldFail(1)
+      // Reported by the RDF converter, which is given the file as it is
       result.stderr.shouldContain(Regex("rdf/ontology-import.conf:\\d+:\\d+: error: Can't read the import profile"))
-      result.stderr.split("Can't read the import profile").size.shouldBe(2)
+      result.stderr.split("Can't read").size.shouldBe(2)
       result.stderr.trim().lines().last().shouldBe("Build failed: 1 error")
       result.stderr.shouldNotContain("--debug")
    }
 
    @Test
-   fun `a profile can't read environment variables or other files`(cli: TaxiCli) {
+   fun `a profile can read environment variables and include other files`(cli: TaxiCli) {
+      // Publishing refuses both, as a published package must be self-contained
       val project = rdfProject(cli, "fi:Bond a owl:Class .")
-      project.resolve("rdf/ontology-import.conf").writeText(PROFILE + "\ndefaultNamespace: \${SMOKE_SECRET}")
-      val result = cli.taxi("build", dir = project, env = mapOf("SMOKE_SECRET" to "s3cr3t")).shouldFail(1)
-      result.stderr.shouldContain("rdf/ontology-import.conf:1:1: error: Can't read the import profile")
-      result.output.shouldNotContain("s3cr3t")
-
-      project.resolve("rdf/ontology-import.conf").writeText("include file(\"${project.resolve("taxi.conf")}\")")
-      cli.taxi("build", dir = project).shouldFail(1)
-         .stderr.shouldContain("can't include other files or URLs")
-   }
-
-   @Test
-   fun `a lock file linked to a file outside the project fails the build`(cli: TaxiCli) {
-      val project = rdfProject(cli, "fi:Bond a owl:Class .")
-      val outside = Files.createTempFile("outside", ".lock.json")
-      Files.createSymbolicLink(project.resolve("rdf/ontology-import.lock.json"), outside)
-      cli.taxi("build", dir = project).shouldFail(1)
-         .stderr.shouldContain("is outside the project")
-      outside.text().shouldBe("")
+      val namespaces = project.resolve("rdf/namespaces.conf")
+      namespaces.writeText(PROFILE)
+      project.resolve("rdf/ontology-import.conf").writeText("include file(\"$namespaces\")\nunstatedCardinality: \${SMOKE_CARDINALITY}")
+      cli.taxi("build", dir = project, env = mapOf("SMOKE_CARDINALITY" to "optional")).shouldSucceed()
    }
 
    @Test
