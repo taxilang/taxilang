@@ -27,8 +27,10 @@ interface SourceTranspiler {
     * Names of settings files for a whole `additionalSources` entry, such as `xsd.taxi.conf`. Each is looked for in
     * the directory the entry's glob starts from, before any wildcard: `xsd/` for `xsd/**/*.xsd`.
     *
-    * Settings files are HOCON, like `taxi.conf`. They're read by whoever loads the project, by the same rules as
-    * `taxi.conf`, and given to [transpile] already read (see [transpile]).
+    * Settings files are HOCON, like `taxi.conf`. They're read by whoever loads the project, and given to [transpile]
+    * already read (see [transpile]). In a normal load of the project being worked on, a settings file can read
+    * environment variables and the files it `include`s, unlike the project's `taxi.conf`, which never reads the
+    * environment. In a self-contained load, and always for a dependency, it can read neither.
     */
    val settingsFileNames: Set<String>
       get() = emptySet()
@@ -57,8 +59,10 @@ interface SourceTranspiler {
     * state files, when the project names no files of this format but has those.
     *
     * A settings file is given already read: its content is the settings it holds, written as JSON, with every
-    * `include` and `${...}` already dealt with. Reading it again, however it's read, gives the same settings. One the
-    * loader can't read is given as it is, so the transpiler reports what's wrong with it, as it would for any file.
+    * `include` and `${...}` already dealt with. Reading it again, however it's read, gives the same settings. In a
+    * normal load of the project being worked on, one the loader can't read is given as it is, so the transpiler
+    * reports what's wrong with it, as it would for any file. In a self-contained load, or for a dependency, one the
+    * loader can't read is an error on that file, and the transpiler isn't run.
     *
     * A transpiler works only from the content it's given, and doesn't read the file system. A project's files
     * aren't always on disk, and the result is cached against the content of [files].

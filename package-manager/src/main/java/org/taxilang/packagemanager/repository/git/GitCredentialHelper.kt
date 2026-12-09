@@ -73,7 +73,8 @@ class GitCredentialHelper(private val environment: Map<String, String> = emptyMa
       val request = buildString {
          append("protocol=$scheme\n")
          append("host=${uri.host}${if (uri.port > 0) ":${uri.port}" else ""}\n")
-         uri.path?.trimStart('/')?.takeIf { it.isNotEmpty() }?.let { append("path=$it\n") }
+         // git leaves the slashes off both ends of a path, so a credential kept for one is found
+         uri.path?.trim('/')?.takeIf { it.isNotEmpty() }?.let { append("path=$it\n") }
          uri.user?.let { append("username=$it\n") }
          append("\n")
       }
@@ -85,8 +86,9 @@ class GitCredentialHelper(private val environment: Map<String, String> = emptyMa
    }
 
    private fun gitCredentialFill(request: String): String? {
+      var process: Process? = null
       return try {
-         val process = ProcessBuilder("git", "credential", "fill")
+         val started = ProcessBuilder("git", "credential", "fill")
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             // Not the working directory, which is the project's (see the class docs)
             .directory(File(System.getProperty("java.io.tmpdir")))
@@ -100,15 +102,15 @@ class GitCredentialHelper(private val environment: Map<String, String> = emptyMa
                environment().putAll(this@GitCredentialHelper.environment)
             }
             .start()
+         process = started
          // Read while git runs, so waiting for it can time out even when it never closes its output
-         val output = CompletableFuture.supplyAsync { process.inputStream.bufferedReader().use { it.readText() } }
-         process.outputStream.use { it.write(request.toByteArray()) }
-         if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
+         val output = CompletableFuture.supplyAsync { started.inputStream.bufferedReader().use { it.readText() } }
+         started.outputStream.use { it.write(request.toByteArray()) }
+         if (!started.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             log().debug("git credential fill didn't finish within $TIMEOUT_SECONDS seconds")
             return null
          }
-         if (process.exitValue() == 0) output.get(TIMEOUT_SECONDS, TimeUnit.SECONDS) else null
+         if (started.exitValue() == 0) output.get(TIMEOUT_SECONDS, TimeUnit.SECONDS) else null
       } catch (e: IOException) {
          log().debug("Couldn't run git to find credentials: ${e.message}")
          null
@@ -118,6 +120,13 @@ class GitCredentialHelper(private val environment: Map<String, String> = emptyMa
       } catch (e: TimeoutException) {
          log().debug("git's credentials couldn't be read within $TIMEOUT_SECONDS seconds")
          null
+      } finally {
+         // When git didn't finish, or reading its answer failed. A credential helper git started can outlive git,
+         // so it's stopped first
+         process?.takeIf { it.isAlive }?.let { running ->
+            running.descendants().forEach { it.destroyForcibly() }
+            running.destroyForcibly()
+         }
       }
    }
 

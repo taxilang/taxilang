@@ -96,6 +96,7 @@ don't use git's credentials, so there a private git dependency needs its credent
 For example, to sign in to GitHub once and let git remember it:
 
 ```bash
+gh auth login              # once, if you haven't signed in to the GitHub CLI
 gh auth setup-git          # or: git config --global credential.helper osxkeychain (macOS), manager (Windows), store or cache
 git clone https://github.com/acme/private-taxi.git   # asks once, if the helper has nothing yet
 ```
@@ -268,7 +269,10 @@ Each of these is an error, which names the file and what it reached for, and `ta
 |:-------------------------------------------------------------------|:--------------------------------------------------------------------------------------------|
 | `taxi.conf`, and the settings files of files in other formats (such as `petstore.taxi.conf`, `xsd.taxi.conf` or `ontology-import.conf`) | An environment variable or system property, as `${GH_PAT}` or `${?GH_PAT}`. A `${...}` naming another setting in the same file is fine |
 | The same files                                                     | `include`, of any kind                                                                      |
-| `sourceRoot`, `additionalSources`, and every file Taxi reads        | A file outside the project's directory, through a path (such as `../shared/*.yaml`), or a symbolic link to one |
+| `sourceRoot`, `additionalSources`, and the files Taxi finds through them | A file outside the project's directory, through a path (such as `../shared/*.yaml`), or a symbolic link to one |
+
+Files that a format's converter opens itself aren't checked yet: an OpenAPI `$ref` to another file, or a WSDL or XSD
+import, can still reach outside the project's directory.
 
 For example:
 
@@ -276,9 +280,15 @@ For example:
 openapi/petstore.taxi.conf:2:1: error: openapi/petstore.taxi.conf reads `PETSTORE_URL` from the environment. A published package must be self-contained: it can only use its own files and the packages it depends on. Write the value into openapi/petstore.taxi.conf instead. Keep credentials in ~/.taxi/taxi.conf, which is never part of a package.
 ```
 
-`taxi build`, the editor and Orbital don't follow these rules, so while you work on a project its files can include other
-files, and its settings files can read the environment. Only publishing refuses them. The project's `taxi.conf` never reads
-the environment, even in `taxi build`: anything it needs from there goes in `~/.taxi/taxi.conf`.
+`taxi build`, the editor and Orbital don't follow these rules for the project you're working on, so its files can include
+other files, and its settings files can read the environment. Only publishing refuses them. The project's `taxi.conf` never
+reads the environment, even in `taxi build`: anything it needs from there goes in `~/.taxi/taxi.conf`.
+
+A dependency's `taxi.conf` and settings files follow the publishing rules in every load, including `taxi build` and the editor:
+they never read the environment or an `include`, as someone else wrote them.
+
+When it checks a project, `taxi publish` takes only `repositories` and `credentials` from `~/.taxi/taxi.conf`. Anything else there,
+such as a dependency, isn't part of the package, and taxihub wouldn't have it.
 
 Keep secrets out of the project:
 

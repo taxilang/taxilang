@@ -376,11 +376,13 @@ A normal load (`taxi build`, the editor, Orbital) isn't self-contained, and work
   and `${?X}`). A `${...}` naming another key in the same file is fine.
 - **`include`** in `taxi.conf` and in settings files.
 - **Files outside the package**, through a path, a glob or a symbolic link. This replaces `ProjectPaths`
-  in `rdf-to-taxi`.
+  in `rdf-to-taxi`. Only the files the loader finds are checked: `sourceRoot`, the files `additionalSources`
+  globs match, and the settings files and state files beside them. Files that a format's converter opens
+  itself, such as another file an OpenAPI `$ref` names, or a WSDL or XSD import, aren't checked yet.
 
 The network isn't covered yet ([L-05](#l-05)).
 
-Settings files are parsed by the loader, with the same rules as `taxi.conf`, and passed to the transpiler
+Settings files are parsed by the loader, with these rules in a self-contained load, and passed to the transpiler
 already read. That way no transpiler can parse them differently.
 
 This replaces two changes made on taxi-lang!727 that applied these rules to every load, not just

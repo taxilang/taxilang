@@ -109,8 +109,10 @@ open class FileBasedWorkspaceSourceService(
       val resolution = packageManager(projects).resolve(projects)
       dependencyProblems = resolution.problems
       val dependencies = resolution.packages.map { it.project }
-      val packages = (projects + dependencies).map { project ->
+      val packages = projects.map { project ->
          TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project)
+      } + dependencies.map { project ->
+         TaxiSourcesLoader.loadPackage(project.packageRootPath!!, project, dependency = true)
       }
       sourceMessages = packages.flatMap { it.messages }.distinct()
       reportedWarnings = combineReportedWarnings(packages.map { it.reportedWarnings })

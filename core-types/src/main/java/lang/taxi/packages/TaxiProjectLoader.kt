@@ -12,6 +12,9 @@ import com.typesafe.config.ConfigObject
 import com.typesafe.config.ConfigParseOptions
 import com.typesafe.config.ConfigRenderOptions
 import com.typesafe.config.ConfigResolveOptions
+import com.typesafe.config.ConfigResolver
+import com.typesafe.config.ConfigValue
+import com.typesafe.config.ConfigValueFactory
 import io.github.config4k.extract
 import lang.taxi.utils.log
 import org.apache.commons.lang3.SystemUtils
@@ -84,26 +87,48 @@ class TaxiProjectLoader(
 
 /**
  * Reads one of the user's own config files, such as `~/.taxi/taxi.conf`, which isn't part of any project. Unlike a
- * project's taxi.conf, it can read environment variables and system properties, such as a token. A `${...}` that
- * can't be found is left, and is only an error when the setting it's in is read.
+ * project's taxi.conf, it can read environment variables and system properties, such as a token. A `${...}` is looked
+ * for in the file's own keys, then environment variables, then system properties. One that can't be found is left,
+ * and is only an error when the setting it's in is read. An optional `${?...}` that can't be found is left out, so a
+ * value set before it in the file is kept.
  */
 fun readUsersOwnConfig(file: Path): Config {
-   val options = ConfigResolveOptions.defaults().setAllowUnresolved(true)
-   // Resolving reads environment variables, but not system properties
-   return ConfigFactory.parseFile(file.toFile()).resolve(options).resolveWith(ConfigFactory.systemProperties(), options)
+   val options = ConfigResolveOptions.defaults().setAllowUnresolved(true).appendResolver(SystemProperties)
+   return ConfigFactory.parseFile(file.toFile()).resolve(options)
+}
+
+/**
+ * Gives the system property a `${...}` names, or null when it isn't set. The HOCON library reads environment
+ * variables itself, but not system properties.
+ */
+private object SystemProperties : ConfigResolver {
+   override fun lookup(path: String): ConfigValue? = System.getProperty(path)?.let { ConfigValueFactory.fromAnyRef(it) }
+   override fun withFallback(fallback: ConfigResolver): ConfigResolver = this
 }
 
 /**
  * Which file holds the `${...}` that was left unread when a setting was read, and what to change. [e] is the error
  * from reading the setting. [read] is each file the setting could come from, as it was read: the project's
- * [taxiConf], and the user's own files. The file is null when it can't be told.
+ * [taxiConf], and the user's own files. The file is null when it can't be told, such as when more than one of the
+ * files reads it: then the message says what to do in each.
  */
 fun unreadSubstitution(e: ConfigException.NotResolved, taxiConf: Path?, read: Map<Path, Config>): Pair<Path?, String> {
    // The library's message ends with the substitution, eg: "... substitution not resolved: ConfigReference(${HOME})"
    val substitution = e.message.orEmpty().substringAfter("ConfigReference(", "").removeSuffix(")").ifEmpty { "a \${...}" }
-   val file = read.entries.firstOrNull { (_, config) ->
+   val files = read.filter { (_, config) ->
       !config.isResolved && config.root().render(ConfigRenderOptions.concise()).contains(substitution)
-   }?.key
+   }.keys
+   if (files.size > 1) {
+      val whatToDo = files.joinToString(" ") { file ->
+         if (file == taxiConf) {
+            "In taxi.conf, write the value in: a project's taxi.conf never reads environment variables or system properties."
+         } else {
+            "In $file, set it as an environment variable or system property, or write the value in."
+         }
+      }
+      return null to "More than one file reads $substitution, which can't be found. $whatToDo"
+   }
+   val file = files.firstOrNull()
    if (file != null && file != taxiConf) {
       return file to "$file reads $substitution, which isn't set as an environment variable or system property. " +
          "Set it, or write the value into $file."

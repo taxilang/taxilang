@@ -59,7 +59,9 @@ class TaxiPackageLoader(val taxiConfFilePath: Path? = null) {
     * When [selfContained], the project's taxi.conf is read as a published package's is: its `include`s add nothing too,
     * and a `${...}` that doesn't name a key in the file is an empty string. [TaxiSourcesLoader.loadSelfContained]
     * reports each as an error. When it's a link to a file outside its directory, it isn't read, and
-    * [MalformedTaxiConfFileException] is thrown. The user's own files are read as usual.
+    * [MalformedTaxiConfFileException] is thrown. Only `repositories` and `credentials` are taken from the user's own
+    * files, which are read as usual: anything else the package's taxi.conf leaves out takes its default, as it does
+    * where the package is loaded without them, such as taxihub.
     */
    fun load(selfContained: Boolean = false): TaxiPackageProject {
 
@@ -71,7 +73,12 @@ class TaxiPackageLoader(val taxiConfFilePath: Path? = null) {
             log().debug("Reading config at $path")
             val config = try {
                if (path != taxiConfFilePath) {
-                  readUsersOwnConfig(path)
+                  val usersOwn = readUsersOwnConfig(path)
+                  if (selfContained) {
+                     usersOwn.withOnlyPath("repositories").withFallback(usersOwn.withOnlyPath("credentials"))
+                  } else {
+                     usersOwn
+                  }
                } else if (selfContained) {
                   // A link to a file outside the package isn't read
                   if (isLinkOutsideItsDirectory(path)) {
@@ -105,9 +112,10 @@ class TaxiPackageLoader(val taxiConfFilePath: Path? = null) {
          throw MalformedTaxiConfFileException(file ?: taxiConfFilePath ?: pathsToLoad.first(), message)
       } catch (e: ConfigException) {
          throw MalformedTaxiConfFileException(
-            e.origin().url().toURI().toPath(),
+            // A file read from its content, as taxi.conf is in a self-contained load, has no URL
+            e.origin()?.url()?.toURI()?.toPath() ?: taxiConfFilePath ?: pathsToLoad.first(),
             e.message ?: e::class.simpleName!!,
-            lineNumber = e.origin().lineNumber()
+            lineNumber = e.origin()?.lineNumber()
          )
       } catch (e: InvocationTargetException) {
          // This is thrown when the TaxiPackageProject couldn't be instantiated -

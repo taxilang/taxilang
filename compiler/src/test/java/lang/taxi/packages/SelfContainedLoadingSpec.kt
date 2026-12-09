@@ -214,6 +214,15 @@ class SelfContainedLoadingSpec : DescribeSpec({
          error.message shouldBe "taxi.conf is outside the package, through a symbolic link. $selfContainedReason " +
             "Copy what it links to into the package, in place of the link."
       }
+
+      it("that doesn't describe a package is an error on taxi.conf") {
+         val root = project(moreConf = "sourceRoot = []")
+
+         val error = shouldThrow<MalformedTaxiConfFileException> { TaxiPackageLoader.forDirectoryContainingTaxiFile(root).load(selfContained = true) }
+
+         error.path shouldBe root.resolve("taxi.conf")
+         error.lineNumber shouldBe 5
+      }
    }
 
    describe("settings files") {
@@ -273,6 +282,16 @@ class SelfContainedLoadingSpec : DescribeSpec({
          }
       }
 
+      it("that include another file and can't be read give both errors") {
+         val root = project()
+         write(root, "src/words.conf", "include \"more.conf\"\na: \${b}\nb: \${a}")
+
+         selfContained(root).errors().map { it.detailMessage.substringBefore(" A published").substringBefore(":") } shouldContainExactly listOf(
+            "src/words.conf includes \"more.conf\".",
+            "Can't read src/words.conf",
+         )
+      }
+
       it("can't read an optional environment variable") {
          val root = project()
          write(root, "src/words.conf", "inherits: Int\ninherits: \${?HOME}")
@@ -319,6 +338,18 @@ class SelfContainedLoadingSpec : DescribeSpec({
          )
          sources.messages.forEach { it.detailMessage shouldNotContain home }
          sources.sources.forEach { it.content shouldNotContain home }
+      }
+
+      it("a dependency's, loaded on its own, never reads the environment") {
+         val root = project()
+         write(root, "src/words.conf", "inherits: \${HOME}")
+         val project = TaxiPackageLoader.forDirectoryContainingTaxiFile(root).load()
+
+         val sources = TaxiSourcesLoader.loadPackage(root, project, dependency = true)
+
+         sources.errors().single().detailMessage shouldStartWith "src/words.conf reads `HOME` from the environment."
+         // Loaded as the project being worked on, it does
+         TaxiSourcesLoader.loadPackage(root, project).generated() shouldBe "type Name inherits $home"
       }
 
       it("that can't be read is given to the transpiler as it is, in a normal load") {
@@ -415,6 +446,24 @@ class SelfContainedLoadingSpec : DescribeSpec({
          Files.createSymbolicLink(other.resolve("src").resolve(WordsTranspiler.LOCK_FILE), outsideLock)
          selfContained(other, checkLock = true).errors().single().detailMessage shouldContain
             "src/words.lock is outside the package, through a symbolic link."
+      }
+
+      it("can't be reached through a link from a state file the transpiler returns but didn't declare, which isn't read") {
+         val parent = parent()
+         val root = project(parent)
+         write(root, "src/some.words", "Name\nstate:other.lock")
+         val outside = write(parent, "elsewhere/other.lock", "kept")
+         Files.createSymbolicLink(root.resolve("other.lock"), outside)
+         // Reading it would fail
+         outside.toFile().setReadable(false)
+
+         val errors = selfContained(root, checkLock = true).errors()
+
+         errors.map { it.detailMessage.substringBefore(". ") } shouldContainExactly listOf(
+            "other.lock is outside the package, through a symbolic link",
+            "words.lock doesn't exist yet",
+         )
+         errors.first().sourceName shouldBe sourceName(root.resolve("other.lock"))
       }
 
       it("are read through a link in a normal load") {
@@ -583,6 +632,22 @@ class SelfContainedLoadingSpec : DescribeSpec({
          project.credentials.single().token shouldBe home
          sources.messages.shouldBeEmpty()
          TaxiPackageLoader.forDirectoryContainingTaxiFile(root).withConfigFileAt(userConf).load().credentials.single().token shouldBe home
+      }
+
+      it("include only the repositories and credentials from the user's own taxi.conf, when self-contained") {
+         val root = project()
+         val userConf = write(
+            parent(), ".taxi/taxi.conf",
+            "dependencies: { \"acme/other\": \"1.0.0\" }\ncredentials: [ { repositoryName: hub, token: s3cret } ]"
+         )
+
+         val selfContained = TaxiPackageLoader.forDirectoryContainingTaxiFile(root).withConfigFileAt(userConf).load(selfContained = true)
+         val normal = TaxiPackageLoader.forDirectoryContainingTaxiFile(root).withConfigFileAt(userConf).load()
+
+         selfContained.credentials.single().token shouldBe "s3cret"
+         selfContained.dependencies shouldBe emptyMap()
+         normal.credentials.single().token shouldBe "s3cret"
+         normal.dependencies shouldBe mapOf("acme/other" to "1.0.0")
       }
    }
 

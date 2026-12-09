@@ -122,8 +122,8 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
        * keep in it checked ([StateFileUse.CHECK]). `taxi publish` loads a project this way before it asks taxihub to
        * publish it, and taxihub loads the commit it's asked to publish the same way.
        *
-       * taxi.conf is read without its `include`s and without the environment. The user's own `~/.taxi/taxi.conf`
-       * is read as usual, and fills in anything the package's taxi.conf leaves out, such as credentials.
+       * taxi.conf is read without its `include`s and without the environment. Only `repositories` and `credentials`
+       * are taken from the user's own `~/.taxi/taxi.conf`, which is read as usual (see [TaxiPackageLoader.load]).
        * Each problem is an error in [TaxiPackageSources.messages]. A package with any error there mustn't be
        * published. When taxi.conf itself reaches outside the package, those are the only errors: neither the
        * dependencies nor the project's files are loaded.
@@ -220,27 +220,34 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
        * Loads the project's own sources, with [dependencySources]. [stateFiles] says what to do with the files
        * the project's transpilers keep in it (see [StateFileUse]). When [selfContained], the project may only use
        * the files in its own directory (see [TaxiSourcesLoader]).
+       *
+       * @param dependency true when the project is a package someone else wrote, such as one fetched as a dependency:
+       * its settings files are then read as in a self-contained load, never reading the environment or an `include`.
        */
       fun loadPackage(
          path: Path,
          project: TaxiPackageProject,
          dependencySources: List<SourceCode> = emptyList(),
          stateFiles: StateFileUse = StateFileUse.READ,
-         selfContained: Boolean = false
+         selfContained: Boolean = false,
+         dependency: Boolean = false
       ): TaxiPackageSources {
          val sourceRoot = path.resolve(project.sourceRoot)
          if (project.taxiConfFile == null) {
             error("No taxi.conf file - how did this happen?")
          }
-         val loaded = projectSources(project, sourceRoot, selfContained)
+         val loaded = projectSources(project, sourceRoot, selfContained, dependency)
          val readmeProblem = findReadmePath(path)?.takeIf { selfContained }?.let { PackageBoundary(project, path).checkFile(it) }
          val readme = if (readmeProblem == null) findReadme(path) else null
          val projectSources = loaded.copy(messages = listOfNotNull(readmeProblem) + loaded.messages)
 
          // Checking a file that's out of date because the conversion failed would only repeat the failure
          val conversionFailed = projectSources.messages.any { it.severity == Severity.ERROR }
+         // When self-contained, a state file that's outside the package, through a symbolic link, isn't read
+         val boundary = if (selfContained) PackageBoundary(project, path) else null
+         val stateFilesOutside = projectSources.stateFiles.mapNotNull { boundary?.checkFile(it.path) }
          val stateFileErrors = if (stateFiles == StateFileUse.CHECK && !conversionFailed) {
-            StateFiles.check(projectSources.stateFiles, project)
+            StateFiles.check(projectSources.stateFiles.filter { boundary?.contains(it.path) != false }, project)
          } else {
             emptyList()
          }
@@ -250,7 +257,7 @@ class TaxiSourcesLoader(private val sourceRoot: Path) {
             project,
             (projectSources.sources + dependencySources).distinct(),
             readme,
-            projectSources.messages + stateFileErrors,
+            projectSources.messages + stateFilesOutside + stateFileErrors,
             projectSources.sourceMap,
             projectSources.stateFiles,
             stateFiles,

@@ -1,7 +1,7 @@
 package lang.taxi.packages
 
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.string.shouldNotContain
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -16,8 +16,6 @@ import kotlin.io.path.writeText
 class TaxiProjectLoaderTest {
    @field:TempDir
    lateinit var folder: Path
-
-   private val home: String = System.getenv("HOME")
 
    private fun taxiConf(content: String, directory: Path = folder): Path {
       directory.createDirectories()
@@ -38,14 +36,16 @@ class TaxiProjectLoaderTest {
    fun `a package's taxi conf doesn't read the environment`() {
       val taxiConf = taxiConf("""additionalSources: { "@taxi/openapi" = ${'$'}{HOME} }""")
 
-      loaded(taxiConf) shouldNotContain home
+      loaded(taxiConf) shouldBe "taxi.conf reads ${'$'}{HOME}, which isn't a setting in the file. A project's taxi.conf never reads " +
+         "environment variables or system properties. Write the value into taxi.conf, or put the setting in ~/.taxi/taxi.conf, which can read them."
    }
 
    @Test
    fun `a package's taxi conf doesn't read system properties`() {
       val taxiConf = taxiConf("""dependencies: { "acme/x" = ${'$'}{user.home} }""")
 
-      loaded(taxiConf) shouldNotContain System.getProperty("user.home")
+      loaded(taxiConf) shouldBe "taxi.conf reads ${'$'}{user.home}, which isn't a setting in the file. A project's taxi.conf never reads " +
+         "environment variables or system properties. Write the value into taxi.conf, or put the setting in ~/.taxi/taxi.conf, which can read them."
    }
 
    @Test
@@ -67,6 +67,8 @@ class TaxiProjectLoaderTest {
 
    @Test
    fun `the user's own taxi conf reads the environment`() {
+      val home: String? = System.getenv("HOME")
+      assumeTrue(home != null, "HOME isn't set")
       val taxiConf = taxiConf("")
       val userConf = taxiConf("credentials: [ { repositoryName: hub, token: ${'$'}{HOME} } ]", folder.resolve("user"))
 
@@ -79,6 +81,30 @@ class TaxiProjectLoaderTest {
       val userConf = taxiConf("credentials: [ { repositoryName: hub, token: ${'$'}{user.home} } ]", folder.resolve("user"))
 
       TaxiProjectLoader(taxiConf, listOf(userConf)).load().credentials.single().token shouldBe System.getProperty("user.home")
+   }
+
+   @Test
+   fun `the user's own taxi conf reads an optional system property, and keeps the value before it when it isn't set`() {
+      val taxiConf = taxiConf("")
+      val userConf = taxiConf("output = \"from-file\"\noutput = ${'$'}{?taxi.test.output}", folder.resolve("user"))
+
+      TaxiProjectLoader(taxiConf, listOf(userConf)).load().output shouldBe "from-file"
+      System.setProperty("taxi.test.output", "from-property")
+      try {
+         TaxiProjectLoader(taxiConf, listOf(userConf)).load().output shouldBe "from-property"
+      } finally {
+         System.clearProperty("taxi.test.output")
+      }
+   }
+
+   @Test
+   fun `a value both the project's taxi conf and the user's own read, that can't be found, names both files`() {
+      val taxiConf = taxiConf("output: ${'$'}{TAXI_TEST_NOT_SET}")
+      val userConf = taxiConf("credentials: [ { repositoryName: hub, token: ${'$'}{TAXI_TEST_NOT_SET} } ]", folder.resolve("user"))
+
+      loaded(taxiConf, listOf(userConf)) shouldBe "More than one file reads ${'$'}{TAXI_TEST_NOT_SET}, which can't be found. " +
+         "In taxi.conf, write the value in: a project's taxi.conf never reads environment variables or system properties. " +
+         "In $userConf, set it as an environment variable or system property, or write the value in."
    }
 
    @Test

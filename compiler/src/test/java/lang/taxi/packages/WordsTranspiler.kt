@@ -9,7 +9,8 @@ import lang.taxi.sources.SourceCode
 /**
  * A transpiler for tests, registered in the test resources, so projects loaded by [TaxiSourcesLoader] use it.
  * Each line of a `.words` file named under `@test/words` becomes a type. It keeps the words, sorted, in `words.lock`
- * in the project root. A line `fail` is an error on its file.
+ * in the project root. A line `fail` is an error on its file. A line `state:<file>` keeps one more file, `<file>` in the
+ * project root holding `kept`, which isn't one of its [stateFileNames].
  *
  * A settings file, `words.conf` in the project root, can set `inherits`: the type each word's type inherits from,
  * `String` when it's not set.
@@ -41,7 +42,8 @@ class WordsTranspiler : SourceTranspiler {
       val messages = words.filter { it.second == "fail" }.map { (file, _) ->
          CompilationMessage(1, 0, "Asked to fail", file.sourceName, Severity.ERROR)
       }
-      val (taxi, names) = words.map { it.second }.filter { it != "fail" }.partition { it.startsWith("taxi:") }
+      val (kept, lines) = words.map { it.second }.filter { it != "fail" }.partition { it.startsWith("state:") }
+      val (taxi, names) = lines.partition { it.startsWith("taxi:") }
       val generated = SourceCode(
          project.generatedSourceName("Words.taxi"),
          (names.map { "type $it inherits $inherits" } + taxi.map { it.removePrefix("taxi:") }).joinToString("\n")
@@ -49,7 +51,10 @@ class WordsTranspiler : SourceTranspiler {
       return TranspileResult(
          listOf(generated),
          messages,
-         stateFiles = listOfNotNull(project.packageRootPath?.let { StateFile(it.resolve(LOCK_FILE), names.sorted().joinToString("\n")) }),
+         stateFiles = project.packageRootPath?.let { root ->
+            listOf(StateFile(root.resolve(LOCK_FILE), names.sorted().joinToString("\n"))) +
+               kept.map { StateFile(root.resolve(it.removePrefix("state:")), "kept") }
+         }.orEmpty(),
          reportedWarnings = mapOf(generated.sourceName to setOf(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode))
       )
    }

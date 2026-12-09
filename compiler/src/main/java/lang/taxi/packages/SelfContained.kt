@@ -25,7 +25,7 @@ internal fun notSelfContained(sourceName: String?, line: Int, problem: String, w
 
 /**
  * Reads the HOCON files Taxi evaluates when it loads a project: `taxi.conf`, and the settings files transpilers
- * declare (see [SourceTranspiler.settingsFileNames]). Both follow the same rules.
+ * declare (see [SourceTranspiler.settingsFileNames]). In a self-contained load, both follow the same rules.
  */
 internal object HoconFiles {
 
@@ -36,9 +36,9 @@ internal object HoconFiles {
     * Reads [file], which messages call [name].
     *
     * Normally it's read from its content as Typesafe Config reads any HOCON: an `include` is read, and a `${...}` that
-    * doesn't name a key in the file is read from system properties and environment variables. A `${...}` that can't be
-    * resolved is an error. As the content is read, not the file on disk, an `include` of a file by a relative path
-    * isn't found next to the file.
+    * doesn't name a key in the file is read from environment variables (not system properties). A `${...}` that
+    * can't be resolved is an error. As the content is read, not the file on disk, an `include` of a file by a relative
+    * path isn't found next to the file.
     *
     * When [selfContained], neither is read: an `include` adds nothing, and a `${...}` that doesn't name a key in the
     * file is an empty string. Each is an error, placed in the file.
@@ -63,22 +63,23 @@ internal object HoconFiles {
          .setOriginDescription(name)
          .setIncluder(IncludesNothing(includes))
       val resolveOptions = ConfigResolveOptions.noSystem().appendResolver(ReadsNothing(lookups))
-      val config = try {
-         ConfigFactory.parseString(file.content, parseOptions).resolve(resolveOptions)
-      } catch (e: ConfigException) {
-         null.also {
-            // A substitution read as an empty string can make the file unreadable. Then the substitution is the problem
-            if (lookups.isEmpty()) return Read(null, listOf(unreadable(file, name, e)))
-         }
-      }
       // The HOCON library doesn't say where an include is, so the error is placed at the start of the file
-      val messages = includes.map { what ->
+      fun includeErrors() = includes.map { what ->
          notSelfContained(
             file.sourceName, 1,
             "$name includes $what.",
             "Copy the settings it needs into $name."
          )
-      } + lookups.distinct().map { key ->
+      }
+      val config = try {
+         ConfigFactory.parseString(file.content, parseOptions).resolve(resolveOptions)
+      } catch (e: ConfigException) {
+         null.also {
+            // A substitution read as an empty string can make the file unreadable. Then the substitution is the problem
+            if (lookups.isEmpty()) return Read(null, (includeErrors() + unreadable(file, name, e)).sortedBy { it.line })
+         }
+      }
+      val messages = includeErrors() + lookups.distinct().map { key ->
          notSelfContained(
             file.sourceName, lineOfSubstitution(file.content, key),
             "$name reads `$key` from the environment.",

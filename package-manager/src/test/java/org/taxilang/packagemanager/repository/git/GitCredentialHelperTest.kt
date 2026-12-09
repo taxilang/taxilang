@@ -58,6 +58,16 @@ class GitCredentialHelperTest {
    }
 
    @Test
+   fun `finds credentials git keeps for a repository's path, when the URL ends with a slash`() {
+      val stored = directory.resolve("credentials")
+      stored.writeText("https://alice:s3cret@git.acme.example/acme/orders.git\n")
+      val helper = helper()
+      directory.resolve("gitconfig").writeText("[credential]\n   useHttpPath = true\n   helper = store --file=$stored\n")
+
+      helper.credentials(URIish("https://git.acme.example/acme/orders.git/")) shouldBe GitCredentialHelper.Credentials("alice", "s3cret")
+   }
+
+   @Test
    fun `has no credentials for a host git has none for, and doesn't ask for them`() {
       helper().credentials(URIish("https://other.example/acme/orders.git")) shouldBe null
    }

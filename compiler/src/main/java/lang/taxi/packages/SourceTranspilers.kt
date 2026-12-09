@@ -240,7 +240,8 @@ open class SourceTranspilerRunner(val transpilers: List<SourceTranspiler>) {
    ): FoundFiles {
       val messages = mutableListOf<CompilationMessage>()
       val read = files.mapNotNull { file ->
-         if (!transpiler.isSettingsFile(file.fileName)) return@mapNotNull file
+         // A state file is given as it is on disk, even when its name ends as a settings file's does
+         if (transpiler.isStateFile(file.fileName) || !transpiler.isSettingsFile(file.fileName)) return@mapNotNull file
          val settings = HoconFiles.read(file, project.nameInProject(file), selfContained)
          if (settings.config == null && !selfContained) return@mapNotNull file
          messages += settings.messages
