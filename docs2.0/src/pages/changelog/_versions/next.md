@@ -15,6 +15,7 @@ title: next release notes
 * **ci:** get the native taxi CLI builds passing again ([f52129f](https://gitlab.com/taxi-lang/taxi-lang/commit/f52129fe45fa801b7edb6654fbcf9b15448e9c90))
 * **cli:** land the smoke tests and plain-language errors on develop, and update the CLI docs (ORBI-36) ([65f0769](https://gitlab.com/taxi-lang/taxi-lang/commit/65f0769a6480a1b933364faa2c8eb59af6bc566a))
 * **cli:** publish checks RDF like build, and CLI fixes from the FIBO run (ORBI-73) ([774a431](https://gitlab.com/taxi-lang/taxi-lang/commit/774a43102b1ea8dfd9f97605bc243a2ecc3bf090))
+* **cli:** the native binary builds projects with files in other formats, and fetches git dependencies ([f484e24](https://gitlab.com/taxi-lang/taxi-lang/commit/f484e247707b62ce59bfab320c2293b9ad9a59db))
 * **compiler:** apply @Format declared in a type extension (ORBI-109) ([7be5286](https://gitlab.com/taxi-lang/taxi-lang/commit/7be528603eb56aedb7340632774fc42505e5554c))
 * **compiler:** apply synonyms declared in enum extensions (ORBI-54) ([00fbaf3](https://gitlab.com/taxi-lang/taxi-lang/commit/00fbaf30890256cd0b5af6ce114867366f182afd))
 * **core:** don't render a trailing dot for an argument reference with no path ([95fb219](https://gitlab.com/taxi-lang/taxi-lang/commit/95fb2192a6976440a40ad5d322e5d989839d4bf2))
@@ -41,6 +42,7 @@ title: next release notes
 * **rdf-to-taxi:** convert the RDF files a project names under @taxi/rdf (ORBI-73) ([84fde18](https://gitlab.com/taxi-lang/taxi-lang/commit/84fde188f601643c760cc8364b661e9f05af675c))
 * **rdf-to-taxi:** import object properties as relationships concepts take part in (ORBI-73) ([bb64b9e](https://gitlab.com/taxi-lang/taxi-lang/commit/bb64b9e25a5169c3ddf6be27e98c55671097160a))
 * **rdf-to-taxi:** import OWL/RDF ontologies as Taxi packages (ORBI-73) ([e0ff7e6](https://gitlab.com/taxi-lang/taxi-lang/commit/e0ff7e62c45a123b1877de2166ad4c0e494e2df4))
+* **rdf-to-taxi:** the annotations on Taxi converted from RDF come from the taxi/rdf package ([a7513a1](https://gitlab.com/taxi-lang/taxi-lang/commit/a7513a167af8ab630709d23a1c37f4295c365622))
 * **rdf-to-taxi:** write unmapped vocabularies in their own namespace (ORBI-73) ([91be57f](https://gitlab.com/taxi-lang/taxi-lang/commit/91be57fd647db64a09faa90c2194e7eb43d0f8a2))
 * Taxi converts a project's Avro, OpenAPI, Protobuf, XSD and WSDL files ([033e1cf](https://gitlab.com/taxi-lang/taxi-lang/commit/033e1cfd8677857522bf81b36cb0445b79377564))
 
