@@ -2,6 +2,7 @@ package lang.taxi.packages
 
 import lang.taxi.CompilationMessage
 import lang.taxi.generators.SourceMap
+import lang.taxi.messages.Severity
 import lang.taxi.sources.SourceCode
 import lang.taxi.types.SourceNames
 import java.nio.file.Path
@@ -70,12 +71,10 @@ interface SourceTranspiler {
     * A transpiler works only from the content it's given, and doesn't read the file system. A project's files
     * aren't always on disk, and the result is cached against the content of [files]. From [project], it only uses
     * where the project is ([TaxiPackageProject.taxiConfFile] and what's worked out from it), its
-    * [TaxiPackageProject.sourceRoot], and its `additionalSources` entries for [sourcesTypes]: the cache is kept
+    * [TaxiPackageProject.sourceRoot], its `additionalSources` entries for [sourcesTypes], and the packages it
+    * depends on ([TaxiPackageProject.dependencies], such as to say one is missing): the cache is kept
     * against those, so a change to anything else in the project doesn't convert the files again.
     * A problem converting a file is returned as a message placed in that file, not thrown.
-    *
-    * A source given for several projects, with the same name and content, is kept once when the projects are
-    * loaded together.
     */
    fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult
 }
@@ -177,6 +176,15 @@ enum class StateFileUse {
 fun TaxiPackageProject.generatedSourceName(fileName: String): String {
    val sourceRoot = sourceRootPath ?: return fileName
    return SourceNames.normalize(sourceRoot.resolve(fileName).normalize().toUri())
+}
+
+/**
+ * A message about the project as a whole, placed at the start of its taxi.conf. When the project wasn't loaded from
+ * disk, it isn't placed in any file.
+ */
+fun TaxiPackageProject.projectMessage(message: String, severity: Severity = Severity.ERROR): CompilationMessage {
+   val sourceName = taxiConfFile?.let { SourceNames.normalize(it.toUri()) }
+   return CompilationMessage(1, 0, message, sourceName, severity)
 }
 
 /**

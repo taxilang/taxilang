@@ -6,6 +6,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
+import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.collections.shouldContain
 import lang.taxi.Compiler
 import lang.taxi.ErrorCodes
@@ -32,15 +33,18 @@ import kotlin.io.path.writeText
 class RdfTranspilerSpec : DescribeSpec({
 
    /**
-    * A project with no .taxi files, holding one Turtle file whose terms are under [namespace].
+    * A project with no .taxi files, holding one Turtle file whose terms are under [namespace]. It depends on the
+    * package declaring the annotations the generated Taxi uses, at [annotationsVersion], or not at all when null.
     */
-   fun rdfProject(name: String, namespace: String, turtle: String): Path {
+   fun rdfProject(name: String, namespace: String, turtle: String, annotationsVersion: String? = "0.1.0"): Path {
       val projectRoot = Files.createTempDirectory("rdf-project")
+      val dependencies = annotationsVersion?.let { """dependencies: { "${RdfAnnotations.PACKAGE}": "$it" }""" }.orEmpty()
       projectRoot.resolve("taxi.conf").writeText(
          """
          name: $name
          version: 0.1.0
          additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }
+         $dependencies
          """.trimIndent()
       )
       projectRoot.resolve("rdf").createDirectories()
@@ -52,15 +56,30 @@ class RdfTranspilerSpec : DescribeSpec({
 
    fun load(projectRoot: Path): TaxiPackageProject = TaxiPackageLoader.forDirectoryContainingTaxiFile(projectRoot).load()
 
-   it("adds the Taxi converted from the project's RDF files to its sources") {
+   /**
+    * Fetches the package declaring the annotations the generated Taxi uses, from its directory, and [others].
+    */
+   fun withAnnotationsPackage(vararg others: Path) = object : DependencyFetcher {
+      override fun fetchDependencies(projectConfig: TaxiPackageProject) = listOf(*others, rdfAnnotationsPackage).map { load(it) }
+   }
+
+   fun loadWithDependencies(projectRoot: Path, vararg others: Path): TaxiPackageSources =
+      TaxiSourcesLoader.loadPackageAndDependencies(projectRoot, load(projectRoot), withAnnotationsPackage(*others))
+
+   it("adds only the Taxi converted from the project's RDF files to its sources") {
       val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .")
 
-      val sources = TaxiSourcesLoader.loadPackage(projectRoot)
-
-      sources.sources.map { it.sourceName } shouldBe listOf(
-         SourceNames.normalize(projectRoot.resolve("GeneratedFromRdf_0.taxi").toUri()),
-         RdfAnnotations.SOURCE_NAME
+      TaxiSourcesLoader.loadPackage(projectRoot).sources.map { it.sourceName } shouldBe listOf(
+         SourceNames.normalize(projectRoot.resolve("GeneratedFromRdf_0.taxi").toUri())
       )
+   }
+
+   it("compiles with the package declaring the annotations, as a dependency") {
+      val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .")
+
+      val sources = loadWithDependencies(projectRoot)
+
+      sources.messages shouldBe emptyList()
       val (messages, document) = Compiler(sources).compileWithMessages()
       messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
       document.concept("acme.fi.Bond").annotations.map { it.qualifiedName } shouldBe listOf(RdfAnnotations.IRI)
@@ -69,16 +88,13 @@ class RdfTranspilerSpec : DescribeSpec({
    it("adds the Taxi converted from a dependency's RDF files") {
       val dependencyRoot = rdfProject("acme/party", "acme.party", "fi:LegalEntity a owl:Class .")
       val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .")
-      val dependencies = object : DependencyFetcher {
-         override fun fetchDependencies(projectConfig: TaxiPackageProject) = listOf(load(dependencyRoot))
-      }
 
-      val sources = TaxiSourcesLoader.loadPackageAndDependencies(projectRoot, load(projectRoot), dependencies)
+      val sources = loadWithDependencies(projectRoot, dependencyRoot)
 
       sources.sources.map { it.sourceName } shouldContainExactlyInAnyOrder listOf(
          SourceNames.normalize(projectRoot.resolve("GeneratedFromRdf_0.taxi").toUri()),
          SourceNames.normalize(dependencyRoot.resolve("GeneratedFromRdf_0.taxi").toUri()),
-         RdfAnnotations.SOURCE_NAME
+         SourceNames.normalize(rdfAnnotationsPackage.resolve("src/rdf.taxi").toUri())
       )
       val (messages, document) = Compiler(sources).compileWithMessages()
       messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
@@ -87,20 +103,55 @@ class RdfTranspilerSpec : DescribeSpec({
       sources.stateFiles.map { it.path } shouldBe listOf(projectRoot.resolve("rdf/${NameLock.FILE_NAME}"))
    }
 
-   it("compiles two projects with RDF files that were loaded separately, keeping one copy of the annotations") {
-      val fi = TaxiSourcesLoader.loadPackage(rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class ."))
-      val party = TaxiSourcesLoader.loadPackage(rdfProject("acme/party", "acme.party", "fi:LegalEntity a owl:Class ."))
-      val partyWithoutAnnotations = party.sources.filter { it.sourceName != RdfAnnotations.SOURCE_NAME }
+   describe("without the package declaring the annotations as a dependency") {
+      it("is one error, in taxi.conf, giving the line to add") {
+         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = null)
 
-      val (messages, document) = Compiler(fi.sources + partyWithoutAnnotations).compileWithMessages()
+         val error = TaxiSourcesLoader.loadPackage(projectRoot).messages.single()
+         error.severity shouldBe Severity.ERROR
+         error.sourceName shouldBe SourceNames.normalize(projectRoot.resolve("taxi.conf").toUri())
+         (error.line to error.char) shouldBe (1 to 0)
+         error.detailMessage shouldBe """
+            This project has RDF files, so it needs the taxi/rdf package, which declares the annotations on the Taxi converted from them. Add this line to taxi.conf:
+              dependencies: { "taxi/rdf": "0.1.0" }
+         """.trimIndent()
+      }
 
-      messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
-      document.containsType("acme.fi.Bond") shouldBe true
-      document.containsType("acme.party.LegalEntity") shouldBe true
+      it("gives no other error when the project is compiled, as the compiler accepts annotations it has no declaration for") {
+         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = null)
+
+         val (messages, _) = Compiler(TaxiSourcesLoader.loadPackage(projectRoot)).compileWithMessages()
+
+         messages.single().detailMessage shouldStartWith "This project has RDF files, so it needs the taxi/rdf package"
+      }
+
+      it("is no error for a project whose RDF patterns match no files") {
+         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = null)
+         projectRoot.resolve("rdf/ontology.ttl").deleteExisting()
+
+         TaxiSourcesLoader.loadPackage(projectRoot).messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
+      }
+   }
+
+   it("accepts any version of the package declaring the annotations") {
+      val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = "9.9.9")
+
+      TaxiSourcesLoader.loadPackage(projectRoot).messages shouldBe emptyList()
+   }
+
+   it("names the package declaring the annotations, at its latest version, as its taxi.conf does") {
+      val annotationsPackage = load(rdfAnnotationsPackage)
+
+      annotationsPackage.name shouldBe RdfAnnotations.PACKAGE
+      annotationsPackage.version shouldBe RdfAnnotations.PACKAGE_VERSION
    }
 
    it("converts RDF files given only as content, with no files on disk") {
-      val project = TaxiPackageProject("acme/fi", "0.1.0", additionalSources = mapOf(SourcesTypes.RDF to "rdf/*.ttl"))
+      val project = TaxiPackageProject(
+         "acme/fi", "0.1.0",
+         dependencies = mapOf(RdfAnnotations.PACKAGE to "0.1.0"),
+         additionalSources = mapOf(SourcesTypes.RDF to "rdf/*.ttl")
+      )
       val files = listOf(
          SourceCode("rdf/ontology.ttl", PREFIXES + "fi:Bond a owl:Class ."),
          SourceCode("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}", """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
@@ -109,10 +160,10 @@ class RdfTranspilerSpec : DescribeSpec({
       val result = SourceTranspilers.transpile(project, mapOf(SourcesTypes.RDF to files))
 
       result.messages shouldBe emptyList()
-      result.sources.map { it.sourceName } shouldBe listOf("GeneratedFromRdf_0.taxi", RdfAnnotations.SOURCE_NAME)
+      result.sources.map { it.sourceName } shouldBe listOf("GeneratedFromRdf_0.taxi")
       // There's nowhere to write the lock file
       result.stateFiles shouldBe emptyList()
-      val (messages, document) = Compiler(result.sources).compileWithMessages()
+      val (messages, document) = Compiler(result.sources + SourceCode("rdf.taxi", rdfAnnotationsTaxi)).compileWithMessages()
       messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
       document.containsType("acme.fi.Bond") shouldBe true
    }
@@ -151,7 +202,7 @@ class RdfTranspilerSpec : DescribeSpec({
    it("reports a relationship no concept takes part in once, as a decision, not also as a compiler warning") {
       val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .\nfi:hasParty a owl:ObjectProperty .")
 
-      val (messages, _) = Compiler(TaxiSourcesLoader.loadPackage(projectRoot)).compileWithMessages()
+      val (messages, _) = Compiler(loadWithDependencies(projectRoot)).compileWithMessages()
 
       messages.map { it.detailMessage.substringBefore(':') } shouldContain "DOMAIN_MISSING"
       messages.filter { it.errorCode == ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode } shouldBe emptyList()
@@ -226,7 +277,11 @@ class RdfTranspilerSpec : DescribeSpec({
    }
 
    describe("given files as content") {
-      val project = TaxiPackageProject("acme/fi", "0.1.0", additionalSources = mapOf(SourcesTypes.RDF to "rdf/*"))
+      val project = TaxiPackageProject(
+         "acme/fi", "0.1.0",
+         dependencies = mapOf(RdfAnnotations.PACKAGE to "0.1.0"),
+         additionalSources = mapOf(SourcesTypes.RDF to "rdf/*")
+      )
       val ontology = SourceCode("rdf/ontology.ttl", PREFIXES + "fi:Bond a owl:Class .")
 
       fun profile(content: String) = SourceCode("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}", content)

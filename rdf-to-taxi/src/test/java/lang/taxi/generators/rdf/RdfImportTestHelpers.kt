@@ -11,6 +11,8 @@ import lang.taxi.packages.TaxiPackageProject
 import lang.taxi.packages.TranspileResult
 import lang.taxi.sources.SourceCode
 import lang.taxi.testing.TestHelpers
+import java.nio.file.Path
+import kotlin.io.path.readText
 
 /**
  * The prefixes every Turtle fixture assumes, as in the running example of the design.
@@ -27,6 +29,16 @@ const val PREFIXES = """
 
 const val FI = "https://ontology.acme.example/fi/"
 
+/**
+ * The directory of the package that declares the annotations the generated Taxi uses ([RdfAnnotations.PACKAGE]).
+ */
+val rdfAnnotationsPackage: Path = Path.of("../taxi-packages/rdf").toAbsolutePath().normalize()
+
+/**
+ * The declarations of the annotations the generated Taxi uses, from the [rdfAnnotationsPackage].
+ */
+val rdfAnnotationsTaxi: String = rdfAnnotationsPackage.resolve("src/rdf.taxi").readText()
+
 val acmeProfile = RdfImportProfile(
    namespaces = mapOf(
       "https://ontology.acme.example/fi/" to "acme.fi",
@@ -39,10 +51,10 @@ fun importTurtle(turtle: String, profile: RdfImportProfile = acmeProfile): RdfIm
 }
 
 /**
- * Asserts the generated Taxi, compiled with the [RdfAnnotations], has no errors.
+ * Asserts the generated Taxi, compiled with the declarations of the annotations it uses, has no errors.
  */
 fun RdfImportResult.shouldCompileWithoutErrors() {
-   val sources = listOf(RdfAnnotations.taxi) + taxi
+   val sources = listOf(rdfAnnotationsTaxi) + taxi
    val errors = Compiler.forStrings(sources).validate().filter { it.severity == Severity.ERROR }
    if (errors.isNotEmpty()) {
       fail(
@@ -61,8 +73,8 @@ infix fun RdfImportResult.shouldGenerate(expected: String) {
    val expectedSource = "import ${RdfAnnotations.IRI}\nimport ${RdfAnnotations.OWL_STATEMENT}\n" +
       "namespace acme.fi {\n${expected.trimIndent()}\n}"
    TestHelpers.expectToCompileTheSame(
-      listOf(RdfAnnotations.taxi) + taxi,
-      listOf(RdfAnnotations.taxi, expectedSource)
+      listOf(rdfAnnotationsTaxi) + taxi,
+      listOf(rdfAnnotationsTaxi, expectedSource)
    )
 }
 

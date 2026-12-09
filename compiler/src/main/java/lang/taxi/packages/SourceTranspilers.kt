@@ -4,7 +4,6 @@ import com.typesafe.config.ConfigRenderOptions
 import lang.taxi.CompilationMessage
 import lang.taxi.messages.Severity
 import lang.taxi.sources.SourceCode
-import lang.taxi.types.SourceNames
 import lang.taxi.utils.PathGlob
 import lang.taxi.utils.log
 import java.nio.file.Path
@@ -120,7 +119,7 @@ open class SourceTranspilerRunner internal constructor(
          } catch (e: Exception) {
             val message = "Couldn't read the ${keysOf(transpiler, project)} files in ${project.identifier.id}: ${reason(e)}"
             log().warn(message, e)
-            return@fold result + TranspileResult(emptyList(), listOf(projectMessage(project, message)))
+            return@fold result + TranspileResult(emptyList(), listOf(project.projectMessage(message)))
          }
          val withMessages = result + TranspileResult(emptyList(), found.messages)
          val cantRun = found.files.isEmpty() || found.messages.any { it.severity == Severity.ERROR }
@@ -145,7 +144,7 @@ open class SourceTranspilerRunner internal constructor(
          // Not cached, so the next load tries again
          val message = "Couldn't convert the ${keysOf(transpiler, project)} files in ${project.identifier.id}: ${reason(e)}"
          log().warn(message, e)
-         return TranspileResult(emptyList(), listOf(projectMessage(project, message)))
+         return TranspileResult(emptyList(), listOf(project.projectMessage(message)))
       }
       if (key != null) {
          // Replaces the result for any earlier version of the files
@@ -192,7 +191,7 @@ open class SourceTranspilerRunner internal constructor(
          PathGlob(root, glob).mapEachDirectoryEntry { it }.keys.filter { it.isRegularFile() && !it.startsWith(taxiFolder) }
       }
       messages += matchedByKey.filterValues { it.isEmpty() }.keys.map { key ->
-         projectMessage(project, "taxi.conf names $key files (${globs.getValue(key)}), but none were found.", Severity.WARNING)
+         project.projectMessage("taxi.conf names $key files (${globs.getValue(key)}), but none were found.", Severity.WARNING)
       }
       val matched = matchedByKey.values.flatten().distinct().sorted()
       val forEntries = inGlobDirectories(root, globs.values, transpiler.settingsFileNames + transpiler.stateFileNames)
@@ -261,17 +260,5 @@ open class SourceTranspilerRunner internal constructor(
    private fun readFile(path: Path): SourceCode {
       val source = SourceCode.from(path)
       return source.copy(content = source.content.removePrefix("\uFEFF"))
-   }
-
-   /**
-    * A message about the project as a whole, placed at the start of its taxi.conf.
-    */
-   private fun projectMessage(
-      project: TaxiPackageProject,
-      message: String,
-      severity: Severity = Severity.ERROR
-   ): CompilationMessage {
-      val sourceName = project.taxiConfFile?.let { SourceNames.normalize(it.toUri()) }
-      return CompilationMessage(1, 0, message, sourceName, severity)
    }
 }

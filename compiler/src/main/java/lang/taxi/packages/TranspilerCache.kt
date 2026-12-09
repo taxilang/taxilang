@@ -17,8 +17,8 @@ import kotlin.io.path.readText
  * Keeps what each transpiler returned for a project, so files that haven't changed aren't converted again.
  *
  * There's one entry for each transpiler and project, and a new one replaces the last. An entry is used only when
- * its [key] is the same: the same Taxi version, the same project location and `additionalSources` entries, and
- * the same files with the same content.
+ * its [key] is the same: the same Taxi version, the same project location, `additionalSources` entries and
+ * dependencies, and the same files with the same content.
  *
  * Entries are kept in memory, and, for a project loaded from disk, in the project's `.taxi/transpiled` folder,
  * next to its taxi.conf, so a new process (such as the next `taxi build`) uses them too. A dependency's are in
@@ -72,8 +72,8 @@ internal class TranspilerCache(private val taxiVersion: String?) {
 
    /**
     * What a result depends on: the Taxi version, the transpiler, what the transpiler may use from the project
-    * (where it is, its source directory, and the `additionalSources` entries the transpiler reads), and the name,
-    * location and content of each of [files].
+    * (where it is, its source directory, the `additionalSources` entries the transpiler reads, and the packages it
+    * depends on), and the name, location and content of each of [files].
     * The content counts, not when a file was last changed, so a file saved unchanged gives the same key.
     */
    fun key(transpiler: SourceTranspiler, project: TaxiPackageProject, files: List<SourceCode>): String {
@@ -95,6 +95,12 @@ internal class TranspilerCache(private val taxiVersion: String?) {
       entries.forEach { (sourcesType, glob) ->
          add(sourcesType)
          add(glob)
+      }
+      val dependencies = project.dependencies.toSortedMap()
+      hasher.putInt(dependencies.size)
+      dependencies.forEach { (name, version) ->
+         add(name)
+         add(version)
       }
       hasher.putInt(files.size)
       files.forEach { file ->

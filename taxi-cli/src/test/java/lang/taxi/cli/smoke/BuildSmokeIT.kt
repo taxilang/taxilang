@@ -66,12 +66,14 @@ class BuildSmokeIT {
 
    @Test
    fun `compiles a project whose only sources are RDF files`(cli: TaxiCli) {
+      RdfAnnotationsPackage.installFor(cli)
       val project = cli.project {
          file(
             "taxi.conf", """
             name: demo/ontology
             version: 0.1.0
             additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }
+            ${RdfAnnotationsPackage.DEPENDENCY}
          """
          )
          file(
@@ -93,12 +95,14 @@ class BuildSmokeIT {
    @Test
    fun `compiles RDF XML and N-Triples files`(cli: TaxiCli) {
       // Each format is read by a different parser, found at runtime with a ServiceLoader
+      RdfAnnotationsPackage.installFor(cli)
       val project = cli.project {
          file(
             "taxi.conf", """
             name: demo/ontology
             version: 0.1.0
             additionalSources: { "@taxi/rdf" = "rdf/*.{rdf,nt}" }
+            ${RdfAnnotationsPackage.DEPENDENCY}
          """
          )
          file(
@@ -208,12 +212,14 @@ class BuildSmokeIT {
 
    @Test
    fun `keeps the lock file in the RDF directory when files are added in another directory`(cli: TaxiCli) {
+      RdfAnnotationsPackage.installFor(cli)
       val project = cli.project {
          file(
             "taxi.conf", """
             name: demo/ontology
             version: 0.1.0
             additionalSources: { "@taxi/rdf" = "rdf/**/*.ttl" }
+            ${RdfAnnotationsPackage.DEPENDENCY}
          """
          )
          file("rdf/fi/fi.ttl", PREFIXES + "fi:Bond a owl:Class .")
@@ -276,16 +282,40 @@ class BuildSmokeIT {
       broken.stderr.trim().lines().last().shouldBe("Build failed: 1 error")
    }
 
-   private fun rdfProject(cli: TaxiCli, turtle: String) = cli.project {
-      file(
-         "taxi.conf", """
-         name: demo/ontology
-         version: 0.1.0
-         additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }
-      """
+   @Test
+   fun `fails when a project with RDF files doesn't depend on the package declaring their annotations`(cli: TaxiCli) {
+      val project = rdfProject(cli, "fi:Bond a owl:Class .", dependencies = "")
+      val result = cli.taxi("build", dir = project).shouldFail(1)
+      result.stderr.shouldContain(
+         "taxi.conf:1:1: error: This project has RDF files, so it needs the taxi/rdf package, which declares the " +
+            "annotations on the Taxi converted from them. Add this line to taxi.conf:\n" +
+            "  ${RdfAnnotationsPackage.DEPENDENCY}"
       )
-      file("rdf/ontology-import.conf", PROFILE)
-      file("rdf/fi.ttl", PREFIXES + turtle)
+      result.stderr.trim().lines().last().shouldBe("Build failed: 1 error")
+
+      RdfAnnotationsPackage.installFor(cli)
+      project.resolve("taxi.conf").writeText(project.resolve("taxi.conf").text() + "\n" + RdfAnnotationsPackage.DEPENDENCY)
+      cli.taxi("build", dir = project).shouldSucceed().stdout.shouldContain("Compilation succeeded")
+   }
+
+   /**
+    * A project whose RDF files hold [turtle], depending on the package declaring the annotations the converted Taxi
+    * uses, which is installed, unless [dependencies] says otherwise.
+    */
+   private fun rdfProject(cli: TaxiCli, turtle: String, dependencies: String = RdfAnnotationsPackage.DEPENDENCY): Path {
+      if (dependencies.isNotEmpty()) RdfAnnotationsPackage.installFor(cli)
+      return cli.project {
+         file(
+            "taxi.conf", """
+            name: demo/ontology
+            version: 0.1.0
+            additionalSources: { "@taxi/rdf" = "rdf/*.ttl" }
+            $dependencies
+         """
+         )
+         file("rdf/ontology-import.conf", PROFILE)
+         file("rdf/fi.ttl", PREFIXES + turtle)
+      }
    }
 
    @Test

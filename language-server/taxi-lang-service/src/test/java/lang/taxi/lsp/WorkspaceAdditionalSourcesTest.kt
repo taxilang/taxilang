@@ -28,6 +28,8 @@ import org.mockito.kotlin.verify
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.copyToRecursively
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 
@@ -274,12 +276,14 @@ class WorkspaceAdditionalSourcesTest {
 
    @Test
    fun `a warning the converter already reported isn't shown again for the Taxi it generated`() {
+      copyRdfAnnotationsPackageIntoWorkspace()
       writeFile(
          "taxi.conf",
          """
          name: acme/fi
          version: 1.0.0
          additionalSources: { "@taxi/rdf": "rdf/*.ttl" }
+         dependencies: { "taxi/rdf": "0.1.0" }
          """.trimIndent()
       )
       // An object property with no domain, which no concept takes part in
@@ -305,6 +309,29 @@ class WorkspaceAdditionalSourcesTest {
       // And not by the compiler, on the generated Taxi
       result.errors.filter { it.errorCode == ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode }.shouldBeEmpty()
       result.errors.filter { it.sourceName.orEmpty().contains("GeneratedFromRdf") }.shouldBeEmpty()
+   }
+
+   /**
+    * Copies the taxi/rdf package, which declares the annotations on the Taxi converted from RDF files, from its source
+    * in this repository into the workspace, where a project that depends on it finds it.
+    */
+   @OptIn(ExperimentalPathApi::class)
+   private fun copyRdfAnnotationsPackageIntoWorkspace() {
+      Path.of("../../taxi-packages/rdf").copyToRecursively(workspace.resolve("taxi-rdf"), followLinks = false, overwrite = false)
+   }
+
+   @Test
+   fun `a project with RDF files that doesn't depend on the package declaring their annotations has one error, on taxi conf`() {
+      val taxiConf = writeFile("taxi.conf", "name: acme/fi\nversion: 1.0.0\nadditionalSources: { \"@taxi/rdf\": \"rdf/*.ttl\" }")
+      writeFile("rdf/ontology.ttl", "<https://ontology.acme.example/fi/Bond> a <http://www.w3.org/2002/07/owl#Class> .")
+
+      val diagnostics = loadDiagnostics()
+
+      val error = diagnostics.getValue(SourceNames.normalize(taxiConf.toUri())).single()
+      error.severity.shouldBe(DiagnosticSeverity.Error)
+      error.message.shouldContain("""Add this line to taxi.conf:
+           |  dependencies: { "taxi/rdf": "0.1.0" }""".trimMargin())
+      diagnostics.filterKeys { it != SourceNames.normalize(taxiConf.toUri()) }.values.flatten().shouldBeEmpty()
    }
 
    private fun projectRoot(): Path = workspace.resolve("pets")
