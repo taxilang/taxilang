@@ -3,6 +3,7 @@ package lang.taxi.generators.rdf
 import io.kotest.assertions.fail
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
+import lang.taxi.packages.PROJECT_TAXI_FOLDER
 import lang.taxi.packages.SourceTranspiler
 import lang.taxi.packages.SourceTranspilerRunner
 import lang.taxi.packages.SourcesTypes
@@ -87,6 +88,8 @@ fun rdfFilesFound(project: TaxiPackageProject): List<SourceCode> {
          return TranspileResult.EMPTY
       }
    }
+   // What an earlier call kept would be used instead of calling the recorder
+   project.packageRootPath?.resolve(PROJECT_TAXI_FOLDER)?.toFile()?.deleteRecursively()
    SourceTranspilerRunner(listOf(recorder)).transpile(project)
    return found
 }

@@ -307,6 +307,27 @@ class BuildSmokeIT {
    }
 
    @Test
+   fun `keeps the Taxi converted from a project's files in its taxi folder, and uses it in the next build`(cli: TaxiCli) {
+      val project = cli.project {
+         taxiConf(name = "demo/avro", more = """additionalSources: { "@taxi/avro" = "avro/*.avsc" }""")
+         file("avro/person.avsc", PERSON_AVRO_SCHEMA)
+         file("src/ConvertedTypeCheck.taxi", "model ConvertedTypeCheck { value : com.acme.Person }")
+      }
+      val first = cli.taxi("build", dir = project).shouldSucceed()
+      val entry = project.resolve(".taxi/transpiled/lang.taxi.generators.avro.AvroTranspiler.json")
+      entry.shouldExist()
+      val stored = entry.text()
+      val written = Files.getLastModifiedTime(entry)
+
+      cli.taxi("build", dir = project).shouldSucceed().stdout.shouldBe(first.stdout)
+      cli.taxi("--debug", "build", dir = project).shouldSucceed()
+
+      entry.text().shouldBe(stored)
+      Files.getLastModifiedTime(entry).shouldBe(written)
+      project.resolve(".taxi/debug.log").text().shouldContain("Using the stored conversion in")
+   }
+
+   @Test
    fun `compiles a project's protobuf files, which import each other`(cli: TaxiCli) {
       val project = cli.project {
          taxiConf(name = "demo/protobuf", more = """additionalSources: { "@taxi/protobuf" = "src/proto/**/*.proto" }""")

@@ -9,7 +9,10 @@ import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
+import org.eclipse.jgit.treewalk.FileTreeIterator
 import org.eclipse.jgit.treewalk.TreeWalk
+import org.eclipse.jgit.treewalk.WorkingTreeIterator
+import org.eclipse.jgit.treewalk.filter.PathFilter
 import org.taxilang.packagemanager.repository.taxihub.PublishException
 import java.io.File
 import java.io.IOException
@@ -73,6 +76,24 @@ data class GitCheckout(
          checkInCommit(repository, projectRoot, path, commit, tagName, requiredFiles)
          val treeHash = treeOf(repository, commit, path)
          return GitCheckout(GitRepoTransport.httpsUrl(url), path, tagName, commit.name, treeHash.name)
+      }
+
+      /**
+       * Whether git ignores the file or directory at [path] in [projectRoot] (a path from the project root, with
+       * `/` between the parts), or a directory it's in. False when it doesn't exist. Null when the project isn't
+       * in a git repository, or the repository can't be read. Makes no network calls.
+       */
+      fun isIgnored(projectRoot: Path, path: String): Boolean? {
+         val builder = FileRepositoryBuilder().findGitDir(projectRoot.toFile())
+         if (builder.gitDir == null) return null
+         return try {
+            builder.setMustExist(true).build().use { repository ->
+               val projectPath = repository.relativePath(projectRoot)
+               repository.isIgnored(if (projectPath.isEmpty()) path else "$projectPath/$path")
+            }
+         } catch (e: Exception) {
+            null
+         }
       }
 
       private fun unreadable(gitDir: File, e: Exception) =
@@ -161,3 +182,21 @@ data class GitCheckout(
  */
 internal fun Repository.relativePath(directory: Path): String =
    workTree.toPath().toRealPath().relativize(directory.toRealPath()).joinToString("/")
+
+/**
+ * Whether git ignores the file or directory at [path] (from the root of the work tree), or a directory it's in.
+ * A directory git ignores only some of the files in isn't ignored.
+ */
+internal fun Repository.isIgnored(path: String): Boolean {
+   TreeWalk(this).use { walk ->
+      walk.addTree(FileTreeIterator(this))
+      walk.filter = PathFilter.create(path)
+      while (walk.next()) {
+         if (walk.getTree(0, WorkingTreeIterator::class.java).isEntryIgnored) return true
+         // Not looking at what's in it
+         if (walk.pathString == path) return false
+         if (walk.isSubtree) walk.enterSubtree()
+      }
+      return false
+   }
+}

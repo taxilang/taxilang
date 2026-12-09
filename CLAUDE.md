@@ -31,6 +31,12 @@ These apply to whoever writes the code, including subagents, and to whoever writ
   shims, new commands or annotations. If you think one is needed, ask first.
 - Custom code where the framework or an existing library already does it.
 - General-purpose helpers inside a feature's package. Put code where its subject lives.
+- Loosely typed maps (`Map<String, Any>`) as the shape of something read or written: a file, a
+  message, a request, a response. Declare a data class for the shape, and let the serialisation
+  library already in use (Jackson, in most modules) read and write it.
+- Hand-written parsing or type coercion: pulling fields out of a map by name, casting them, or
+  checking that they're present. That is the library's job. Configure it to fail on what's missing
+  or wrong.
 
 ### Briefs to subagents
 - Say what result is needed and point at this file. Do not prescribe seams, type hierarchies,

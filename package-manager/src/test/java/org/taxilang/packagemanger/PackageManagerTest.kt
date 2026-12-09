@@ -1,5 +1,6 @@
 package org.taxilang.packagemanger
 
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -25,7 +26,10 @@ import org.taxilang.packagemanager.transports.TaxiFileSystemTransportFactory
 import org.taxilang.packagemanager.transports.TaxiFileSystemUtils
 import java.io.File
 import java.nio.file.Path
+import net.lingala.zip4j.ZipFile
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.writeText
 
 class PackageManagerTest {
@@ -82,6 +86,31 @@ class PackageManagerTest {
       val dependency = buildPackageManager(remoteRepoDir, cacheDir).fetchDependencies(loadProject(baseProjectPath)).single()
 
       dependency.output shouldBe "dist/"
+   }
+
+   @Test
+   fun `a taxi folder shipped in a dependency's zip is removed when it's unpacked`() {
+      val (_, baseProjectPath) = createTaxiProject(
+         projctFolder.toPath(),
+         identifier = "org.test/rootProject/0.1.0",
+         dependencies = listOf("org.test/dependencyA/0.1.0"),
+      )
+      val (_, dependencyTaxiConf) = createTaxiProject(
+         remoteRepoDir.toPath(),
+         identifier = "org.test/dependencyA/0.1.0",
+         typeNames = listOf("Person"),
+      )
+      // Added to the zip directly, as a package made by Taxi never has one
+      val shipped = cacheDir.toPath().resolveSibling("shipped").resolve(".taxi/transpiled")
+      shipped.createDirectories().resolve("lang.taxi.Converter.json").writeText("{}")
+      val zip = dependencyTaxiConf.parent.listDirectoryEntries("*.taxi.zip").single()
+      ZipFile(zip.toFile()).addFolder(shipped.parent.toFile())
+
+      val dependency = buildPackageManager(remoteRepoDir, cacheDir).fetchDependencies(loadProject(baseProjectPath)).single()
+
+      val bundle = dependency.packageRootPath!!
+      bundle.resolve("src/types.taxi").exists().shouldBeTrue()
+      bundle.resolve(".taxi").exists().shouldBeFalse()
    }
 
    @Test

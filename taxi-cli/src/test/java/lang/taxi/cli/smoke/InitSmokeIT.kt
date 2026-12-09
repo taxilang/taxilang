@@ -1,5 +1,6 @@
 package lang.taxi.cli.smoke
 
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.paths.shouldBeADirectory
 import io.kotest.matchers.paths.shouldExist
 import io.kotest.matchers.paths.shouldNotExist
@@ -21,7 +22,8 @@ class InitSmokeIT {
       taxiConf.shouldContain("version: 0.1.0")
       taxiConf.shouldContain("sourceRoot: src/")
       project.resolve("src").shouldBeADirectory()
-      project.resolve(".gitignore").shouldExist()
+      // Where taxi keeps converted files and its log
+      project.resolve(".gitignore").text().lines().shouldContain(".taxi/")
       project.resolve(".vscode/extensions.json").text().shouldContain("taxi-lang.taxi-language-server")
       project.resolve("workspace").shouldNotExist()
    }

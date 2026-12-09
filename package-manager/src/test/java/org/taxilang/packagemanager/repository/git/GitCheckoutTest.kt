@@ -49,6 +49,29 @@ class GitCheckoutTest {
    }
 
    @Test
+   fun `says whether git ignores a path in a project, by the ignore files above it`() {
+      repo.taxiProject("orders")
+      repo.write(".gitignore", ".taxi/\n")
+      repo.write("orders/.taxi/debug.log", "")
+      repo.write("orders/other/file.txt", "")
+
+      GitCheckout.isIgnored(repo.root.resolve("orders"), ".taxi").shouldBe(true)
+      GitCheckout.isIgnored(repo.root.resolve("orders"), "other").shouldBe(false)
+      GitCheckout.isIgnored(folder, ".taxi").shouldBe(null)
+   }
+
+   @Test
+   fun `a directory isn't ignored when git ignores only some of the files in it`() {
+      repo.taxiProject("orders")
+      repo.write(".gitignore", "*.log\n")
+      repo.write("orders/.taxi/debug.log", "")
+      repo.write("orders/.taxi/transpiled/lang.taxi.Converter.json", "{}")
+
+      GitCheckout.isIgnored(repo.root.resolve("orders"), ".taxi").shouldBe(false)
+      GitCheckout.isIgnored(repo.root.resolve("orders"), ".taxi/debug.log").shouldBe(true)
+   }
+
+   @Test
    fun `fails when a file that must be published isn't in the tagged commit`() {
       repo.taxiProject()
       repo.write("rdf/committed.lock.json", "{}")

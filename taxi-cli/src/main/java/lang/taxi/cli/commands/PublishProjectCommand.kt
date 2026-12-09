@@ -7,10 +7,13 @@ import lang.taxi.cli.CliOptions
 import lang.taxi.cli.CommandFailedException
 import lang.taxi.cli.UsageException
 import lang.taxi.cli.utils.Terminals
+import lang.taxi.cli.utils.log
 import lang.taxi.cli.utils.resultLog
 import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.messages.Severity
+import lang.taxi.packages.PROJECT_TAXI_FOLDER
 import org.springframework.stereotype.Component
+import org.taxilang.packagemanager.repository.git.GitCheckout
 import org.taxilang.packagemanager.repository.taxihub.PublishException
 import org.taxilang.packagemanager.repository.taxihub.PublishJobFailedException
 import org.taxilang.packagemanager.repository.taxihub.PublishOptions
@@ -18,6 +21,7 @@ import org.taxilang.packagemanager.repository.taxihub.PublishOutcome
 import org.taxilang.packagemanager.repository.taxihub.TaxihubPublisher
 import java.nio.file.Path
 import java.time.Duration
+import kotlin.io.path.isDirectory
 
 /**
  * Publishes a tagged commit of the project to taxihub. Nothing is uploaded: taxihub is told which tag of
@@ -62,6 +66,7 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
       // Loaded as taxihub will load it. The files the project's transpilers keep in it were checked against the
       // working tree, so they must be committed too
       val stateFiles = if (skipLocalBuild) emptyList() else compileProject(environment, forPublishing = true).stateFiles
+      warnIfTaxiFolderNotIgnored(environment.projectRoot)
       val publishOptions = PublishOptions(parseTimeout(timeout), tag, repository, dryRun, wait = !noWait, requiredFiles = stateFiles)
 
       val printer = PublishProgressPrinter(inPlace = Terminals.isInteractive, quiet = options.quietMode)
@@ -78,6 +83,20 @@ class PublishProjectCommand(private val options: CliOptions) : ProjectShellComma
          is PublishOutcome.AlreadyPublished -> resultLog.info("Already published: $id, from this commit\n  ${outcome.page}")
          PublishOutcome.DryRunPassed -> resultLog.info("Dry run passed: taxihub would publish $id. Nothing was recorded.")
          is PublishOutcome.Accepted -> resultLog.info("taxihub accepted $id (job ${outcome.jobId})\n  ${outcome.page}")
+      }
+   }
+
+   /**
+    * Taxi's own folder in the project holds what it keeps between runs, such as converted files and its log.
+    * It shouldn't be committed, so is never published. A self-contained load (as taxihub does) never reads it.
+    */
+   private fun warnIfTaxiFolderNotIgnored(projectRoot: Path) {
+      if (!projectRoot.resolve(PROJECT_TAXI_FOLDER).isDirectory()) return
+      if (GitCheckout.isIgnored(projectRoot, PROJECT_TAXI_FOLDER) == false) {
+         log().warn(
+            "$PROJECT_TAXI_FOLDER/ isn't ignored by git. It's where taxi keeps converted files and its log, which shouldn't " +
+               "be committed. Add $PROJECT_TAXI_FOLDER/ to .gitignore."
+         )
       }
    }
 

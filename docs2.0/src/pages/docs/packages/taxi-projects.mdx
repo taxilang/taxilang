@@ -18,10 +18,23 @@ A typical project might look like this:
 │       ├── hello-world.spec.json
 │       ├── input.csv
 │       └── expected-output.json
+├── .taxi/
 └── taxi.conf
 ```
 
 Taxi files are simple text files, saved with a `.taxi` extension.
+
+### The .taxi folder
+Taxi keeps its own files in a `.taxi` folder next to `taxi.conf`: the Taxi converted from the project's
+[files in other formats](#files-in-other-formats), and the log of the `taxi` commands run in that folder (`debug.log`).
+`taxi build`, the editor and Orbital write it, so a project whose files haven't changed isn't converted again.
+
+- It's safe to delete. The files are converted again the next time the project loads.
+- Keep it out of git: add `.taxi/` to `.gitignore`. `taxi init` does this, and `taxi publish` warns when it's
+  missing. It's never part of a published package, and it isn't read when a package is published or checked.
+- A dependency's converted files are kept in the dependency's own folder, under `~/.taxi/repository`.
+- A project in a folder that can't be written (such as a read-only mount) still loads: its files are converted
+  each time.
 
 ## The taxi.conf file
 A `taxi.conf` file describes a project's layout, and the plugins to be invoked after compilation.  It follows the [HOCON](https://github.com/lightbend/config/blob/master/HOCON.md#hocon-human-optimized-config-object-notation) format, which is like supercharged JSON.
@@ -153,7 +166,9 @@ additionalSources: {
 
 The files are converted to Taxi whenever the project loads, and compile with the project's `.taxi` files.
 That happens in `taxi build`, in the editor (VS Code and IntelliJ), and in anything else that loads the project.
-Nothing is written to disk, so there's no generated Taxi to keep up to date.
+There's no generated Taxi to keep up to date. What's converted is kept in the project's
+[`.taxi` folder](#the-taxi-folder), and used until the files, their settings files, or their entry in `taxi.conf` change,
+or Taxi is upgraded.
 
 | Format                                            | Key              | Older key          | Settings file                                                       |
 |:--------------------------------------------------|:-----------------|:-------------------|:--------------------------------------------------------------------|
