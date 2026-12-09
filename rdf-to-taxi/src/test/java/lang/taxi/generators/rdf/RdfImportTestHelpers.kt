@@ -3,6 +3,12 @@ package lang.taxi.generators.rdf
 import io.kotest.assertions.fail
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
+import lang.taxi.packages.SourceTranspiler
+import lang.taxi.packages.SourceTranspilerRunner
+import lang.taxi.packages.SourcesTypes
+import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.packages.TranspileResult
+import lang.taxi.sources.SourceCode
 import lang.taxi.testing.TestHelpers
 
 /**
@@ -65,3 +71,21 @@ infix fun RdfImportResult.shouldGenerate(expected: String) {
 fun RdfImportResult.reported(code: ReportCode): List<List<String>> = report.entries(code).map { it.iris }
 
 fun fi(localName: String) = FI + localName
+
+/**
+ * The files the RDF transpiler is given for [project], a project on disk: its RDF files, then its settings files.
+ * Empty when it wouldn't be called.
+ */
+fun rdfFilesFound(project: TaxiPackageProject): List<SourceCode> {
+   var found = emptyList<SourceCode>()
+   val recorder = object : SourceTranspiler {
+      override val sourcesTypes = setOf(SourcesTypes.RDF)
+      override val settingsFileNames = RdfProjectSettings.FILE_NAMES
+      override fun transpile(project: TaxiPackageProject, files: List<SourceCode>): TranspileResult {
+         found = files
+         return TranspileResult.EMPTY
+      }
+   }
+   SourceTranspilerRunner(listOf(recorder)).transpile(project)
+   return found
+}

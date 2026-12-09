@@ -6,7 +6,11 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import lang.taxi.utils.PathGlob
+import lang.taxi.packages.SourcesTypes
+import lang.taxi.packages.TaxiPackageLoader
+import lang.taxi.packages.TaxiPackageProject
+import lang.taxi.sources.SourceCode
+import lang.taxi.packages.fileName
 import org.eclipse.rdf4j.rio.RDFFormat
 import java.nio.file.Files
 import java.nio.file.Path
@@ -19,145 +23,136 @@ import kotlin.io.path.writeText
 class RdfProjectSettingsSpec : DescribeSpec({
    val turtle = PREFIXES + "fi:Bond a owl:Class ."
 
-   fun rdfFile(projectRoot: Path, relativePath: String, content: String = turtle): Path {
-      val path = projectRoot.resolve(relativePath)
-      path.parent.createDirectories()
-      path.writeText(content)
-      return path
-   }
-
    describe("finding the profile and lock file") {
-      it("uses the profile in a parent directory of the RDF files, and the lock file beside it") {
-         val projectRoot = Files.createTempDirectory("rdf-project")
-         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
-         val rdfDirectory = projectRoot.resolve("rdf").createDirectories()
-         val profileFile = rdfDirectory.resolve(RdfProjectSettings.PROFILE_FILE_NAME)
-         profileFile.writeText("""namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
-         val lock = RdfTaxiGenerator(RdfImportProfile.load(profileFile)).generate(turtle).lock
-         rdfDirectory.resolve(NameLock.DEFAULT_FILE_NAME).writeText(lock.toJson())
+      val project = TaxiPackageProject("acme/ontology", "0.1.0", additionalSources = mapOf(SourcesTypes.RDF to "rdf/**/*.ttl"))
+      val profile = SourceCode("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}", """namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
+      val rdfFiles = listOf(SourceCode("rdf/fi.ttl", turtle), SourceCode("rdf/more/bonds.ttl", turtle))
 
-         rdfFile(projectRoot, "rdf/fi/fi.ttl")
-         rdfFile(projectRoot, "rdf/fi/more/bonds.ttl")
+      it("uses the profile and the lock file in the directory holding all the RDF files") {
+         val lock = RdfTaxiGenerator(RdfImportProfile.parse(profile.content)).generate(turtle).lock
+         val lockFile = SourceCode("rdf/${NameLock.FILE_NAME}", lock.toJson())
 
-         val settings = RdfProjectSettings.find(PathGlob(projectRoot, "rdf/fi/**/*.ttl"))
+         val settings = RdfProjectSettings.find(project, rdfFiles, listOf(lockFile, profile))
 
-         settings.profileFile shouldBe profileFile
+         settings.profileFile shouldBe profile
          settings.profile.namespaceFor(fi("Bond")) shouldBe "acme.fi"
          settings.lock.shouldNotBeNull().lookup(fi("Bond")).shouldNotBeNull()
-         settings.lockFile shouldBe rdfDirectory.resolve(NameLock.DEFAULT_FILE_NAME)
+         settings.lockFile shouldBe lockFile
       }
 
-      it("doesn't look above the project root for a profile, and without one, puts the lock file in the RDF directory") {
-         val outside = Files.createTempDirectory("rdf-project")
-         outside.resolve(RdfProjectSettings.PROFILE_FILE_NAME).writeText("""defaultNamespace: "outside"""")
-         val projectRoot = outside.resolve("project").createDirectories()
-         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
+      it("finds settings among files named by their URI") {
+         val root = "file:///projects/acme/"
+         val uriProfile = profile.copy(sourceName = root + profile.sourceName)
+         val lockFile = SourceCode(root + "rdf/${NameLock.FILE_NAME}", NameLock().toJson())
 
-         rdfFile(projectRoot, "rdf/fi.ttl")
+         val settings = RdfProjectSettings.find(
+            project,
+            rdfFiles.map { it.copy(sourceName = root + it.sourceName) },
+            listOf(uriProfile, lockFile)
+         )
 
-         val settings = RdfProjectSettings.find(PathGlob(projectRoot, "rdf/*.ttl"))
+         settings.profileFile shouldBe uriProfile
+         settings.lockFile shouldBe lockFile
+      }
+
+      it("ignores a profile and lock file in any other directory") {
+         val elsewhere = listOf("other/", "", "rdf/more/").flatMap { directory ->
+            listOf(
+               profile.copy(sourceName = "$directory${RdfProjectSettings.PROFILE_FILE_NAME}"),
+               SourceCode("$directory${NameLock.FILE_NAME}", NameLock().toJson())
+            )
+         }
+
+         val settings = RdfProjectSettings.find(project, rdfFiles, elsewhere)
+
+         settings shouldBe RdfProjectSettings(RdfImportProfile(), null, null, null)
+      }
+
+      it("names the profile when it can't be read") {
+         val broken = profile.copy(content = "namespaces {")
+
+         val exception = shouldThrow<RdfImportException> { RdfProjectSettings.find(project, rdfFiles, listOf(broken)) }
+
+         exception.fileName shouldBe broken.sourceName
+      }
+
+      it("uses the default profile when there are no RDF files") {
+         val settings = RdfProjectSettings.find(project, emptyList(), listOf(profile))
+
+         settings shouldBe RdfProjectSettings(RdfImportProfile(), null, null, null)
+      }
+   }
+
+   describe("finding them for a project on disk") {
+      /**
+       * A project naming [glob] as its RDF files, holding [files], each with the same Turtle.
+       */
+      fun settingsOf(glob: String, vararg files: String, parent: Path = Files.createTempDirectory("rdf-project")): Pair<Path, RdfProjectSettings> {
+         val projectRoot = parent.toRealPath()
+         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0\nadditionalSources: { \"@taxi/rdf\" = \"$glob\" }")
+         files.forEach { file -> projectRoot.resolve(file).also { it.parent.createDirectories() }.writeText(turtle) }
+         val project = TaxiPackageLoader.forDirectoryContainingTaxiFile(projectRoot).load()
+         val found = rdfFilesFound(project).partition { it.fileName in RdfProjectSettings.FILE_NAMES }
+         return projectRoot to RdfProjectSettings.find(project, found.second, found.first)
+      }
+
+      it("uses a profile only in the RDF directory, and puts the lock file there") {
+         val projectRoot = Files.createTempDirectory("rdf-project").toRealPath()
+         projectRoot.resolve(RdfProjectSettings.PROFILE_FILE_NAME).writeText("""defaultNamespace: "above"""")
+
+         val (_, settings) = settingsOf("rdf/*.ttl", "rdf/fi.ttl", parent = projectRoot)
 
          settings.profileFile.shouldBeNull()
          settings.profile shouldBe RdfImportProfile()
          settings.lock.shouldBeNull()
-         settings.lockFile shouldBe projectRoot.resolve("rdf").resolve(NameLock.DEFAULT_FILE_NAME)
+         settings.lockPath shouldBe projectRoot.resolve("rdf").resolve(NameLock.FILE_NAME)
       }
 
       it("keeps the lock file in the RDF directory when files are added in another directory below it") {
-         val projectRoot = Files.createTempDirectory("rdf-project")
-         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
-         val rdfFiles = PathGlob(projectRoot, "rdf/**/*.ttl")
-         rdfFile(projectRoot, "rdf/fi/fi.ttl")
-         val lockFile = RdfProjectSettings.find(rdfFiles).lockFile
+         val (projectRoot, settings) = settingsOf("rdf/**/*.ttl", "rdf/fi/fi.ttl")
+         val lockPath = settings.lockPath.shouldNotBeNull()
+         lockPath shouldBe projectRoot.resolve("rdf").resolve(NameLock.FILE_NAME)
+         lockPath.writeText(NameLock().toJson())
 
-         rdfFile(projectRoot, "rdf/party/party.ttl")
+         val (_, later) = settingsOf("rdf/**/*.ttl", "rdf/party/party.ttl", parent = projectRoot)
 
-         lockFile shouldBe projectRoot.resolve("rdf").resolve(NameLock.DEFAULT_FILE_NAME)
-         RdfProjectSettings.find(rdfFiles).lockFile shouldBe lockFile
+         later.lockPath shouldBe lockPath
+         later.lockFile.shouldNotBeNull().path shouldBe lockPath
       }
 
       it("finds the profile in the RDF directory, though the files are all in a directory below it") {
-         val projectRoot = Files.createTempDirectory("rdf-project")
-         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
-         rdfFile(projectRoot, "rdf/fi/fi.ttl")
-         val profileFile = projectRoot.resolve("rdf").resolve(RdfProjectSettings.PROFILE_FILE_NAME)
+         val projectRoot = Files.createTempDirectory("rdf-project").toRealPath()
+         val profileFile = projectRoot.resolve("rdf").createDirectories().resolve(RdfProjectSettings.PROFILE_FILE_NAME)
          profileFile.writeText("""namespaces { "https://ontology.acme.example/fi/": "acme.fi" }""")
 
-         RdfProjectSettings.find(PathGlob(projectRoot, "rdf/**/*.ttl")).profileFile shouldBe profileFile
+         val (_, settings) = settingsOf("rdf/**/*.ttl", "rdf/fi/fi.ttl", parent = projectRoot)
+
+         settings.profileFile.shouldNotBeNull().path shouldBe profileFile
       }
 
       it("uses the directory of a glob that names one file") {
-         val projectRoot = Files.createTempDirectory("rdf-project")
-         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
-         rdfFile(projectRoot, "ontology/fi.ttl")
+         val (projectRoot, settings) = settingsOf("ontology/fi.ttl", "ontology/fi.ttl")
 
-         RdfProjectSettings.find(PathGlob(projectRoot, "ontology/fi.ttl")).lockFile shouldBe
-            projectRoot.resolve("ontology").resolve(NameLock.DEFAULT_FILE_NAME)
-      }
-   }
-
-   describe("keeping to the project's directory") {
-      fun project(): Path {
-         val projectRoot = Files.createTempDirectory("rdf-project")
-         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
-         rdfFile(projectRoot, "rdf/fi.ttl")
-         return projectRoot
-      }
-
-      it("refuses a lock file the profile names outside the project, before reading it") {
-         listOf("../../outside.lock.json", "/etc/outside.lock.json").forEach { lockFile ->
-            val projectRoot = project()
-            projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").writeText("""lockFile: "$lockFile"""")
-            shouldThrow<RdfImportException> { RdfProjectSettings.find(PathGlob(projectRoot, "rdf/*.ttl")) }
-               .message.shouldContain("is outside the project")
-         }
+         settings.lockPath shouldBe projectRoot.resolve("ontology").resolve(NameLock.FILE_NAME)
       }
 
       it("refuses a lock file that is a link to a file outside the project") {
-         val projectRoot = project()
+         val projectRoot = Files.createTempDirectory("rdf-project").toRealPath()
          val outside = Files.createTempFile("outside", ".json")
-         Files.createSymbolicLink(projectRoot.resolve("rdf/${NameLock.DEFAULT_FILE_NAME}"), outside)
-         shouldThrow<RdfImportException> { RdfProjectSettings.find(PathGlob(projectRoot, "rdf/*.ttl")) }
+         outside.writeText(NameLock().toJson())
+         Files.createSymbolicLink(projectRoot.resolve("rdf").createDirectories().resolve(NameLock.FILE_NAME), outside)
+
+         shouldThrow<RdfImportException> { settingsOf("rdf/*.ttl", "rdf/fi.ttl", parent = projectRoot) }
             .message.shouldContain("is outside the project")
       }
 
       it("refuses a profile outside the project, when the RDF files are outside it") {
-         val parent = Files.createTempDirectory("rdf-parent")
-         rdfFile(parent, "shared/fi.ttl")
-         parent.resolve("shared/${RdfProjectSettings.PROFILE_FILE_NAME}").writeText("""defaultNamespace: "shared"""")
-         val projectRoot = parent.resolve("project").createDirectories()
-         projectRoot.resolve("taxi.conf").writeText("name: acme/ontology\nversion: 0.1.0")
-         shouldThrow<RdfImportException> { RdfProjectSettings.find(PathGlob(projectRoot, "../shared/*.ttl")) }
+         val parent = Files.createTempDirectory("rdf-parent").toRealPath()
+         parent.resolve("shared").createDirectories().resolve(RdfProjectSettings.PROFILE_FILE_NAME).writeText("""defaultNamespace: "shared"""")
+         parent.resolve("shared/fi.ttl").writeText(turtle)
+
+         shouldThrow<RdfImportException> { settingsOf("../shared/*.ttl", parent = parent.resolve("project").createDirectories()) }
             .message.shouldContain("The import profile")
-      }
-
-      it("accepts a lock file in another directory of the project") {
-         val projectRoot = project()
-         projectRoot.resolve("rdf/${RdfProjectSettings.PROFILE_FILE_NAME}").writeText("""lockFile: "../locks/names.lock.json"""")
-         RdfProjectSettings.find(PathGlob(projectRoot, "rdf/*.ttl")).lockFile.normalize() shouldBe projectRoot.resolve("locks/names.lock.json")
-      }
-   }
-
-   describe("reading a profile on its own") {
-      it("doesn't resolve a setting from an environment variable or a system property") {
-         val variable = System.getenv().keys.first { it.matches(Regex("[A-Z_]+")) }
-         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${$variable}") }
-            .message.shouldContain("Can't read the import profile")
-         shouldThrow<RdfImportException> { RdfImportProfile.parse("defaultNamespace: \${user.home}") }
-         // A setting can still refer to another in the profile
-         RdfImportProfile.parse("ns: \"acme\"\ndefaultNamespace: \${ns}").defaultNamespace shouldBe "acme"
-      }
-
-      it("refuses to include other files or URLs") {
-         val other = Files.createTempFile("other", ".conf")
-         other.writeText("defaultNamespace: included")
-         listOf("include file(\"$other\")", "include \"$other\"", "include url(\"${other.toUri()}\")", "include classpath(\"reference.conf\")")
-            .forEach { include ->
-               val profileFile = Files.createTempDirectory("profile").resolve(RdfProjectSettings.PROFILE_FILE_NAME)
-               profileFile.writeText(include)
-               shouldThrow<RdfImportException> { RdfImportProfile.load(profileFile) }
-                  .message.shouldContain("can't include other files or URLs")
-            }
       }
    }
 

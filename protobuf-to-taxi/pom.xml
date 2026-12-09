@@ -23,34 +23,17 @@
    <dependencies>
       <dependency>
          <groupId>com.squareup.wire</groupId>
-         <artifactId>wire-compiler</artifactId>
+         <artifactId>wire-schema-jvm</artifactId>
          <exclusions>
-            <!--
-               wire 6 routes its gRPC client through okhttp 5, published as the
-               separate artifact okhttp-jvm rather than as a new version of okhttp.
-               Consumers cannot reconcile that with okhttp 4.x - different
-               artifactIds, so both copies of the okhttp3 packages end up on the
-               classpath and okhttp 5 wins, which breaks anything built against
-               okhttp 4 (MockWebServer in particular).
-               We only use wire to parse protobuf schemas, never its gRPC client,
-               so drop the okhttp it drags in rather than leak it downstream.
-            -->
+            <!-- Only wire's code generators use kotlinpoet. Left in, it's a second, newer copy of the
+                 kotlinpoet classes that taxi2kotlin is built against -->
             <exclusion>
-               <groupId>com.squareup.okhttp3</groupId>
-               <artifactId>okhttp-jvm</artifactId>
+               <groupId>com.squareup</groupId>
+               <artifactId>kotlinpoet-jvm</artifactId>
             </exclusion>
          </exclusions>
       </dependency>
 
-      <dependency>
-         <groupId>com.squareup.wire</groupId>
-         <artifactId>wire-schema</artifactId>
-      </dependency>
-
-      <dependency>
-         <groupId>com.squareup.okio</groupId>
-         <artifactId>okio</artifactId>
-      </dependency>
       <dependency>
          <groupId>com.squareup.okio</groupId>
          <artifactId>okio-fakefilesystem</artifactId>

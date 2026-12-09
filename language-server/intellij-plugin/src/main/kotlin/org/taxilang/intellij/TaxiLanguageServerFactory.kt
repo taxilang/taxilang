@@ -7,7 +7,6 @@ import com.redhat.devtools.lsp4ij.client.LanguageClientImpl
 import com.redhat.devtools.lsp4ij.server.StreamConnectionProvider
 import lang.taxi.CompilerConfig
 import lang.taxi.lsp.TaxiLanguageServer
-import lang.taxi.lsp.workspace.TranspilingWorkspaceSourceService
 import lang.taxi.toggles.FeatureToggle
 import org.eclipse.lsp4j.jsonrpc.Launcher
 import java.io.InputStream
@@ -62,9 +61,7 @@ class TaxiLanguageServerFactory : LanguageServerFactory {
                 // Create the Taxi language server instance
                 languageServer = TaxiLanguageServer(
                     compilerConfig = compilerConfig,
-                    lifecycleHandler = IntelliJLifecycleHandler,
-                    // Enable support for transpiling sources from Avro, OpenAPI, etc.
-                    workspaceSourceServiceFactory = TranspilingWorkspaceSourceService.Companion.Factory()
+                    lifecycleHandler = IntelliJLifecycleHandler
                 )
 
                 // Create the LSP4J launcher to handle communication

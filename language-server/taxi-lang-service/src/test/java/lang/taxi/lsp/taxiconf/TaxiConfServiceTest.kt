@@ -4,9 +4,12 @@ import com.winterbe.expekt.should
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldNotContainAnyOf
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import lang.taxi.packages.SourcesTypes
 import org.eclipse.lsp4j.CompletionParams
 import org.eclipse.lsp4j.DiagnosticSeverity
 import org.eclipse.lsp4j.Position
@@ -73,6 +76,35 @@ class TaxiConfServiceTest : DescribeSpec({
             val nameCompletion = completions.items.find { it.label == "name" }
             nameCompletion shouldNotBe null
             nameCompletion?.documentation?.toString()?.should?.contain("namespace/project-name")
+         }
+
+         it("should offer the @taxi key for every format in additionalSources, and not the older @orbital names") {
+            val content = "additionalSources: {\n   \n}"
+            val params = CompletionParams(
+               TextDocumentIdentifier("file:///test/taxi.conf"),
+               Position(1, 3)
+            )
+
+            val completions = service.getCompletions("file:///test/taxi.conf", content, params)
+
+            val labels = completions.items.map { it.label }
+            labels.shouldContainAll(
+               SourcesTypes.RDF,
+               SourcesTypes.AVRO,
+               SourcesTypes.OPENAPI,
+               SourcesTypes.PROTOBUF,
+               SourcesTypes.XSD,
+               SourcesTypes.WSDL
+            )
+            labels.shouldNotContainAnyOf(
+               SourcesTypes.AVRO_LEGACY,
+               SourcesTypes.OPENAPI_LEGACY,
+               SourcesTypes.PROTOBUF_LEGACY,
+               SourcesTypes.XSD_LEGACY,
+               SourcesTypes.WSDL_LEGACY
+            )
+            completions.items.single { it.label == SourcesTypes.OPENAPI }.insertText
+               .shouldBe(""""@taxi/openapi" : "openapi/*.yaml"""")
          }
       }
 

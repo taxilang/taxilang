@@ -8,6 +8,7 @@ import lang.taxi.generators.ModelGenerator
 import lang.taxi.generators.Processor
 import lang.taxi.generators.TaxiProjectEnvironment
 import lang.taxi.generators.WritableSource
+import lang.taxi.packages.StateFileUse
 import lang.taxi.plugins.Plugin
 import org.apache.commons.io.FileUtils
 import org.springframework.stereotype.Component
@@ -21,7 +22,7 @@ class BuildCommand(private val pluginManager: PluginRegistry) : ProjectShellComm
    override val name = "build"
 
    override fun execute(environment: TaxiProjectEnvironment) {
-      val doc = compileProject(environment, LockFileUse.WRITE).doc
+      val doc = compileProject(environment, StateFileUse.WRITE).doc
 
       val processorsFromPlugins = collectProcessorsFromPlugins()
       val generators = pluginManager.declaredPlugins.filterIsInstance<ModelGenerator>()

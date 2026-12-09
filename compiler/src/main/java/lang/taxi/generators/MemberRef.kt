@@ -6,7 +6,7 @@ import lang.taxi.types.ParameterizedName
  * Names a member of the generated Taxi - a type, a field of a type, a service, an operation,
  * or an operation's parameter or return type - without holding the generated object. Keys
  * what generators record about members: where each came from ([SourceMap.locations]) and
- * how each was typed ([GeneratedTaxiCode.typeRecommendations]), so that a consumer that only has the
+ * how each was typed (a generator's type recommendations), so that a consumer that only has the
  * generated text (Orbital's importer) can still refer to them.
  */
 sealed interface MemberRef {

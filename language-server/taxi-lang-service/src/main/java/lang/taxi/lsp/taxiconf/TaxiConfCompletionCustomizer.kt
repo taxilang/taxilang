@@ -4,6 +4,7 @@ import lang.taxi.lsp.hocon.HoconCompletionCustomizer
 import lang.taxi.lsp.hocon.HoconSchemaProvider
 import lang.taxi.packages.GlobPattern
 import lang.taxi.packages.SourcesType
+import lang.taxi.packages.SourcesTypes
 import lang.taxi.packages.TaxiPackageProject
 import org.eclipse.lsp4j.CompletionItem
 import org.eclipse.lsp4j.CompletionItemKind
@@ -46,6 +47,13 @@ private fun completion(
 }
 
 /**
+ * A completion for an `additionalSources` entry: [key], with [exampleGlob] as its value.
+ */
+private fun additionalSource(key: SourcesType, exampleGlob: String, documentation: String): CompletionItem {
+   return completion(key, CompletionItemKind.Snippet, "\"$key\" : \"$exampleGlob\"", documentation)
+}
+
+/**
  * Taxi-specific completion customizer for taxi.conf files.
  *
  * Provides domain-specific completions for:
@@ -85,35 +93,35 @@ class TaxiConfCompletionCustomizer : HoconCompletionCustomizer {
             """"@orbital/nebula" : "nebula/*.nebula.kts"""",
             markdown("Location for Nebula scripting files. See [Stubbing Services](https://orbitalhq.com/docs/testing/stubbing-services) for more detail")
          ),
-         completion(
-            "@orbital/avro",
-            CompletionItemKind.Snippet,
-            """"@orbital/avro" : "avro/*.avsc"""",
-            markdown("Location for Avro source files. See [Avro docs](https://orbitalhq.com/docs/data-formats/avro) for more detail")
+         additionalSource(
+            SourcesTypes.RDF,
+            "rdf/*.ttl",
+            "Location for RDF / OWL ontology files, converted to Taxi. An optional ontology-import.conf, in the directory the pattern starts from, sets how they're imported"
          ),
-         completion(
-            "@orbital/openapi",
-            CompletionItemKind.Snippet,
-            """"@orbital/openapi" : "openapi/*.yaml"""",
-            markdown("Location for OpenAPI schema files. See [OpenAPI docs](https://orbitalhq.com/docs/describing-data-sources/open-api) for more detail")
+         additionalSource(
+            SourcesTypes.AVRO,
+            "avro/*.avsc",
+            "Location for Avro schema files, converted to Taxi"
          ),
-         completion(
-            "@orbital/protobuf",
-            CompletionItemKind.Snippet,
-            """"@orbital/protobuf" : "proto/src/**/*.proto"""",
-            markdown("Location for Protobuf spec files. See [Protobuf docs](https://orbitalhq.com/docs/describing-data-sources/protobuf) for more detail")
+         additionalSource(
+            SourcesTypes.OPENAPI,
+            "openapi/*.yaml",
+            "Location for OpenAPI spec files, converted to Taxi. Each spec needs a settings file beside it (petstore.taxi.conf for petstore.yaml) setting defaultNamespace"
          ),
-         completion(
-            "@orbital/xsd",
-            CompletionItemKind.Snippet,
-            """"@orbital/xsd" : "xsd/*.xsd"""",
-            markdown("Location for XSD schema files. See [Xml docs](https://orbitalhq.com/docs/describing-data-sources/soap) for more detail")
+         additionalSource(
+            SourcesTypes.PROTOBUF,
+            "proto/src/**/*.proto",
+            "Location for Protobuf spec files, converted to Taxi"
          ),
-         completion(
-            "@orbital/wsdl",
-            CompletionItemKind.Snippet,
-            """"@orbital/wsdl" : "wsdl/*.{wsdl,xsd}"""",
-            markdown("Location for WSDL schema files. See [Xml docs](https://orbitalhq.com/docs/describing-data-sources/soap) for more detail")
+         additionalSource(
+            SourcesTypes.XSD,
+            "xsd/*.xsd",
+            "Location for XSD schema files, converted to Taxi. An optional xsd.taxi.conf, in the directory the pattern starts from, says where to read the XSDs they import"
+         ),
+         additionalSource(
+            SourcesTypes.WSDL,
+            "wsdl/*.{wsdl,xsd}",
+            "Location for WSDL files (and the XSDs they import), converted to Taxi"
          ),
          completion(
             "@orbital/function-jar",

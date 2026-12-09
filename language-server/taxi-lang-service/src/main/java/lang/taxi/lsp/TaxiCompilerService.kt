@@ -3,7 +3,9 @@ package lang.taxi.lsp
 import com.google.common.base.Stopwatch
 import lang.taxi.CompilationError
 import lang.taxi.CompilationException
+import lang.taxi.CompilationMessage
 import lang.taxi.Compiler
+import lang.taxi.ImportSymbolFilters
 import lang.taxi.CompilerConfig
 import lang.taxi.CompilerTokenCache
 import lang.taxi.errors
@@ -43,8 +45,21 @@ class TaxiCompilerService(
 ) {
    private var taxiProjects: List<TaxiPackageProject> = emptyList()
    private lateinit var workspaceSourceService: WorkspaceSourceService
+
+   /**
+    * Compiler warnings that loading the sources already reported, so they're left out when compiling
+    * (see [WorkspaceSourceService.reportedWarnings]).
+    */
+   @Volatile
+   private var reportedWarnings: Map<String, Set<String>> = emptyMap()
    private val sources: MutableMap<URI, String> = mutableMapOf()
    private val charStreams: MutableMap<URI, CharStream> = mutableMapOf()
+
+   /**
+    * The content of documents the editor has changed, which may not be saved yet.
+    * Put back after the sources are loaded again from disk, so unsaved changes aren't lost.
+    */
+   private val editorContent: MutableMap<URI, String> = mutableMapOf()
 
    private val lastSuccessfulCompilationResult: AtomicReference<CompilationResult> = AtomicReference();
    private val lastCompilationResult: AtomicReference<CompilationResult> = AtomicReference();
@@ -87,8 +102,12 @@ class TaxiCompilerService(
       taxiConfDiagnostics.emitNext(EmptyDiagnosticWrapper, Sinks.EmitFailureHandler.FAIL_FAST)
       val triggeredCompilationResults = compileTriggerSink.asFlux()
          .bufferTimeout(50, Duration.ofMillis(500))
-         .map { _ ->
+         .map { triggers ->
             try {
+               // Several reloads asked for close together (such as a branch switch changing many files) run once
+               if (triggers.any { it.reloadSources }) {
+                  reloadSourcesWithoutCompiling()
+               }
                compile()
             } catch (e: Exception) {
                val writer = StringWriter()
@@ -143,7 +162,7 @@ class TaxiCompilerService(
     */
    fun findKnownSourcesWithSameFileName(uri: URI): List<URI> {
       val fileName = uri.toASCIIString().substringAfterLast('/')
-      return this.sources.keys.filter { knownUri ->
+      return synchronized(this) { sources.keys.toList() }.filter { knownUri ->
          knownUri != uri && knownUri.toASCIIString().substringAfterLast('/') == fileName
       }
    }
@@ -179,19 +198,21 @@ class TaxiCompilerService(
             setToken(token)
          }
       )
-      this.sources.clear()
-      this.charStreams.clear()
+      // The sources are kept until the new ones are loaded, so a request from the editor meanwhile
+      // (such as formatting) still finds its document
       try {
          // TODO.. starting to refactor to support mutliple taxi projects in VSCode
          this.taxiProjects = this.workspaceSourceService.loadProjects()
       } catch (e: MalformedTaxiConfFileException) {
          log().info("Cannot read taxi.conf file: ${e.path} - ${e.message}")
+         clearSources()
          cancelProgress("taxi.conf file is invalid")
          val message = FileDiagnosticMessage(e.path, e.message, e.lineNumber)
          taxiConfDiagnostics.emitNext(message, Sinks.EmitFailureHandler.FAIL_FAST)
          return
       } catch (e:Exception) {
          log().error("Exception thrown while reading taxi projects - ${e::class.simpleName} - ${e.message}", e)
+         clearSources()
          return
       }
 
@@ -210,8 +231,11 @@ class TaxiCompilerService(
       }
       // At this point, the taxi.conf is valid. Dependencies that couldn't be resolved are
       // reported against the taxi.conf, and don't stop the sources loading.
-      reportDependencyProblems(this.workspaceSourceService.dependencyProblems())
+      // Nor do files in other formats that couldn't be converted to Taxi, which are reported on those files.
+      reportProjectProblems(this.workspaceSourceService.dependencyProblems(), this.workspaceSourceService.sourceMessages())
+      reportedWarnings = this.workspaceSourceService.reportedWarnings()
 
+      clearSources()
       loadedSources
          .flatMap { it.second }
          .forEach { sourceCode ->
@@ -221,9 +245,13 @@ class TaxiCompilerService(
             if (sourceCode.path != null) {
                updateSource(sourceCode.path!!.toUri(), sourceCode.content)
             } else {
-               updateSource(sourceCode.normalizedSourceName, sourceCode.content)
+               // Not the overload for editor content: a source converted from another file has no path,
+               // and keeping it would bring it back on later reloads after that file is deleted
+               updateSource(URI.create(SourceNames.normalize(sourceCode.normalizedSourceName)), sourceCode.content)
             }
          }
+      // Unsaved changes in the editor win over what's on disk
+      synchronized(this) { editorContent.forEach { (uri, content) -> updateSource(uri, content) } }
       compilationProgressSink.tryEmitNext(
          ProgressParams().apply {
             value = Either.forLeft(WorkDoneProgressEnd().apply {
@@ -236,10 +264,12 @@ class TaxiCompilerService(
    }
 
    /**
-    * Reports the problems against each project's taxi.conf.
-    * A project with no problems gets an empty list, which clears anything reported earlier.
+    * Reports dependency problems against each project's taxi.conf, and problems loading the sources
+    * (such as an OpenAPI spec that couldn't be converted) against the file each is about.
+    * A project with no dependency problems gets an empty list, which clears anything reported earlier.
+    * Problems on other files are cleared by not being reported again.
     */
-   private fun reportDependencyProblems(problems: List<DependencyProblem>) {
+   private fun reportProjectProblems(problems: List<DependencyProblem>, sourceMessages: List<CompilationMessage>) {
       val problemsByTaxiConf = problems.groupBy { it.project.taxiConfFile }
       val messages = FileDiagnosticMessageCollection()
       this.taxiProjects.mapNotNull { it.taxiConfFile }.forEach { taxiConfFile ->
@@ -252,12 +282,30 @@ class TaxiCompilerService(
          }
          messages.fold(FileDiagnosticMessage(taxiConfFile, diagnostics))
       }
+      messages.fold(sourceMessages.toDiagnostics())
       taxiConfDiagnostics.emitNext(messages, Sinks.EmitFailureHandler.FAIL_FAST)
    }
 
+   /**
+    * Whether a change to the file at [path] changes the sources, beyond `.taxi` files and taxi.conf:
+    * see [WorkspaceSourceService.isProjectInputFile].
+    */
+   fun isProjectInputFile(path: Path): Boolean = workspaceSourceService.isProjectInputFile(path)
+
+   /**
+    * Whether the compiler holds a source in the directory at [uri], or below it.
+    */
+   fun hasSourcesUnder(uri: URI): Boolean {
+      val directory = SourceNames.normalize(uri).trimEnd('/') + "/"
+      return synchronized(this) { sources.keys.toList() }.any { SourceNames.normalize(it).startsWith(directory) }
+   }
+
+   /**
+    * Loads the sources again and compiles them, off the caller's thread. Reloads asked for close together
+    * (within the half second compilations are batched over) run once.
+    */
    fun reloadSourcesAndTriggerCompilation(): Sinks.EmitResult {
-      reloadSourcesWithoutCompiling()
-      return this.triggerAsyncCompilation(CompilationTrigger(null))
+      return this.triggerAsyncCompilation(CompilationTrigger(null, reloadSources = true))
    }
 
    /**
@@ -271,17 +319,40 @@ class TaxiCompilerService(
       return this.compile()
    }
 
+   // Sources are loaded again on the compilation thread while the editor sends changes, so access is synchronized
+   @Synchronized
    private fun updateSource(uri: URI, content: String) {
       this.sources[uri] = content
       this.charStreams[uri] = CharStreams.fromString(content, uri.toASCIIString())
    }
 
+   @Synchronized
+   private fun clearSources() {
+      this.sources.clear()
+      this.charStreams.clear()
+   }
+
+   /**
+    * Sets the content of a document from the editor. It's kept over later reloads from disk until
+    * [documentClosed], so that unsaved changes aren't lost.
+    */
+   @Synchronized
    fun updateSource(path: String, content: String) {
-      updateSource(URI.create(SourceNames.normalize(path)), content)
+      val uri = URI.create(SourceNames.normalize(path))
+      editorContent[uri] = content
+      updateSource(uri, content)
    }
 
    fun updateSource(identifier: TextDocumentIdentifier, content: String) {
       updateSource(identifier.uri, content)
+   }
+
+   /**
+    * The editor closed the document, so reloads take its content from disk again.
+    */
+   @Synchronized
+   fun documentClosed(path: String) {
+      editorContent.remove(URI.create(SourceNames.normalize(path)))
    }
 
    fun compile(): CompilationResult {
@@ -312,14 +383,21 @@ class TaxiCompilerService(
    }
 
    private fun buildCompiler(): Pair<List<CharStream>, Compiler> {
-      val charStreams = this.charStreams.values.toList()
+      val charStreams = synchronized(this) { this.charStreams.values.toList() }
       // Naive implementation - grab all the linter rules from all the projects.
       val linterRules = taxiProjects.flatMap { it.linter.toLinterRules() }
          .distinct()
       val configWithTaxiProjectSettings = compilerConfig.copy(
          linterRuleConfiguration = linterRules
       )
-      val compiler = Compiler(charStreams, tokenCache = tokenCache, config = configWithTaxiProjectSettings)
+      val compiler = Compiler(
+         charStreams,
+         emptyList(),
+         tokenCache,
+         configWithTaxiProjectSettings,
+         ImportSymbolFilters.IncludeEverything,
+         reportedWarnings
+      )
       return Pair(charStreams, compiler)
    }
 

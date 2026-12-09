@@ -225,10 +225,11 @@ Published acme/orders 1.2.0
 
 Before it calls taxihub, `taxi publish`:
 
-* compiles the project, as `taxi build` does. For a project with [RDF / OWL files](/docs/other-api-specs/rdf-owl), it runs the same checks
-  on them as `taxi build`, with one difference: it doesn't write the lock file. taxihub publishes the files committed under the tag,
-  so if the lock file is missing, isn't committed, or doesn't hold the names the RDF files give now, `taxi publish` stops and asks you to run
-  `taxi build`, then commit the lock file and tag that commit
+* compiles the project, as `taxi build` does, with one difference: it doesn't write the files that converting the project's
+  [files in other formats](/docs/packages/taxi-projects#files-in-other-formats) keeps in the project, such as the lock file of
+  [RDF / OWL files](/docs/other-api-specs/rdf-owl). taxihub publishes the files committed under the tag, so if one of them is
+  missing, isn't committed, or doesn't hold what converting the files gives now, `taxi publish` stops and asks you to run
+  `taxi build`, then commit the file and tag that commit
 * reads the URL of the repository from the `origin` remote, in its https form (`git@github.com:acme/orders.git` becomes `https://github.com/acme/orders`)
 * checks no tracked file in the project's directory has uncommitted changes. Untracked files, and changes elsewhere in the repository, are ignored
 
@@ -288,8 +289,8 @@ If that one is a dry run and yours isn't (or the other way round), it stops, and
 | taxihub refused the request (HTTP 401)                     | The token is wrong or has expired. Create a new one                                                |
 | taxihub refused the request (HTTP 403)                     | Claim the namespace on the hub, or use a token scoped to the package                              |
 | … already exists at commit …                               | A published version can't be replaced. Publish a new version                                       |
-| The lock file … doesn't exist yet, or doesn't hold the names the RDF files give now | Run `taxi build`, commit the lock file, and tag that commit |
-| Build failed: the RDF files change names that … records    | The RDF files remove or rename terms. See [Keeping names stable](/docs/other-api-specs/rdf-owl#keeping-names-stable) |
+| … doesn't exist yet, or doesn't hold what converting the project's files gives now | Run `taxi build`, commit the file, and tag that commit |
+| The RDF files change names that … records                  | The RDF files remove or rename terms. See [Keeping names stable](/docs/other-api-specs/rdf-owl#keeping-names-stable) |
 | COMPILE_FAILED                                             | The compiler's messages follow, as `taxi build` prints them. A message about a dependency starts with the dependency's name and version: its maintainers have to fix it, or you can depend on another version |
 | TAG_NOT_FOUND                                              | The tag hasn't been pushed to the repository taxihub clones                                        |
 | TAG_SHA_MISMATCH                                           | The tag was moved after it was pushed. Fetch the tags, and check out the tag that was pushed       |

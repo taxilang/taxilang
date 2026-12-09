@@ -319,6 +319,27 @@ class Compiler(
    val config: CompilerConfig = CompilerConfig(),
    val importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
 ) {
+   /**
+    * The codes of the compiler's warnings that loading the sources has already reported, by source name
+    * (see [TaxiPackageSources.reportedWarnings]). They're left out of the compiler's messages.
+    */
+   private var reportedWarnings: Map<String, Set<String>> = emptyMap()
+
+   /**
+    * Compiles [inputs], leaving out the warnings in [reportedWarnings]: the codes of the compiler's warnings that
+    * loading the sources has already reported, by source name (see [TaxiPackageSources.reportedWarnings]).
+    */
+   constructor(
+      inputs: List<CharStream>,
+      importSources: List<TaxiDocument>,
+      tokenCache: CompilerTokenCache,
+      config: CompilerConfig,
+      importSymbolFilter: ImportSymbolFilter,
+      reportedWarnings: Map<String, Set<String>>
+   ) : this(inputs, importSources, tokenCache, config, importSymbolFilter) {
+      this.reportedWarnings = reportedWarnings.entries.associate { (sourceName, codes) -> SourceNames.normalize(sourceName) to codes }
+   }
+
    constructor(
       input: CharStream,
       importSources: List<TaxiDocument> = emptyList(),
@@ -355,10 +376,31 @@ class Compiler(
       importSymbolFilter: ImportSymbolFilter = ImportSymbolFilters.IncludeEverything
    ) : this(
       project.sources.map { CharStreams.fromString(it.content, it.sourceName) },
-      config = config,
-      importSources = importSources,
-      importSymbolFilter = importSymbolFilter
-   )
+      importSources,
+      CompilerTokenCache(),
+      config,
+      importSymbolFilter,
+      project.reportedWarnings
+   ) {
+      loadingMessages = project.messages
+   }
+
+   /**
+    * Problems found loading the sources before they were compiled (see [TaxiPackageSources.messages]).
+    * Reported with the compiler's own messages.
+    */
+   private var loadingMessages: List<CompilationMessage> = emptyList()
+
+   /**
+    * The compiler's [messages] that loading hasn't already reported, then the messages from loading.
+    */
+   private fun withLoadingMessages(messages: List<CompilationError>): List<CompilationError> {
+      val notReported = if (reportedWarnings.isEmpty()) messages else messages.filterNot { message ->
+         message.severity == Severity.WARNING && message.sourceName != null &&
+            message.errorCode in reportedWarnings[SourceNames.normalize(message.sourceName)].orEmpty()
+      }
+      return notReported + loadingMessages
+   }
 
    init {
       compileBuiltInsOnce()
@@ -475,7 +517,7 @@ class Compiler(
    fun validate(): List<CompilationError> {
       val compilationErrors = parseResult.errors
       if (compilationErrors.isNotEmpty()) {
-         return compilationErrors
+         return withLoadingMessages(compilationErrors)
       }
       try {
          val (messages, _) = compileWithMessages()
@@ -578,13 +620,13 @@ class Compiler(
       // In partial-compilation mode we continue with the tokens we do have,
       // rather than short-circuiting to no queries when syntax errors are present.
       if (!config.partialCompilationEnabled && syntaxErrors.isNotEmpty()) {
-         return syntaxErrors to listOf()
+         return withLoadingMessages(syntaxErrors) to listOf()
       }
       val builder = tokenProcessorWithImports
       val (errors, queries) = builder.buildQueries()
       // In the clean-parse path syntaxErrors is empty here, so this preserves the
       // original behaviour; in partial mode it surfaces the parser's syntax errors too.
-      return (errors + syntaxErrors) to queries
+      return withLoadingMessages(errors + syntaxErrors) to queries
    }
 
 
@@ -593,7 +635,7 @@ class Compiler(
       // We could try to continue compiling, with the tokens we do have.
       // In partial-compilation mode we do exactly that, rather than returning an empty document.
       if (!config.partialCompilationEnabled && syntaxErrors.errors().isNotEmpty()) {
-         return syntaxErrors to TaxiDocument.empty()
+         return withLoadingMessages(syntaxErrors) to TaxiDocument.empty()
       }
       val builder = tokenProcessorWithImports
       val (errors, document) = builder.buildTaxiDocument()
@@ -602,7 +644,7 @@ class Compiler(
       // On the clean-parse path the syntaxErrors are just warnings / info - as actual errors
       // would've prevented compilation.  In partial mode, syntaxErrors retain their original
       // (possibly ERROR) severities.
-      return (errors + syntaxErrors).filter { it.severity != Severity.DISABLED } to document
+      return withLoadingMessages(errors + syntaxErrors).filter { it.severity != Severity.DISABLED } to document
    }
 
    fun compile(): TaxiDocument {
