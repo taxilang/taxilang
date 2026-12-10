@@ -17,6 +17,7 @@ import lang.taxi.generators.TypeRecommender
 import lang.taxi.generators.UntypedScalarTyping
 import lang.taxi.generators.memberName
 import lang.taxi.generators.openApi.OpenApiSourceDocument
+import lang.taxi.ontology.Relationship
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
 
@@ -31,7 +32,9 @@ import lang.taxi.types.Annotation
  * carry.
  *
  * Annotations declared with `x-taxi-annotations` are added to the field (on a property) or
- * to the type (on a component schema); problems reading them are reported to [logger].
+ * to the type (on a component schema). `x-taxi-satisfies` is read the same way: on a property
+ * it binds the field, and on a component schema it lists what the model satisfies. Problems
+ * reading either are reported to [logger].
  */
 class OpenApiTypeMapper(
    private val api: OpenAPI,
@@ -58,6 +61,7 @@ class OpenApiTypeMapper(
       api.components?.schemas
          ?.filter { it !is ArraySchema }
          ?.forEach { (name, schema) ->
+            warnIfSatisfiesIgnored(name, schema)
             generateNamedTypeRecursively(
                schema,
                qualify(name),
@@ -65,6 +69,27 @@ class OpenApiTypeMapper(
                path = OpenApiPointers.componentSchema(name)
             )
          }
+   }
+
+   /**
+    * Only a model can satisfy concepts and relationships. A component schema that declares
+    * `x-taxi-satisfies` but doesn't become a model - a scalar type, an enum, an array, or a
+    * schema whose `x-taxi-type` has `create: false` - has it ignored, and reported here, once.
+    */
+   private fun warnIfSatisfiesIgnored(name: String, schema: Schema<*>) {
+      if (!schema.declaresTaxiSatisfies) return
+      val taxiExtension = schema.taxiExtension
+      val reason = when {
+         schema.isModel() && taxiExtension != null && !taxiExtension.shouldGenerateFor(schema) ->
+            "its ${TaxiExtension.extensionKey} has create: false, so no model is generated from it. Declare satisfies where ${taxiExtension.name} is declared"
+
+         schema.isModel() -> return
+         schema.isEnum() -> "it's an enum, and only a model can satisfy concepts and relationships"
+         schema.isArray() -> "it's an array, and only a model can satisfy concepts and relationships"
+         else -> "it's a scalar type, and only a model can satisfy concepts and relationships. " +
+            "To bind a field of this type, put ${TaxiSatisfiesExtension.extensionKey} on the property instead"
+      }
+      logger.warn("The ${TaxiSatisfiesExtension.extensionKey} on schema $name (${OpenApiPointers.componentSchema(name)}) has been ignored: $reason")
    }
 
    private fun generateNamedTypeRecursively(
@@ -128,7 +153,7 @@ class OpenApiTypeMapper(
       member: MemberRef?
    ): Type =
       getTypeFromExtensions(schema, modifiers, path, member)
-         ?: schema.refWrappedForAnnotations()?.getTypeFromRef(modifiers)
+         ?: schema.refWrappedForExtensions()?.getTypeFromRef(modifiers)
          ?: toType(schema, context, modifiers, path, member)
          ?: schema.`$ref`?.getTypeFromRef(modifiers)
          ?: generateModelIfAppropriate(schema, context, modifiers, path) ?: PrimitiveType.ANY
@@ -411,7 +436,8 @@ class OpenApiTypeMapper(
                description = schema.description,
                modifiers = modifiers,
                compilationUnit = compilationUnit,
-               annotations = typeAnnotations(schema, name, path)
+               annotations = typeAnnotations(schema, name, path),
+               satisfies = modelSatisfies(schema, name, path)
             )
          } else {
             val properties = schema.properties?.map { (propName, propSchema) ->
@@ -425,7 +451,8 @@ class OpenApiTypeMapper(
                description = schema.description,
                modifiers = modifiers,
                compilationUnit = compilationUnit,
-               annotations = typeAnnotations(schema, name, path)
+               annotations = typeAnnotations(schema, name, path),
+               satisfies = modelSatisfies(schema, name, path)
             )
          }
       }
@@ -476,7 +503,8 @@ class OpenApiTypeMapper(
       description: String?,
       modifiers: List<Modifier>,
       compilationUnit: CompilationUnit,
-      annotations: List<Annotation>
+      annotations: List<Annotation>,
+      satisfies: List<ImportableToken>
    ): ObjectType {
       // A property declared in several allOf parts is one field: the last declaration's
       // schema, in the position of the first.
@@ -494,7 +522,8 @@ class OpenApiTypeMapper(
          annotations = annotations.toSet(),
          compilationUnit = compilationUnit,
          typeDoc = description,
-         modifiers = modifiers
+         modifiers = modifiers,
+         satisfies = satisfies
       )
       return ObjectType(name.fullyQualifiedName, typeDef)
    }
@@ -522,11 +551,13 @@ class OpenApiTypeMapper(
       val nullable = schema.allowsNull ?: explicitlyRequired?.not() ?: false
       val fieldRef = MemberRef.FieldRef(parent.fullyQualifiedName, legalName)
       val compilationUnit = locate(fieldRef, property.path)
+      val declaredOn = "property '${property.name}' of ${parent.typeName} (${property.path})"
+      warnIfExtensionsDroppedNextToRef(schema, declaredOn, property.path)
       // The generator adds no annotations of its own to fields today; merged so that, if it
       // does, the ones declared in the spec win.
       val annotations = SchemaMetadataAnnotations.merge(
          generated = emptyList(),
-         declared = fieldAnnotations(schema, "property '${property.name}' of ${parent.typeName} (${property.path})", property.path)
+         declared = schema.taxiAnnotations(declaredOn, logger)
       )
 
       return Field(
@@ -542,29 +573,62 @@ class OpenApiTypeMapper(
          annotations = annotations,
          compilationUnit = compilationUnit,
          typeDoc = schema.description,
+         memberBindings = fieldBindings(schema, declaredOn, compilationUnit)
       )
    }
 
    /**
-    * The annotations a property declares with `x-taxi-annotations`.
-    *
     * In OpenAPI 3.0, keys next to a `$ref` are ignored, and the swagger parser drops them: a
-    * property that's a `$ref` arrives here without its annotations. Those are reported rather
-    * than lost silently, pointing at the `allOf` form that keeps them.
+    * property that's a `$ref` arrives here without its `x-taxi-annotations` or
+    * `x-taxi-satisfies`. Those are reported rather than lost silently, pointing at the `allOf`
+    * form that keeps them.
     */
-   private fun fieldAnnotations(schema: Schema<*>, declaredOn: String, path: String): List<Annotation> {
-      val declared = schema.taxiAnnotations(declaredOn, logger)
-      val ref = schema.`$ref`
-      if (ref != null && schema.extensions?.containsKey(TaxiAnnotationsExtension.extensionKey) != true &&
-         sourceDocument.nodeAt(path)?.has(TaxiAnnotationsExtension.extensionKey) == true
-      ) {
-         logger.warn(
-            "The ${TaxiAnnotationsExtension.extensionKey} on $declaredOn has been ignored: OpenAPI 3.0 ignores anything next to a \$ref. " +
-               "To annotate it, write the reference as allOf: [{ \$ref: '$ref' }], with ${TaxiAnnotationsExtension.extensionKey} next to the allOf"
-         )
-      }
-      return declared
+   private fun warnIfExtensionsDroppedNextToRef(schema: Schema<*>, declaredOn: String, path: String) {
+      val ref = schema.`$ref` ?: return
+      val node = sourceDocument.nodeAt(path) ?: return
+      refWrappableExtensions
+         .filter { key -> schema.extensions?.containsKey(key) != true && node.has(key) }
+         .forEach { key ->
+            logger.warn(
+               "The $key on $declaredOn has been ignored: OpenAPI 3.0 ignores anything next to a \$ref. " +
+                  "To keep it, write the reference as allOf: [{ \$ref: '$ref' }], with $key next to the allOf"
+            )
+         }
    }
+
+   /**
+    * What a property declares it satisfies with `x-taxi-satisfies`, as bindings for its field.
+    * `Concept::MemberType` binds the field to a member of a concept; any other name binds it to
+    * a relationship. eg: `fibo.isIssuedBy` generates `issuer: IssuerReference satisfies fibo.isIssuedBy`.
+    */
+   private fun fieldBindings(schema: Schema<*>, declaredOn: String, compilationUnit: CompilationUnit): List<MemberBinding> =
+      schema.taxiSatisfies(declaredOn, logger).map { declared ->
+         if (declared.contains("::")) {
+            val concept = declared.substringBefore("::").trim()
+            val memberType = declared.substringAfter("::").trim()
+            ConceptMemberBinding(
+               Concept.undefined(qualify(concept).fullyQualifiedName),
+               UnresolvedImportedType(qualify(memberType).fullyQualifiedName),
+               compilationUnit
+            )
+         } else {
+            RelationshipBinding(Relationship.undefined(qualify(declared).fullyQualifiedName), compilationUnit)
+         }
+      }
+
+   /**
+    * The concepts and relationships a component schema declares with `x-taxi-satisfies`, for
+    * the model generated from it. Only component schemas are read, as for [typeAnnotations]:
+    * an inline schema's `x-taxi-satisfies` binds the property it's declared on.
+    *
+    * The generator can't tell a concept from a relationship by its name, so each is held as an
+    * [UnresolvedImportedToken], and written into the generated Taxi as it was declared.
+    */
+   private fun modelSatisfies(schema: Schema<*>, name: QualifiedName, path: String): List<ImportableToken> =
+      if (OpenApiPointers.isComponentSchema(path)) {
+         schema.taxiSatisfies("schema ${name.typeName} ($path)", logger)
+            .map { declared -> UnresolvedImportedToken(qualify(declared).fullyQualifiedName) }
+      } else emptyList()
 
    /**
     * The annotations a component schema declares with `x-taxi-annotations`, for the type or
@@ -578,13 +642,13 @@ class OpenApiTypeMapper(
 
    /**
     * The component an `allOf` holding a single `$ref` refers to, when it's written that way to
-    * carry `x-taxi-annotations` - OpenAPI 3.0 ignores keys next to a `$ref`, so the reference
-    * is wrapped in an `allOf` to keep them. The member is then typed as the referenced
-    * component, as it would be for the `$ref` alone. Null for any other schema, which is
-    * generated as before.
+    * carry `x-taxi-annotations` or `x-taxi-satisfies` - OpenAPI 3.0 ignores keys next to a
+    * `$ref`, so the reference is wrapped in an `allOf` to keep them. The member is then typed
+    * as the referenced component, as it would be for the `$ref` alone. Null for any other
+    * schema, which is generated as before.
     */
-   private fun Schema<*>.refWrappedForAnnotations(): String? {
-      if (extensions?.containsKey(TaxiAnnotationsExtension.extensionKey) != true) return null
+   private fun Schema<*>.refWrappedForExtensions(): String? {
+      if (refWrappableExtensions.none { key -> extensions?.containsKey(key) == true }) return null
       if (!properties.isNullOrEmpty() || !oneOf.isNullOrEmpty() || !anyOf.isNullOrEmpty()) return null
       return allOf?.singleOrNull()?.`$ref`
    }
@@ -604,6 +668,12 @@ class OpenApiTypeMapper(
    private fun qualify(name: String): QualifiedName =
       NamingUtils.qualifyTypeNameIfRaw(name, defaultNamespace)
 }
+
+/**
+ * The extensions a property can carry when its `$ref` is wrapped in an `allOf`; see
+ * [OpenApiTypeMapper.refWrappedForExtensions]
+ */
+private val refWrappableExtensions = listOf(TaxiAnnotationsExtension.extensionKey, TaxiSatisfiesExtension.extensionKey)
 
 /** String formats that get a type of their own, named after the format; see [OpenApiTypeMapper.intermediateTypeFor] */
 private val formatsWithOwnType = setOf("binary", "byte", "password", "uuid", "email")

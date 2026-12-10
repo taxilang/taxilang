@@ -208,6 +208,69 @@ Possible values for `x-taxi-operation-kind`:
 - `read` - The operation is read-only (default for GET, HEAD, OPTIONS)
 - `write` - The operation modifies data (default for POST, PUT, PATCH, DELETE)
 
+### Declaring what a model, field or operation satisfies
+
+Use `x-taxi-satisfies` to add a `satisfies` clause to the generated Taxi. It works in the same places
+`satisfies` does in Taxi:
+
+| Put it on | It says | Generated Taxi |
+| --- | --- | --- |
+| A schema in `components/schemas` | the [concepts](/docs/language/concepts) and [relationships](/docs/language/relationships) the model satisfies | `closed model Bond satisfies fibo.CorporateBond, fibo.isIssuedBy` |
+| A property | the relationship, or concept member, the field holds | `issuer : IssuerReference satisfies fibo.isIssuedBy` |
+| An operation | the [intents](/docs/language/intents) the operation satisfies | `write operation submitOrder(...) : OrderAcknowledgement satisfies SubmitBondOrder` |
+
+The value is a name, or a list of names:
+
+```yaml
+   paths:
+     /oms/orders:
+       post:
+         operationId: submitOrder
+>        x-taxi-satisfies: demo.bank.ontology.SubmitBondOrder
+         # ...
+   components:
+     schemas:
+       Bond:
+         type: object
+>        x-taxi-satisfies: [fibo.CorporateBond, fibo.isIssuedBy]
+         properties:
+           isin:
+             type: string
+             x-taxi-type:
+               name: demo.bank.Isin
+           issuer:
+             allOf:
+               - $ref: '#/components/schemas/IssuerReference'
+>            x-taxi-satisfies: fibo.isIssuedBy
+```
+
+generates:
+
+```taxi
+closed model Bond satisfies fibo.CorporateBond, fibo.isIssuedBy {
+   isin : demo.bank.Isin
+   issuer : IssuerReference satisfies fibo.isIssuedBy
+}
+```
+
+- A name without a namespace is put in the spec's namespace, the same as in `x-taxi-type`.
+- On a property, write `Concept::MemberType` to bind the field to a member of a concept
+  (`x-taxi-satisfies: fibo.Person::EmailAddress`). Any other name binds the field to a relationship.
+- Only a model can satisfy concepts and relationships. If a schema in `components/schemas` becomes a
+  scalar type or an enum, or its `x-taxi-type` has `create: false`, its `x-taxi-satisfies` is ignored,
+  with a warning.
+- A value that isn't a name or a list of names is ignored, with a warning.
+- Names aren't checked when the spec is read. The Taxi compiler checks them when the generated Taxi is
+  compiled with the schema that declares them. It reports a name that doesn't exist, and a name of the
+  wrong kind, such as a concept in an operation's `x-taxi-satisfies`.
+- `x-taxi-satisfies` is separate from `x-taxi-type`, so a field can satisfy a relationship whether or not
+  you declare its type.
+
+As with [`x-taxi-annotations`](#annotating-a-property-that-uses-ref), OpenAPI 3.0 ignores everything
+next to a `$ref`, so `x-taxi-satisfies` written next to one is dropped, with a warning. In 3.0, wrap the
+reference in an `allOf`, as in the `issuer` property above. The field is still typed as the referenced
+schema. OpenAPI 3.1 keeps `x-taxi-satisfies` next to a `$ref`.
+
 ## Enriching OpenAPI Components
 
 ### Response Models
