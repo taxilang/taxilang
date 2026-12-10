@@ -77,4 +77,19 @@
          <scope>test</scope>
       </dependency>
    </dependencies>
+   <build>
+      <resources>
+         <resource>
+            <directory>src/main/resources</directory>
+         </resource>
+         <!-- The only copy of the RDF annotations' declarations is the taxi/rdf package. Shipped here for RdfAnnotations.taxi -->
+         <resource>
+            <directory>../taxi-packages/rdf/src</directory>
+            <includes>
+               <include>rdf.taxi</include>
+            </includes>
+            <targetPath>lang/taxi/generators/rdf</targetPath>
+         </resource>
+      </resources>
+   </build>
 </project>
