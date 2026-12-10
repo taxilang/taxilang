@@ -1,6 +1,7 @@
 package lang.taxi
 
 import lang.taxi.accessors.NullValue
+import lang.taxi.utils.TRIPLE_QUOTE
 import org.antlr.v4.runtime.tree.TerminalNode
 import java.math.BigDecimal
 
@@ -52,7 +53,6 @@ fun stringLiteralValue(stringLiteral: TerminalNode): String {
    }
 }
 
-private const val TRIPLE_QUOTE = "\"\"\""
 
 //fun TaxiParser.InstantOffsetExpressionContext?.intValue(): Int? {
 //   return when {
