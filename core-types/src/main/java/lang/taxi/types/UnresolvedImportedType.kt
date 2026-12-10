@@ -40,3 +40,20 @@ class UnresolvedImportedType(override val qualifiedName: String) : Type {
 
 
 }
+
+/**
+ * A name a generated model says it satisfies, when the generator can't tell what the name is.
+ *
+ * A model can satisfy concepts and relationships: `model Bond satisfies fibo.CorporateBond, fibo.isIssuedBy`.
+ * A generator reading a name such as `fibo.isIssuedBy` from a spec doesn't load the schema that
+ * declares it, so it can't build a [Concept] or a [lang.taxi.ontology.Relationship]. It holds the
+ * name in one of these instead, and the name is written into the generated Taxi as is.
+ * The compiler resolves it when that Taxi is compiled, and reports a name that isn't a concept
+ * or a relationship.
+ *
+ * Like [UnresolvedImportedType], this is made by code-gen tooling, never by the compiler.
+ * It has no source of its own, so it has no compilation units.
+ */
+data class UnresolvedImportedToken(override val qualifiedName: String) : ImportableToken {
+   override val compilationUnits: List<CompilationUnit> = emptyList()
+}
