@@ -37,13 +37,12 @@ dependencies: {
 }
 ```
 
-The `taxi/rdf` package declares the [annotations](#annotations) on the converted Taxi. Any version of it works. A
-project with RDF files that doesn't depend on it fails to build, with an error in `taxi.conf` giving the line to add.
+The `taxi/rdf` package declares the [annotations](#annotations) on the converted Taxi. Depending on it is optional:
+without it, the project still builds, as the compiler accepts annotations it has no declaration for. Orbital declares
+them itself. Any version of the package works.
 
 <Callout type="note" title="Getting the taxi/rdf package">
-The package isn't published yet, so a project with RDF files can't yet be published to taxihub, and any
-other machine that loads the project (a build server, Orbital) needs the package installed too. Until it is
-published, install it into your local repository from the
+The package isn't published yet. To depend on it, install it into your local repository from the
 [Taxi repository](https://gitlab.com/taxi-lang/taxi-lang), where it's in `taxi-packages/rdf`:
 
 ```bash

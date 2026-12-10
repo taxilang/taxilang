@@ -5,7 +5,9 @@ import lang.taxi.types.Annotation
 /**
  * The annotations the RDF importer writes on the declarations it generates.
  *
- * They're declared in the [PACKAGE] package, which is compiled alongside the generated schema.
+ * They're declared in the [PACKAGE] package. Like Avro's annotations, a project needn't depend on it: the compiler
+ * accepts an annotation it has no declaration for. A host that compiles projects together (Orbital) can compile
+ * [taxi] once alongside them, so the annotations resolve.
  */
 object RdfAnnotations {
    const val NAMESPACE = "lang.taxi.formats.rdf"
@@ -19,8 +21,14 @@ object RdfAnnotations {
     */
    const val PACKAGE = "taxi/rdf"
 
-   /** The latest version of the [PACKAGE] package, given in the line to add to taxi.conf. Any version works */
+   /** The latest version of the [PACKAGE] package */
    const val PACKAGE_VERSION = "0.1.0"
+
+   /** The declarations in the [PACKAGE] package (its `src/rdf.taxi`, shipped in this jar) */
+   val taxi: String by lazy {
+      RdfAnnotations::class.java.getResource("rdf.taxi")?.readText()
+         ?: error("rdf.taxi is missing from the rdf-to-taxi jar")
+   }
 
    fun iri(iri: String): Annotation = Annotation(IRI, mapOf("value" to iri))
 

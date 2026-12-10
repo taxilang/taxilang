@@ -29,7 +29,7 @@ import org.eclipse.rdf4j.model.Resource
 /**
  * The result of importing an ontology: the generated Taxi, and the report saying where every term ended up.
  *
- * The generated Taxi uses the annotations in [RdfAnnotations], declared in the [RdfAnnotations.PACKAGE] package, which must be compiled alongside it.
+ * The generated Taxi uses the annotations in [RdfAnnotations], declared in the [RdfAnnotations.PACKAGE] package ([RdfAnnotations.taxi]).
  */
 data class RdfImportResult(
    val code: GeneratedTaxiCode,
