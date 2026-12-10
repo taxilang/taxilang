@@ -21,6 +21,7 @@ title: next release notes
 * **core:** don't render a trailing dot for an argument reference with no path ([95fb219](https://gitlab.com/taxi-lang/taxi-lang/commit/95fb2192a6976440a40ad5d322e5d989839d4bf2))
 * **core:** write a negated expression with its ! when generating taxi ([b64e613](https://gitlab.com/taxi-lang/taxi-lang/commit/b64e613b229d296f0a786f575b3a76b25cbf663e))
 * **rdf-to-taxi:** name clashing terms after their module, not with a suffix (ORBI-73) ([fba543e](https://gitlab.com/taxi-lang/taxi-lang/commit/fba543e8059abe47105fbad192da520759c1107a))
+* **rdf:** make the taxi/rdf dependency optional, as Avro's annotations are ([69b9a1b](https://gitlab.com/taxi-lang/taxi-lang/commit/69b9a1be4d85cd4a95e70a14d6d3be9cde2df7be))
 * **schema-writer:** keep lenient enums and quotes inside strings ([6c58175](https://gitlab.com/taxi-lang/taxi-lang/commit/6c58175d51e5584cca0208effc13a9a08ac2004c))
 * **taxiql-jvm:** deliver streamed results before a stream error ([11e2d0f](https://gitlab.com/taxi-lang/taxi-lang/commit/11e2d0f8235b0d9b4b8232ca6bbbfe8fd6d58253))
 
