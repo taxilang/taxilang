@@ -33,6 +33,7 @@ title: next release notes
 * **compiler:** relationships without a fixed source or target (ORBI-73) ([508b2bc](https://gitlab.com/taxi-lang/taxi-lang/commit/508b2bcd8ecd9bcc7f7656dea45a89d490f54cee))
 * **language-server:** complete editor support for concepts, intents and relationships (ORB-1245) ([dbd0e2d](https://gitlab.com/taxi-lang/taxi-lang/commit/dbd0e2d18cd84015705b23b5c0c24dc517395941))
 * ontology primitives — concept, intent, relationship (ORB-1245) ([7b035fc](https://gitlab.com/taxi-lang/taxi-lang/commit/7b035fc699ea8c89344efcf5a072b955d1926ff8))
+* **openapi:** declare satisfies in OpenAPI specs with x-taxi-satisfies (ORBI-130) ([ba129b4](https://gitlab.com/taxi-lang/taxi-lang/commit/ba129b45977200863986fac2985c7a20c14a66b1))
 * **package-manager:** packages carry every file git tracks (ORBI-73) ([3358315](https://gitlab.com/taxi-lang/taxi-lang/commit/3358315ff343d1647be9ba3400a211ef372013a9))
 * **package-manager:** resolve the dependencies of several projects together ([b568239](https://gitlab.com/taxi-lang/taxi-lang/commit/b5682393a9ec09ff1c083dbcd68104adde1b66dd))
 * **packages:** keep converted files on disk, in the project's .taxi folder ([dae8dbd](https://gitlab.com/taxi-lang/taxi-lang/commit/dae8dbdfc37da6883b14ef421ff2999f827e9fd7))
