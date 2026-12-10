@@ -321,17 +321,14 @@ class WorkspaceAdditionalSourcesTest {
    }
 
    @Test
-   fun `a project with RDF files that doesn't depend on the package declaring their annotations has one error, on taxi conf`() {
-      val taxiConf = writeFile("taxi.conf", "name: acme/fi\nversion: 1.0.0\nadditionalSources: { \"@taxi/rdf\": \"rdf/*.ttl\" }")
+   fun `a project with RDF files that doesn't depend on the package declaring their annotations has no errors`() {
+      // As with Avro: the compiler accepts annotations it has no declaration for
+      writeFile("taxi.conf", "name: acme/fi\nversion: 1.0.0\nadditionalSources: { \"@taxi/rdf\": \"rdf/*.ttl\" }")
       writeFile("rdf/ontology.ttl", "<https://ontology.acme.example/fi/Bond> a <http://www.w3.org/2002/07/owl#Class> .")
 
       val diagnostics = loadDiagnostics()
 
-      val error = diagnostics.getValue(SourceNames.normalize(taxiConf.toUri())).single()
-      error.severity.shouldBe(DiagnosticSeverity.Error)
-      error.message.shouldContain("""Add this line to taxi.conf:
-           |  dependencies: { "taxi/rdf": "0.1.0" }""".trimMargin())
-      diagnostics.filterKeys { it != SourceNames.normalize(taxiConf.toUri()) }.values.flatten().shouldBeEmpty()
+      diagnostics.values.flatten().shouldBeEmpty()
    }
 
    private fun projectRoot(): Path = workspace.resolve("pets")
