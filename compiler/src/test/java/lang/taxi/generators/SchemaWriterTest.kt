@@ -1,5 +1,7 @@
 package lang.taxi.generators
 
+import io.kotest.assertions.withClue
+
 import com.winterbe.expekt.should
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
@@ -653,6 +655,47 @@ annotation GeneratedSource {
          Compiler(source).compile().type("Query").annotations.single().parameters["sql"].should.equal(value)
          val regenerated = Compiler(source.compileAndRegenerateSource()).compile()
          regenerated.type("Query").annotations.single().parameters["sql"].should.equal(value)
+      }
+   }
+
+   @Test
+   fun `keeps multi-line strings exactly as they were, wherever they're written`() {
+      // A line break puts the rest of the value on lines of its own, which neither indentation nor margin trimming
+      // may touch: here, a leading `|`, leading spaces and a trailing space
+      val q3 = "\"\"\""
+      val value = "SELECT *\n|  FROM invoices\n    WHERE status = 'P' "
+      val source = """
+         namespace acme {
+            annotation Sql { sql : String }
+            @Sql(sql = $q3$value$q3)
+            type Query inherits String
+            @Sql(sql = $q3$value$q3)
+            model Invoice {
+               @Sql(sql = $q3$value$q3)
+               id : Query
+            }
+            enum Status {
+               @Sql(sql = $q3$value$q3)
+               Paid
+            }
+            service Billing {
+               @Sql(sql = $q3$value$q3)
+               operation invoices() : Invoice[]
+            }
+         }
+      """.trimIndent()
+      val original = Compiler(source).compile()
+      original.type("acme.Query").annotations.single().parameters["sql"].should.equal(value)
+
+      val regenerated = Compiler(SchemaWriter().generateSchemas(listOf(original)).single()).compile()
+      mapOf(
+         "type" to regenerated.type("acme.Query").annotations,
+         "model" to regenerated.objectType("acme.Invoice").annotations,
+         "field" to regenerated.objectType("acme.Invoice").field("id").annotations,
+         "enum value" to regenerated.enumType("acme.Status").ofName("Paid").annotations,
+         "operation" to regenerated.service("acme.Billing").operation("invoices").annotations,
+      ).forEach { (on, annotations) ->
+         withClue("on a $on") { annotations.single().parameters["sql"].should.equal(value) }
       }
    }
 
