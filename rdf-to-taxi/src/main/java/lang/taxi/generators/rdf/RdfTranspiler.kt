@@ -19,16 +19,13 @@ import lang.taxi.sources.SourceCode
  * with the rest of the project.
  *
  * Each generated source is named `GeneratedFromRdf_<n>.taxi`, in the project's source directory. The annotations the
- * generated Taxi uses are declared in the [RdfAnnotations.PACKAGE] package, so a project with RDF files must depend on
- * it.
+ * generated Taxi uses are declared in the [RdfAnnotations.PACKAGE] package. As with Avro, a project needn't depend on
+ * it: the compiler accepts annotations it has no declaration for.
  *
  * For a project on disk, the lock file, holding the names this conversion gave, is returned as a state file
  * (see [TranspileResult.stateFiles]). Whoever loads the project decides whether it's written. Nothing is written here.
  *
  * Problems are returned as messages:
- * - A project with RDF files that doesn't depend on that package is an error on taxi.conf, giving the line to add.
- *   The generated Taxi is still returned. The compiler accepts annotations it has no declaration for, so leaving the
- *   package out causes no other errors.
  * - A file that can't be read is an error on that file. The files must be UTF-8: an RDF/XML file that declares
  *   another encoding is an error.
  * - Removing, renaming or changing the kind of a declaration the lock file records is an error on the lock file,
@@ -60,25 +57,10 @@ class RdfTranspiler : SourceTranspiler {
       val lockFile = import.settings.lockPath?.let { path -> StateFile(path, import.result.lock.toJson()) }
       return TranspileResult(
          generated,
-         missingAnnotationsPackage(project, import) + needsDecisionWarnings(project, import) + breakingChangesError(project, import),
+         needsDecisionWarnings(project, import) + breakingChangesError(project, import),
          stateFiles = listOfNotNull(lockFile),
          reportedWarnings = generated.associate { it.sourceName to setOf(ErrorCodes.RELATIONSHIP_WITHOUT_PARTICIPANTS.errorCode) }
       )
-   }
-
-   /**
-    * An error, placed in taxi.conf, when the project has RDF files but doesn't depend on the package declaring the
-    * annotations the generated Taxi uses. Any version of the package will do.
-    */
-   private fun missingAnnotationsPackage(project: TaxiPackageProject, import: RdfProjectImport): List<CompilationMessage> {
-      if (import.files.isEmpty() || RdfAnnotations.PACKAGE in project.dependencies) {
-         return emptyList()
-      }
-      return listOf(project.projectMessage(
-         "This project has RDF files, so it needs the ${RdfAnnotations.PACKAGE} package, which declares the annotations " +
-            "on the Taxi converted from them. Add this line to taxi.conf:\n" +
-            "  dependencies: { \"${RdfAnnotations.PACKAGE}\": \"${RdfAnnotations.PACKAGE_VERSION}\" }"
-      ))
    }
 
    private fun needsDecisionWarnings(project: TaxiPackageProject, import: RdfProjectImport): List<CompilationMessage> {

@@ -1,5 +1,6 @@
 package lang.taxi.generators.rdf
 
+import kotlin.io.path.readText
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
@@ -103,40 +104,23 @@ class RdfTranspilerSpec : DescribeSpec({
       sources.stateFiles.map { it.path } shouldBe listOf(projectRoot.resolve("rdf/${NameLock.FILE_NAME}"))
    }
 
-   describe("without the package declaring the annotations as a dependency") {
-      it("is one error, in taxi.conf, giving the line to add") {
-         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = null)
+   it("compiles a project that doesn't depend on the package declaring the annotations, as Avro's needn't") {
+      val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = null)
 
-         val error = TaxiSourcesLoader.loadPackage(projectRoot).messages.single()
-         error.severity shouldBe Severity.ERROR
-         error.sourceName shouldBe SourceNames.normalize(projectRoot.resolve("taxi.conf").toUri())
-         (error.line to error.char) shouldBe (1 to 0)
-         error.detailMessage shouldBe """
-            This project has RDF files, so it needs the taxi/rdf package, which declares the annotations on the Taxi converted from them. Add this line to taxi.conf:
-              dependencies: { "taxi/rdf": "0.1.0" }
-         """.trimIndent()
-      }
+      val (messages, document) = Compiler(TaxiSourcesLoader.loadPackage(projectRoot)).compileWithMessages()
 
-      it("gives no other error when the project is compiled, as the compiler accepts annotations it has no declaration for") {
-         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = null)
-
-         val (messages, _) = Compiler(TaxiSourcesLoader.loadPackage(projectRoot)).compileWithMessages()
-
-         messages.single().detailMessage shouldStartWith "This project has RDF files, so it needs the taxi/rdf package"
-      }
-
-      it("is no error for a project whose RDF patterns match no files") {
-         val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = null)
-         projectRoot.resolve("rdf/ontology.ttl").deleteExisting()
-
-         TaxiSourcesLoader.loadPackage(projectRoot).messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
-      }
+      messages.filter { it.severity == Severity.ERROR } shouldBe emptyList()
+      document.containsType("acme.fi.Bond") shouldBe true
    }
 
    it("accepts any version of the package declaring the annotations") {
       val projectRoot = rdfProject("acme/fi", "acme.fi", "fi:Bond a owl:Class .", annotationsVersion = "9.9.9")
 
       TaxiSourcesLoader.loadPackage(projectRoot).messages shouldBe emptyList()
+   }
+
+   it("ships the package's declarations, for a host to compile alongside the projects it loads") {
+      RdfAnnotations.taxi shouldBe rdfAnnotationsPackage.resolve("src/rdf.taxi").readText()
    }
 
    it("names the package declaring the annotations, at its latest version, as its taxi.conf does") {

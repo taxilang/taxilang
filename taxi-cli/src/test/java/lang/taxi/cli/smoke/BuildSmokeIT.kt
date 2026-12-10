@@ -283,18 +283,9 @@ class BuildSmokeIT {
    }
 
    @Test
-   fun `fails when a project with RDF files doesn't depend on the package declaring their annotations`(cli: TaxiCli) {
+   fun `builds a project with RDF files that doesn't depend on the package declaring their annotations`(cli: TaxiCli) {
+      // As with Avro: the compiler accepts annotations it has no declaration for
       val project = rdfProject(cli, "fi:Bond a owl:Class .", dependencies = "")
-      val result = cli.taxi("build", dir = project).shouldFail(1)
-      result.stderr.shouldContain(
-         "taxi.conf:1:1: error: This project has RDF files, so it needs the taxi/rdf package, which declares the " +
-            "annotations on the Taxi converted from them. Add this line to taxi.conf:\n" +
-            "  ${RdfAnnotationsPackage.DEPENDENCY}"
-      )
-      result.stderr.trim().lines().last().shouldBe("Build failed: 1 error")
-
-      RdfAnnotationsPackage.installFor(cli)
-      project.resolve("taxi.conf").writeText(project.resolve("taxi.conf").text() + "\n" + RdfAnnotationsPackage.DEPENDENCY)
       cli.taxi("build", dir = project).shouldSucceed().stdout.shouldContain("Compilation succeeded")
    }
 

@@ -341,6 +341,12 @@ What was built:
   leaving the package out causes no other errors, and the project's own Taxi that uses the converted types still
   compiles.
 
+> [!NOTE] Relaxed for now
+> The dependency is optional, as Avro's would be: a project with RDF files and no `taxi/rdf` dependency builds,
+> since the compiler accepts annotations it has no declaration for. Until `taxi/rdf` is published, requiring it
+> stopped such projects loading anywhere they couldn't install it (Orbital, build servers). `rdf-to-taxi` ships the
+> package's `rdf.taxi` as `RdfAnnotations.taxi`, so Orbital can compile the declarations once, as it does Avro's.
+
 Still open:
 
 - The name `taxi/rdf` is provisional. It's one constant in `rdf-to-taxi` (`RdfAnnotations.PACKAGE`), so it's
