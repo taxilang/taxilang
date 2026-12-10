@@ -10,6 +10,7 @@ import lang.taxi.services.*
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.*
 import lang.taxi.types.Annotation
+import lang.taxi.utils.asTaxiStringLiteral
 import org.http4k.appendIfNotBlank
 
 typealias AnnotationFilter = (Annotatable, Annotation) -> Boolean
@@ -82,7 +83,7 @@ open class SchemaWriter(
       docs: List<TaxiDocument>,
       importLocation: ImportLocation = ImportLocation.CollectImports
    ): List<String> {
-      return docs.flatMap { generateSchema(it, importLocation) }
+      return docs.flatMap { generateSchema(it, importLocation) }.map { it.withLiteralLineBreaks() }
    }
 
    /**
@@ -92,6 +93,7 @@ open class SchemaWriter(
    fun generateTaxi(type: Type): String {
       return generateTaxiForTypes(listOf(type), type.toQualifiedName().namespace, schemaNames = null)
          .single()
+         .withLiteralLineBreaks()
    }
 
    private fun generateSchema(doc: TaxiDocument, importLocation: ImportLocation): List<String> {
@@ -254,7 +256,7 @@ $operations
                "@${annotation.qualifiedName}($annotationParams)"
             }
          }.joinToString("\n")
-      val formats = declaredFormats.joinToString("\n") { "@Format(\"$it\") " }
+      val formats = declaredFormats.joinToString("\n") { "@Format(${it.asWritableLiteral()}) " }
       return (annotations + "\n" + formats).trim()
    }
 
@@ -429,7 +431,7 @@ $body
          // We just output the inheritence, as all the values come from the base typpe
          return buildString {
             appendLine(enumDocs)
-            appendLine("""${generateAnnotations(type).appendNewlineIfNotEmpty()} enum ${type.toQualifiedName().typeName}${getInheritanceString(type, currentNamespace)}""")
+            appendLine("""${generateAnnotations(type).appendNewlineIfNotEmpty()} ${enumKeyword(type)} ${type.toQualifiedName().typeName}${getInheritanceString(type, currentNamespace)}""")
          }.trimEmptyLinesOutsideDocs()
       }
 
@@ -448,7 +450,7 @@ $body
 ${generateAnnotations(enumValue)} ${enumValue.name.reservedWordEscaped()}$enumValueDeclaration${synonymDeclaration}""".trim().trimEmptyLinesOutsideDocs()
       }.joinToString(",\n").prependIndent()
       return """$enumDocs
-${generateAnnotations(type).appendNewlineIfNotEmpty()} enum ${type.toQualifiedName().typeName} {
+${generateAnnotations(type).appendNewlineIfNotEmpty()} ${enumKeyword(type)} ${type.toQualifiedName().typeName} {
 $enumValueDeclarations
 }
         """.trimEmptyLinesOutsideDocs()
@@ -566,8 +568,8 @@ $enumValueDeclarations
 
    private fun writeFormat(formats: List<String>?, offset: Int?): String {
       return when {
-         formats != null && offset != null -> """@format = [${formats.joinToString(", ") { """"$it"""" }}] @offset = $offset"""
-         formats != null -> formats.joinToString(", ") { """@format = "$it"""" }
+         formats != null && offset != null -> """@format = [${formats.joinToString(", ") { it.asWritableLiteral() }}] @offset = $offset"""
+         formats != null -> formats.joinToString(", ") { "@format = ${it.asWritableLiteral()}" }
          offset != null -> """@offset = $offset"""
          else -> ""
       }
@@ -614,10 +616,31 @@ private fun String.trimEmptyLinesOutsideDocs(): String {
       .joinToString("\n")
 }
 
+private fun enumKeyword(type: EnumType): String = if (type.isLenient) "lenient enum" else "enum"
+
 private fun Any.inQuotesIfNeeded(): String {
    return when (this) {
       is Boolean -> this.toString()
       is Number -> this.toString()
-      else -> "\"${this}\""
+      else -> this.toString().asWritableLiteral()
    }
 }
+
+/*
+ * A string literal's line breaks are part of its value, but the writer assembles and formats source line by line
+ * (trimMargin, prependIndent, SourceFormatter), which would re-indent the literal's later lines or strip a leading
+ * `|` from them.  So while the source is assembled, a literal's line breaks are held as private-use characters, and
+ * put back once it's finished.
+ */
+private const val LITERAL_LF = '\uE000'
+private const val LITERAL_CR = '\uE001'
+
+private fun String.asWritableLiteral(): String {
+   require(LITERAL_LF !in this && LITERAL_CR !in this) {
+      "Can't write this as a Taxi string literal: it contains a character (U+E000 or U+E001) the writer reserves: $this"
+   }
+   return asTaxiStringLiteral().replace('\n', LITERAL_LF).replace('\r', LITERAL_CR)
+}
+
+private fun String.withLiteralLineBreaks(): String = replace(LITERAL_LF, '\n').replace(LITERAL_CR, '\r')
+

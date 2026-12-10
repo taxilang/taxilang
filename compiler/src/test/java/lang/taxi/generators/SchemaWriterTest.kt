@@ -1,5 +1,7 @@
 package lang.taxi.generators
 
+import io.kotest.assertions.withClue
+
 import com.winterbe.expekt.should
 import lang.taxi.Compiler
 import lang.taxi.messages.Severity
@@ -600,6 +602,114 @@ annotation GeneratedSource {
       val regenerated = Compiler(SchemaWriter().generateSchemas(listOf(schema))[0]).compile()
       regenerated.concept("acme.Bond").typeDoc.should.equal(docs)
       regenerated.concept("acme.Bond").members.single().typeDoc.should.equal("The coupon.\n\n    coupon = 5")
+   }
+
+   @Test
+   fun `keeps lenient on enums`() {
+      val source = """
+         namespace acme {
+            lenient enum Country { US, GB }
+            lenient enum CountryName {
+               UnitedKingdom("United Kingdom") synonym of Country.GB
+            }
+            enum Strict { A }
+         }
+      """.trimIndent()
+      val regenerated = Compiler(source.compileAndRegenerateSource()).compile()
+      regenerated.enumType("acme.Country").isLenient.should.be.`true`
+      regenerated.enumType("acme.CountryName").isLenient.should.be.`true`
+      regenerated.enumType("acme.Strict").isLenient.should.be.`false`
+   }
+
+   @Test
+   fun `keeps lenient on an enum that inherits another`() {
+      val source = """
+         namespace acme {
+            enum Country { US, GB }
+            lenient enum CountryCode inherits Country
+         }
+      """.trimIndent()
+      val regenerated = Compiler(source.compileAndRegenerateSource()).compile()
+      regenerated.enumType("acme.CountryCode").isLenient.should.be.`true`
+   }
+
+   @Test
+   fun `quotes annotation strings so that quotes, line breaks and backslashes inside them survive`() {
+      // Taxi strings don't process backslash escapes, so the writer chooses the quotes from the content.
+      // Each source holds the value written the only way Taxi can read it back.
+      val q3 = "\"\"\""
+      val sourcesByValue = mapOf(
+         "no quotes" to "\"no quotes\"",
+         "has \"double\" quotes" to "'has \"double\" quotes'",
+         "has 'single' quotes" to "\"has 'single' quotes\"",
+         "FROM \"Billing\".invoices WHERE status = 'P'" to "${q3}FROM \"Billing\".invoices WHERE status = 'P'$q3",
+         "SELECT *\nFROM invoices" to "${q3}SELECT *\nFROM invoices$q3",
+         "C:\\data\\" to "${q3}C:\\data\\$q3",
+      )
+      sourcesByValue.forEach { (value, literal) ->
+         val source = """
+            annotation Sql { sql : String }
+            @Sql(sql = $literal)
+            type Query inherits String
+         """.trimIndent()
+         Compiler(source).compile().type("Query").annotations.single().parameters["sql"].should.equal(value)
+         val regenerated = Compiler(source.compileAndRegenerateSource()).compile()
+         regenerated.type("Query").annotations.single().parameters["sql"].should.equal(value)
+      }
+   }
+
+   @Test
+   fun `keeps multi-line strings exactly as they were, wherever they're written`() {
+      // A line break puts the rest of the value on lines of its own, which neither indentation nor margin trimming
+      // may touch: here, a leading `|`, leading spaces and a trailing space
+      val q3 = "\"\"\""
+      val value = "SELECT *\n|  FROM invoices\n    WHERE status = 'P' "
+      val source = """
+         namespace acme {
+            annotation Sql { sql : String }
+            @Sql(sql = $q3$value$q3)
+            type Query inherits String
+            @Sql(sql = $q3$value$q3)
+            model Invoice {
+               @Sql(sql = $q3$value$q3)
+               id : Query
+            }
+            enum Status {
+               @Sql(sql = $q3$value$q3)
+               Paid
+            }
+            service Billing {
+               @Sql(sql = $q3$value$q3)
+               operation invoices() : Invoice[]
+            }
+         }
+      """.trimIndent()
+      val original = Compiler(source).compile()
+      original.type("acme.Query").annotations.single().parameters["sql"].should.equal(value)
+
+      val regenerated = Compiler(SchemaWriter().generateSchemas(listOf(original)).single()).compile()
+      mapOf(
+         "type" to regenerated.type("acme.Query").annotations,
+         "model" to regenerated.objectType("acme.Invoice").annotations,
+         "field" to regenerated.objectType("acme.Invoice").field("id").annotations,
+         "enum value" to regenerated.enumType("acme.Status").ofName("Paid").annotations,
+         "operation" to regenerated.service("acme.Billing").operation("invoices").annotations,
+      ).forEach { (on, annotations) ->
+         withClue("on a $on") { annotations.single().parameters["sql"].should.equal(value) }
+      }
+   }
+
+   @Test
+   fun `quotes enum values so that any quotes inside them survive`() {
+      val source = """
+         enum Country {
+            CotedIvoire("Côte d'Ivoire"),
+            Quoted('a "quoted" value')
+         }
+      """.trimIndent()
+      val regenerated = Compiler(source.compileAndRegenerateSource()).compile()
+      regenerated.enumType("Country").ofName("CotedIvoire").value.should.equal("Côte d'Ivoire")
+      regenerated.enumType("Country").ofName("Quoted").value.should.equal("a \"quoted\" value")
    }
 
 }
