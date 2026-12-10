@@ -16,10 +16,12 @@ import lang.taxi.annotations.HttpQueryVariable
 import lang.taxi.annotations.HttpRequestBody
 import lang.taxi.generators.Logger
 import lang.taxi.generators.MemberRef
+import lang.taxi.generators.NamingUtils
 import lang.taxi.generators.NamingUtils.replaceIllegalCharacters
 import lang.taxi.generators.SchemaMetadataAnnotations
 import lang.taxi.generators.openApi.OpenApiSourceDocument
 import lang.taxi.generators.openApi.OperationIdProvider
+import lang.taxi.ontology.Intent
 import lang.taxi.services.Service
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.types.*
@@ -34,6 +36,8 @@ import lang.taxi.types.Annotation
  * writes itself. Those - `@HttpOperation`, `@PathVariable` and the like - say how the
  * operation is called, so a declared annotation can't replace them: it's left out, with a
  * warning.
+ *
+ * Intents declared with `x-taxi-satisfies` on an operation are added to its `satisfies` list.
  */
 class OpenApiServiceMapper(
    private val openAPI: OpenAPI,
@@ -92,10 +96,11 @@ class OpenApiServiceMapper(
       url: String
    ): lang.taxi.services.Operation {
       val operationId = OperationIdProvider.getOperationId(openApiOperation, url, method)
+      val operationDeclaredOn = "operation $operationId (${method.name} $pathMapping)"
       val annotations = withDeclaredAnnotations(
          generated = listOf(HttpOperation(method = method.name, url = url)).toAnnotations(),
          extensions = openApiOperation.extensions,
-         declaredOn = "operation $operationId (${method.name} $pathMapping)"
+         declaredOn = operationDeclaredOn
       )
       val operationPath = OpenApiPointers.operation(pathMapping, method)
       locate(MemberRef.OperationRef(serviceName, operationId), operationPath)
@@ -164,8 +169,19 @@ class OpenApiServiceMapper(
          returnType,
          listOf(CompilationUnit.unspecified()),
          typeDoc = openApiOperation.description,
+         satisfiedIntents = satisfiedIntents(openApiOperation, operationDeclaredOn)
       )
    }
+
+   /**
+    * The intents an operation declares it satisfies with `x-taxi-satisfies`.
+    * eg: `x-taxi-satisfies: demo.SubmitBondOrder` generates `operation submitOrder(...): OrderAcknowledgement satisfies demo.SubmitBondOrder`.
+    * Whether each name is an intent is checked when the generated Taxi is compiled.
+    */
+   private fun satisfiedIntents(openApiOperation: Operation, declaredOn: String): List<Intent> =
+      taxiSatisfies(openApiOperation.extensions, declaredOn, logger).map { declared ->
+         Intent.undefined(NamingUtils.qualifyTypeNameIfRaw(declared, typeGenerator.defaultNamespace).fullyQualifiedName)
+      }
 
    private fun getReturnType(
       openApiOperation: Operation,
