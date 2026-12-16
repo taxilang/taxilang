@@ -692,9 +692,9 @@ publish-maven-central:
       DOCKER_TLS_CERTDIR: ""
       DOCKER_DRIVER: overlay2
       MAVEN_GPG_PASSPHRASE: $GPG_PASSPHRASE
-      # Temporarily off while we get npm and plugin publishing working, so re-tagging a release
-      # doesn't try to republish it to Maven Central. Set back to "true" before releasing 1.74.0.
-      PUBLISH_TO_MAVEN_CENTRAL: "false"
+      # Set to "false" to build the artifacts without publishing them, eg when re-tagging a release
+      # that is already on Maven Central (it won't accept the same version twice).
+      PUBLISH_TO_MAVEN_CENTRAL: "true"
    only:
       - tags
    artifacts:
