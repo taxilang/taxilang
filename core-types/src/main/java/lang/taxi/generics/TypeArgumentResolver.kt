@@ -116,6 +116,10 @@ object TypeArgumentResolver {
       // ie: (t:T, a:A) -> A
       // Historically, we didn't allow one - but that was wrong.
       val expressionParameterTypes = providedInputAccessor.inputs.map { it.type }
+      // A callback that's passed one value can take several inputs, all drawn from that value
+      // (see LambdaExpression.argumentIndexFor), so the inputs don't line up with the callback's
+      // parameters. Resolve from the lambda's return type instead.
+      if (lambdaParameterTypes.size != expressionParameterTypes.size) return null
       val result = resolveTypeArgumentFromInputTypes(typeArgument, lambdaParameterTypes, expressionParameterTypes)
       return result
    }

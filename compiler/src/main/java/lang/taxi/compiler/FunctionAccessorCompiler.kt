@@ -11,6 +11,7 @@ import lang.taxi.TaxiParser.ArgumentContext
 import lang.taxi.accessors.Accessor
 import lang.taxi.accessors.LiteralAccessor
 import lang.taxi.expressions.Expression
+import lang.taxi.expressions.LambdaExpression
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.findNamespace
 import lang.taxi.functions.Function
@@ -21,6 +22,7 @@ import lang.taxi.source
 import lang.taxi.text
 import lang.taxi.toCompilationUnit
 import lang.taxi.types.FieldReferenceSelector
+import lang.taxi.types.LambdaExpressionType
 import lang.taxi.types.PrimitiveType
 import lang.taxi.types.StreamType
 import lang.taxi.types.Type
@@ -139,7 +141,10 @@ class FunctionAccessorCompiler(
                      listOf(unwrappedReceiver) + parameters.drop(1)
                   } else parameters
                   buildAndResolveTypeArgumentsOrError(function, allParams, targetType, context)
-
+                     .flatMap { accessor ->
+                        val lambdaErrors = lambdaInputErrors(accessor, arguments, receiver != null)
+                        if (lambdaErrors.isEmpty()) accessor.right() else lambdaErrors.left()
+                     }
                }
             }
          }
@@ -240,6 +245,52 @@ class FunctionAccessorCompiler(
             argumentInputContext
          ) { parameterAccessor }
       }
+   }
+
+   /**
+    * Checks each lambda argument's inputs against the values the function passes it, once generic types
+    * are resolved. Each input is drawn from one of those values ([LambdaExpression.argumentIndexFor]), so:
+    *  - unless the function passes exactly one value, it needs one input per value;
+    *  - an input can't be drawn from a primitive value unless it's that value's type (or a supertype of it),
+    *    as a primitive has no fields and nothing is discovered from it.
+    * When the value is a model, the input might be one of its fields or be discovered from it, so it isn't checked.
+    */
+   private fun lambdaInputErrors(
+      accessor: FunctionAccessor,
+      arguments: List<ArgumentContext>,
+      hasReceiver: Boolean
+   ): List<CompilationError> {
+      val functionName = accessor.function.toQualifiedName().typeName
+      return accessor.function.parameters.flatMapIndexed { index, parameter ->
+         val callback = parameter.type as? LambdaExpressionType ?: return@flatMapIndexed emptyList()
+         val lambda = accessor.inputs.getOrNull(index) as? LambdaExpression ?: return@flatMapIndexed emptyList()
+         val argumentContext = arguments.getOrNull(if (hasReceiver) index - 1 else index)
+            ?: return@flatMapIndexed emptyList()
+         val compilationUnit = argumentContext.toCompilationUnit()
+         val passed = callback.parameterTypes
+         if (passed.size != 1 && lambda.inputs.size != passed.size) {
+            return@flatMapIndexed listOf(
+               CompilationError(
+                  compilationUnit,
+                  "$functionName passes ${passed.size} values (${passed.joinToString { it.toQualifiedName().typeName }}), so this lambda needs ${passed.size} inputs, but it has ${lambda.inputs.size}"
+               )
+            )
+         }
+         val notDrawable = lambda.inputs.mapIndexedNotNull { inputIndex, input ->
+            val argumentType = passed[lambda.argumentIndexFor(inputIndex, passed.size)]
+            if (canBeDrawnFrom(argumentType, input.type)) null else CompilationError(
+               compilationUnit,
+               "${input.type.toQualifiedName().typeName} can't come from the ${argumentType.toQualifiedName().typeName} that $functionName passes this input"
+            )
+         }
+         notDrawable
+      }
+   }
+
+   private fun canBeDrawnFrom(argumentType: Type, inputType: Type): Boolean {
+      // Not isAssignableTo: that lets a naked primitive be assigned to its semantic subtypes (Int -> StockLevel)
+      if (argumentType !is PrimitiveType || argumentType == PrimitiveType.ANY) return true
+      return argumentType.inheritsFrom(inputType)
    }
 
    internal fun buildFunctionAccessor(
