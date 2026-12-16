@@ -140,9 +140,9 @@ class FunctionAccessorCompiler(
                      // Use the unwrappedReceiver, but ignore the resolved parameter (which is also the receiver)
                      listOf(unwrappedReceiver) + parameters.drop(1)
                   } else parameters
-                  buildAndResolveTypeArgumentsOrError(function, allParams, targetType, context)
+                  buildAndResolveTypeArgumentsOrError(function, setLambdaArgumentIndexes(function, allParams), targetType, context)
                      .flatMap { accessor ->
-                        val lambdaErrors = lambdaInputErrors(accessor, arguments, receiver != null)
+                        val lambdaErrors = checkLambdaInputs(accessor, arguments, receiver != null)
                         if (lambdaErrors.isEmpty()) accessor.right() else lambdaErrors.left()
                      }
                }
@@ -248,14 +248,29 @@ class FunctionAccessorCompiler(
    }
 
    /**
-    * Checks each lambda argument's inputs against the values the function passes it, once generic types
-    * are resolved. Each input is drawn from one of those values ([LambdaExpression.argumentIndexFor]), so:
-    *  - unless the function passes exactly one value, it needs one input per value;
-    *  - an input can't be drawn from a primitive value unless it's that value's type (or a supertype of it),
-    *    as a primitive has no fields and nothing is discovered from it.
-    * When the value is a model, the input might be one of its fields or be discovered from it, so it isn't checked.
+    * Sets which value each lambda input takes, among the values the function passes the lambda.
+    * When the function passes one value (eg `filter`, `sum` and `map` pass the element), every input takes it:
+    * `sum((Price, StockLevel) -> Price * StockLevel)` reads both from the element.
+    * Otherwise input n takes value n, which is the default.
     */
-   private fun lambdaInputErrors(
+   private fun setLambdaArgumentIndexes(function: Function, inputs: List<Accessor>): List<Accessor> {
+      return inputs.mapIndexed { index, input ->
+         val callback = function.parameters.getOrNull(index)?.type as? LambdaExpressionType
+         if (input is LambdaExpression && callback?.parameterTypes?.size == 1) {
+            input.copy(argumentIndexes = input.inputs.map { 0 })
+         } else input
+      }
+   }
+
+   /**
+    * Checks each lambda argument's inputs against the values the function passes it, once generic types
+    * are resolved:
+    *  - unless the function passes exactly one value, the lambda needs one input per value;
+    *  - an input that takes a bare primitive value (`Int`, `String`...) must be assignable from it. Otherwise
+    *    the input can never have a value: a bare primitive holds no other values, and no search starts from one.
+    * Any other value might hold the input's type, or lead to it through a search, so it's left to runtime.
+    */
+   private fun checkLambdaInputs(
       accessor: FunctionAccessor,
       arguments: List<ArgumentContext>,
       hasReceiver: Boolean
@@ -276,21 +291,24 @@ class FunctionAccessorCompiler(
                )
             )
          }
-         val notDrawable = lambda.inputs.mapIndexedNotNull { inputIndex, input ->
-            val argumentType = passed[lambda.argumentIndexFor(inputIndex, passed.size)]
-            if (canBeDrawnFrom(argumentType, input.type)) null else CompilationError(
-               compilationUnit,
-               "${input.type.toQualifiedName().typeName} can't come from the ${argumentType.toQualifiedName().typeName} that $functionName passes this input"
-            )
+         lambda.inputs.mapIndexedNotNull { inputIndex, input ->
+            val argumentIndex = lambda.argumentIndexes[inputIndex]
+            val valueType = passed[argumentIndex]
+            if (canNeverHaveAValue(input.type, valueType)) {
+               val inputType = input.type.toQualifiedName().typeName
+               val valueTypeName = valueType.toQualifiedName().typeName
+               CompilationError(
+                  compilationUnit,
+                  "Input $inputType can never have a value: $functionName passes $valueTypeName${if (passed.size == 1) "" else " as value ${argumentIndex + 1}"}, which isn't assignable to $inputType and holds no other values"
+               )
+            } else null
          }
-         notDrawable
       }
    }
 
-   private fun canBeDrawnFrom(argumentType: Type, inputType: Type): Boolean {
-      // Not isAssignableTo: that lets a naked primitive be assigned to its semantic subtypes (Int -> StockLevel)
-      if (argumentType !is PrimitiveType || argumentType == PrimitiveType.ANY) return true
-      return argumentType.inheritsFrom(inputType)
+   private fun canNeverHaveAValue(inputType: Type, valueType: Type): Boolean {
+      val isBarePrimitive = valueType is PrimitiveType && valueType != PrimitiveType.ANY
+      return isBarePrimitive && !valueType.isAssignableTo(inputType)
    }
 
    internal fun buildFunctionAccessor(

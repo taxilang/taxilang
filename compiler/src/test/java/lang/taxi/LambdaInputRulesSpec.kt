@@ -1,13 +1,17 @@
 package lang.taxi
 
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.types.shouldBeInstanceOf
+import lang.taxi.expressions.ExtensionFunctionExpression
+import lang.taxi.expressions.LambdaExpression
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.string.shouldContain
 
 /**
- * A lambda's inputs are checked against the values the function passes it.
- * See LambdaExpression.argumentIndexFor.
+ * A lambda's inputs are checked against the values the function passes it,
+ * and each input records which of those values it takes (LambdaExpression.argumentIndexes).
  */
 class LambdaInputRulesSpec : DescribeSpec({
    val schema = """
@@ -34,13 +38,30 @@ class LambdaInputRulesSpec : DescribeSpec({
       errorsFor(this).map { it.detailMessage }.shouldBeEmpty()
    }
 
+   fun lambdaIn(field: String): LambdaExpression {
+      val (_, query) = schema.compiledWithQuery("find { InventoryReport[] } as { $field }")
+      val expression = query.projectedObjectType!!.field("result").accessor.shouldBeInstanceOf<ExtensionFunctionExpression>()
+      return expression.functionExpression.function.inputs.filterIsInstance<LambdaExpression>().single()
+   }
+
    fun String.shouldFailWith(vararg fragments: String) {
       val errors = errorsFor(this)
       errors.shouldHaveSize(1)
       fragments.forEach { errors.single().detailMessage.shouldContain(it) }
    }
 
-   describe("one-argument callbacks take any number of inputs (R-04)") {
+   describe("which value each input takes") {
+      it("every input takes the one value sum passes") {
+         lambdaIn("result: TotalValue = InventoryReport[].sum((Price, StockLevel) -> Price * StockLevel)")
+            .argumentIndexes.shouldContainExactly(0, 0)
+      }
+      it("each input takes the value in its position when fold passes several") {
+         lambdaIn("result: Int = InventoryReport[].fold(0, (item: InventoryReport, count: Int) -> count + 1)")
+            .argumentIndexes.shouldContainExactly(0, 1)
+      }
+   }
+
+   describe("functions that pass one value") {
       it("sum with two inputs into a typed field") {
          "find { total: TotalValue = InventoryReport[].sum((Price, StockLevel) -> Price * StockLevel) }".shouldCompile()
       }
@@ -50,56 +71,68 @@ class LambdaInputRulesSpec : DescribeSpec({
       it("map with two inputs") {
          "find { InventoryReport[].map((Price, StockLevel) -> Price * StockLevel) }".shouldCompile()
       }
-      it("filter with one input drawn from the element") {
+      it("an input the element holds") {
          "find { InventoryReport[].filter((StockLevel) -> StockLevel > 20) }".shouldCompile()
+      }
+      it("an input that may be found from the element") {
+         "find { InventoryReport[].filter((TotalValue) -> TotalValue > 20) }".shouldCompile()
+      }
+      it("an input of the primitive element's type") {
+         "find { Int[].filter((Int) -> Int > 2) }".shouldCompile()
+      }
+      it("an input a primitive element is assignable to") {
+         "find { Int[].filter((StockLevel) -> StockLevel > 2) }".shouldCompile()
+      }
+      it("an input a primitive element isn't assignable to is an error") {
+         "find { Int[].filter((ProductName) -> ProductName == 'a') }"
+            .shouldFailWith("Input ProductName can never have a value: filter passes Int, which isn't assignable to ProductName and holds no other values")
       }
    }
 
-   describe("two-argument callbacks (R-06)") {
-      it("fold with one input per argument") {
+   describe("functions that pass several values") {
+      it("one input per value") {
          "find { InventoryReport[].fold(0, (InventoryReport, Int) -> Int + 1) }".shouldCompile()
       }
-      it("fold with named inputs") {
+      it("named inputs") {
          "find { InventoryReport[].fold(0, (item: InventoryReport, count: Int) -> count + 1) }".shouldCompile()
       }
-      it("fold with too few inputs is an error") {
+      it("too few inputs is an error") {
          "find { InventoryReport[].fold(0, (InventoryReport) -> StockLevel + 1) }".shouldFailWith("fold passes 2 values", "needs 2 inputs, but it has 1")
       }
-      it("fold with too many inputs is an error") {
+      it("too many inputs is an error") {
          "find { InventoryReport[].fold(0, (InventoryReport, Int, Price) -> Int + 1) }".shouldFailWith("fold passes 2 values", "needs 2 inputs, but it has 3")
       }
-      it("an input that can't come from a primitive argument is an error") {
-         "find { InventoryReport[].fold(0, (InventoryReport, StockLevel) -> StockLevel + 1) }".shouldFailWith("StockLevel can't come from the Int that fold passes this input")
+      it("an accumulator that's assignable to the input") {
+         "find { InventoryReport[].fold(0, (item: InventoryReport, count: StockLevel) -> count + 1) }".shouldCompile()
       }
-      it("an input drawn from a model argument compiles") {
+      it("an accumulator that isn't assignable to the input is an error") {
+         "find { InventoryReport[].fold(0, (item: InventoryReport, name: ProductName) -> name) }"
+            .shouldFailWith("Input ProductName can never have a value: fold passes Int as value 2, which isn't assignable to ProductName")
+      }
+      it("an Int accumulator isn't assignable to a Decimal") {
+         "find { InventoryReport[].fold(0, (item: InventoryReport, total: Decimal) -> total + item.UnitCost) }"
+            .shouldFailWith("Input Decimal can never have a value: fold passes Int as value 2")
+      }
+      it("a Decimal accumulator with a Decimal initial value") {
+         "find { InventoryReport[].fold(0.0, (item: InventoryReport, total: Decimal) -> total + item.UnitCost) }".shouldCompile()
+      }
+      it("an input that may be found from a model value") {
          "find { InventoryReport[].fold(0, (ProductName, Int) -> Int + 1) }".shouldCompile()
       }
+   }
+
+   describe("inputs of the same type") {
       it("two unnamed inputs of the same type is an error") {
          "find { Int[].reduce((Int, Int) -> Int + Int) }".shouldFailWith("Name them")
       }
-      it("two named inputs of the same type compiles") {
+      it("two named inputs of the same type") {
          "find { Int[].reduce((a: Int, b: Int) -> a + b) }".shouldCompile()
       }
-      it("a Decimal accumulator needs a Decimal initial value") {
-         "find { InventoryReport[].fold(0.0, (item: InventoryReport, total: Decimal) -> total + item.UnitCost) }".shouldCompile()
-      }
-      it("an Int accumulator can't be read as a Decimal") {
-         "find { InventoryReport[].fold(0, (item: InventoryReport, total: Decimal) -> total + item.UnitCost) }".shouldFailWith("Decimal can't come from the Int")
-      }
-      it("two named inputs of the same type compiles when the lambda is in parentheses") {
+      it("two named inputs of the same type, in parentheses") {
          "find { Int[].reduce(((a: Int, b: Int) -> a + b)) }".shouldCompile()
       }
-      it("a Decimal accumulator can't be read as an Int") {
-         "find { InventoryReport[].fold(0.5, (item: InventoryReport, total: Int) -> total + 1) }".shouldFailWith("Int can't come from the Decimal")
-      }
-   }
-
-   describe("one-argument callbacks over primitives") {
-      it("an input that's the element's type compiles") {
-         "find { Int[].filter((Int) -> Int > 2) }".shouldCompile()
-      }
-      it("an input that can't come from a primitive element is an error") {
-         "find { Int[].filter((StockLevel) -> StockLevel > 2) }".shouldFailWith("StockLevel can't come from the Int that filter passes this input")
+      it("two unnamed arrays of different member types") {
+         "find { InventoryReport[].fold(Int[], (InventoryReport, Int[]) -> Int[]) }".shouldCompile()
       }
    }
 

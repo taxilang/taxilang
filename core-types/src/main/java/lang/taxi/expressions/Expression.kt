@@ -39,7 +39,12 @@ abstract class Expression : Compiled, TaxiStatementGenerator, Accessor {
 data class LambdaExpression(
    val inputs: List<Argument>,
    val expression: Expression,
-   override val compilationUnits: List<CompilationUnit>
+   override val compilationUnits: List<CompilationUnit>,
+   /**
+    * For each input, the index of the value it takes, among the values the calling function passes the lambda.
+    * The compiler sets this when the lambda is passed to a function. By default, input n takes value n.
+    */
+   val argumentIndexes: List<Int> = inputs.indices.toList()
 ) : Expression() {
    override val returnType: Type = expression.returnType
 
@@ -51,17 +56,6 @@ data class LambdaExpression(
    } else {
       inputs
    }
-
-   /**
-    * Which of the values a function passes this lambda the input at [inputIndex] is drawn from.
-    *
-    * A function that passes one value (eg `filter`, `sum`, `map` pass the element) passes it to every input:
-    * `(Price, StockLevel) -> Price * StockLevel` reads both from the element. A function that passes
-    * several values (eg `fold` passes the element and the accumulator) passes one to each input, in order.
-    *
-    * The compiler checks lambdas against this, and the engine binds inputs with it.
-    */
-   fun argumentIndexFor(inputIndex: Int, argumentCount: Int): Int = if (argumentCount == 1) 0 else inputIndex
 }
 
 /**

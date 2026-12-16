@@ -342,14 +342,14 @@ class ExpressionCompiler(
    /**
     * Two unnamed inputs of the same type, eg `(Int, Int) -> Int + Int`, can't be told apart in the body.
     */
-   private fun unnamedInputsOfOneTypeErrors(
+   private fun checkSameTypedInputsAreNamed(
       lambdaExpression: ExpressionGroupContext,
       inputs: List<ProjectionFunctionScope>
    ): List<CompilationError> {
       val declaredInputs = lambdaExpression.expressionInputs().expressionInput()
       return inputs
          .filterIndexed { index, _ -> declaredInputs[index].identifier() == null }
-         .groupBy { it.type.qualifiedName }
+         .groupBy { it.type.toQualifiedName().parameterizedName }
          .filterValues { it.size > 1 }
          .map { (_, sameTyped) ->
             val typeName = sameTyped.first().type.toQualifiedName().typeName
@@ -407,7 +407,7 @@ class ExpressionCompiler(
                   .left()
             }
          }.invertEitherList().flattenErrors()
-         .flatMap { inputs -> unnamedInputsOfOneTypeErrors(lambdaExpression, inputs).let { errors -> if (errors.isEmpty()) inputs.right() else errors.left() } }
+         .flatMap { inputs -> checkSameTypedInputsAreNamed(lambdaExpression, inputs).let { errors -> if (errors.isEmpty()) inputs.right() else errors.left() } }
          .flatMap { inputs ->
             withParameters(inputs)
                .compile(lambdaExpression.expressionGroup(0), targetType).flatMap { expression ->
