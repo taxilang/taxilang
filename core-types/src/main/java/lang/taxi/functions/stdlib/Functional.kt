@@ -21,7 +21,7 @@ object Reduce : FunctionApi {
       ```taxi
       // Sum a list of integers
       find {
-         total: Int = numbers.reduce((Int, Int) -> Int + Int)
+         total: Int = numbers.reduce((n: Int, total: Int) -> total + n)
       }
       ```
       ]]
