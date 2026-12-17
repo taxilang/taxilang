@@ -140,7 +140,7 @@ class FunctionAccessorCompiler(
                      // Use the unwrappedReceiver, but ignore the resolved parameter (which is also the receiver)
                      listOf(unwrappedReceiver) + parameters.drop(1)
                   } else parameters
-                  buildAndResolveTypeArgumentsOrError(function, setLambdaArgumentIndexes(function, allParams), targetType, context)
+                  buildAndResolveTypeArgumentsOrError(function, allParams, targetType, context)
                      .flatMap { accessor ->
                         val lambdaErrors = checkLambdaInputs(accessor, arguments, receiver != null)
                         if (lambdaErrors.isEmpty()) accessor.right() else lambdaErrors.left()
@@ -248,27 +248,11 @@ class FunctionAccessorCompiler(
    }
 
    /**
-    * Sets which value each lambda input takes, among the values the function passes the lambda.
-    * When the function passes one value (eg `filter`, `sum` and `map` pass the element), every input takes it:
-    * `sum((Price, StockLevel) -> Price * StockLevel)` reads both from the element.
-    * Otherwise input n takes value n, which is the default.
-    */
-   private fun setLambdaArgumentIndexes(function: Function, inputs: List<Accessor>): List<Accessor> {
-      return inputs.mapIndexed { index, input ->
-         val callback = function.parameters.getOrNull(index)?.type as? LambdaExpressionType
-         if (input is LambdaExpression && callback?.parameterTypes?.size == 1) {
-            input.copy(argumentIndexes = input.inputs.map { 0 })
-         } else input
-      }
-   }
-
-   /**
-    * Checks each lambda argument's inputs against the values the function passes it, once generic types
-    * are resolved:
-    *  - unless the function passes exactly one value, the lambda needs one input per value;
-    *  - an input that takes a bare primitive value (`Int`, `String`...) must be assignable from it. Otherwise
-    *    the input can never have a value: a bare primitive holds no other values, and no search starts from one.
-    * Any other value might hold the input's type, or lead to it through a search, so it's left to runtime.
+    * A lambda passed to a function has one input for each value the function passes it, as its callback
+    * type declares: `filter` passes the element, `fold` the element and the accumulator.
+    *
+    * The inputs' types aren't checked against those values. An input declares a value the lambda needs, and
+    * is looked up starting from the value in its position, as any type in the lambda's body is.
     */
    private fun checkLambdaInputs(
       accessor: FunctionAccessor,
@@ -276,39 +260,20 @@ class FunctionAccessorCompiler(
       hasReceiver: Boolean
    ): List<CompilationError> {
       val functionName = accessor.function.toQualifiedName().typeName
-      return accessor.function.parameters.flatMapIndexed { index, parameter ->
-         val callback = parameter.type as? LambdaExpressionType ?: return@flatMapIndexed emptyList()
-         val lambda = accessor.inputs.getOrNull(index) as? LambdaExpression ?: return@flatMapIndexed emptyList()
+      return accessor.function.parameters.mapIndexedNotNull { index, parameter ->
+         val callback = parameter.type as? LambdaExpressionType ?: return@mapIndexedNotNull null
+         val lambda = accessor.inputs.getOrNull(index) as? LambdaExpression ?: return@mapIndexedNotNull null
          val argumentContext = arguments.getOrNull(if (hasReceiver) index - 1 else index)
-            ?: return@flatMapIndexed emptyList()
-         val compilationUnit = argumentContext.toCompilationUnit()
+            ?: return@mapIndexedNotNull null
          val passed = callback.parameterTypes
-         if (passed.size != 1 && lambda.inputs.size != passed.size) {
-            return@flatMapIndexed listOf(
-               CompilationError(
-                  compilationUnit,
-                  "$functionName passes ${passed.size} values (${passed.joinToString { it.toQualifiedName().typeName }}), so this lambda needs ${passed.size} inputs, but it has ${lambda.inputs.size}"
-               )
-            )
-         }
-         lambda.inputs.mapIndexedNotNull { inputIndex, input ->
-            val argumentIndex = lambda.argumentIndexes[inputIndex]
-            val valueType = passed[argumentIndex]
-            if (canNeverHaveAValue(input.type, valueType)) {
-               val inputType = input.type.toQualifiedName().typeName
-               val valueTypeName = valueType.toQualifiedName().typeName
-               CompilationError(
-                  compilationUnit,
-                  "Input $inputType can never have a value: $functionName passes $valueTypeName${if (passed.size == 1) "" else " as value ${argumentIndex + 1}"}, which isn't assignable to $inputType and holds no other values"
-               )
-            } else null
-         }
+         if (lambda.inputs.size == passed.size) return@mapIndexedNotNull null
+         val values = if (passed.size == 1) "1 value" else "${passed.size} values"
+         val inputs = if (passed.size == 1) "1 input" else "${passed.size} inputs"
+         CompilationError(
+            argumentContext.toCompilationUnit(),
+            "$functionName passes $values (${passed.joinToString { it.toQualifiedName().typeName }}), so this lambda takes $inputs, but it has ${lambda.inputs.size}. Read any other values by type in the lambda's body"
+         )
       }
-   }
-
-   private fun canNeverHaveAValue(inputType: Type, valueType: Type): Boolean {
-      val isBarePrimitive = valueType is PrimitiveType && valueType != PrimitiveType.ANY
-      return isBarePrimitive && !valueType.isAssignableTo(inputType)
    }
 
    internal fun buildFunctionAccessor(
