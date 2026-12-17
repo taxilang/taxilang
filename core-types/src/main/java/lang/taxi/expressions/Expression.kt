@@ -39,7 +39,7 @@ abstract class Expression : Compiled, TaxiStatementGenerator, Accessor {
 data class LambdaExpression(
    val inputs: List<Argument>,
    val expression: Expression,
-   override val compilationUnits: List<CompilationUnit>
+   override val compilationUnits: List<CompilationUnit>,
 ) : Expression() {
    override val returnType: Type = expression.returnType
 

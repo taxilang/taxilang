@@ -337,7 +337,7 @@ class RelationshipParticipationSpec : DescribeSpec({
                declare function <T,A> reduce(T[], (T,A) -> A):A
                model Summary {
                   ids: LegalEntityId[]
-                  first: LegalEntityId = reduce(this.ids, (LegalEntityId, LegalEntityId) -> LegalEntityId)
+                  first: LegalEntityId = reduce(this.ids, (id: LegalEntityId, first: LegalEntityId) -> first)
                }
                find { Movie[].filter( (LegalEntityName) -> LegalEntityName == "Jaws" ) } as (movie: Movie) -> {
                   title: LegalEntityName = movie.title

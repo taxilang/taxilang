@@ -116,6 +116,9 @@ object TypeArgumentResolver {
       // ie: (t:T, a:A) -> A
       // Historically, we didn't allow one - but that was wrong.
       val expressionParameterTypes = providedInputAccessor.inputs.map { it.type }
+      // A lambda with the wrong number of inputs is reported by the compiler's input count check.
+      // Resolve from the lambda's return type instead, so that check gets to report it.
+      if (lambdaParameterTypes.size != expressionParameterTypes.size) return null
       val result = resolveTypeArgumentFromInputTypes(typeArgument, lambdaParameterTypes, expressionParameterTypes)
       return result
    }

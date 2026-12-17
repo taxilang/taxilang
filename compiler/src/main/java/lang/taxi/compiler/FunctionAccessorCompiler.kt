@@ -11,6 +11,7 @@ import lang.taxi.TaxiParser.ArgumentContext
 import lang.taxi.accessors.Accessor
 import lang.taxi.accessors.LiteralAccessor
 import lang.taxi.expressions.Expression
+import lang.taxi.expressions.LambdaExpression
 import lang.taxi.expressions.TypeExpression
 import lang.taxi.findNamespace
 import lang.taxi.functions.Function
@@ -21,6 +22,7 @@ import lang.taxi.source
 import lang.taxi.text
 import lang.taxi.toCompilationUnit
 import lang.taxi.types.FieldReferenceSelector
+import lang.taxi.types.LambdaExpressionType
 import lang.taxi.types.PrimitiveType
 import lang.taxi.types.StreamType
 import lang.taxi.types.Type
@@ -139,7 +141,10 @@ class FunctionAccessorCompiler(
                      listOf(unwrappedReceiver) + parameters.drop(1)
                   } else parameters
                   buildAndResolveTypeArgumentsOrError(function, allParams, targetType, context)
-
+                     .flatMap { accessor ->
+                        val lambdaErrors = checkLambdaInputs(accessor, arguments, receiver != null)
+                        if (lambdaErrors.isEmpty()) accessor.right() else lambdaErrors.left()
+                     }
                }
             }
          }
@@ -239,6 +244,35 @@ class FunctionAccessorCompiler(
             parameter,
             argumentInputContext
          ) { parameterAccessor }
+      }
+   }
+
+   /**
+    * A lambda passed to a function has one input for each value the function passes it, as its callback
+    * type declares: `filter` passes the element, `fold` the element and the accumulator.
+    *
+    * The inputs' types aren't checked against those values. An input declares a value the lambda needs, and
+    * is looked up starting from the value in its position, as any type in the lambda's body is.
+    */
+   private fun checkLambdaInputs(
+      accessor: FunctionAccessor,
+      arguments: List<ArgumentContext>,
+      hasReceiver: Boolean
+   ): List<CompilationError> {
+      val functionName = accessor.function.toQualifiedName().typeName
+      return accessor.function.parameters.mapIndexedNotNull { index, parameter ->
+         val callback = parameter.type as? LambdaExpressionType ?: return@mapIndexedNotNull null
+         val lambda = accessor.inputs.getOrNull(index) as? LambdaExpression ?: return@mapIndexedNotNull null
+         val argumentContext = arguments.getOrNull(if (hasReceiver) index - 1 else index)
+            ?: return@mapIndexedNotNull null
+         val passed = callback.parameterTypes
+         if (lambda.inputs.size == passed.size) return@mapIndexedNotNull null
+         val values = if (passed.size == 1) "1 value" else "${passed.size} values"
+         val inputs = if (passed.size == 1) "1 input" else "${passed.size} inputs"
+         CompilationError(
+            argumentContext.toCompilationUnit(),
+            "$functionName passes $values (${passed.joinToString { it.toQualifiedName().typeName }}), so this lambda takes $inputs, but it has ${lambda.inputs.size}. Read any other values by type in the lambda's body"
+         )
       }
    }
 
