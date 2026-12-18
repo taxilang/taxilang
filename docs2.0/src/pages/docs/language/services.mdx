@@ -127,6 +127,32 @@ operation normalizeAddress(
   Contracts declare expected behavior. Implementation and validation are handled by the underlying systems, not by Taxi.
 </Callout>
 
+### Generic operations
+
+An operation can declare type arguments, and leave the caller to supply the types.
+Use this for a service that can return whatever shape it is asked for:
+
+```taxi
+service LlmService {
+   operation <T> sendToLlm(prompt: Prompt): T
+}
+```
+
+The caller names the service and operation, and supplies the type, either by name or as an anonymous type:
+
+```taxi
+find {
+   summary: LlmService::sendToLlm<Summary>("Summarise the news on copper prices")
+   stocks: LlmService::sendToLlm<{ ticker: Ticker, thesis: Thesis }[]>("Five stocks exposed to copper prices")
+}
+```
+
+The type arguments must be supplied on every call, so a generic write operation can't be used in a `call` statement.
+
+<Callout type="warning" title="Runtime support">
+  This describes what the Taxi compiler accepts. Running a query that calls a generic operation depends on the query engine supporting it.
+</Callout>
+
 
 ## Write operations (Mutations)
 

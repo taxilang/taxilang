@@ -38,6 +38,7 @@ class QueryCallCompletionProvider(
    override val attachmentPoints: List<Class<out ParserRuleContext>> = listOf(
       TaxiParser.MutationContext::class.java,
       TaxiParser.MemberReferenceContext::class.java,
+      TaxiParser.OperationInvocationContext::class.java,
    )
 
    override fun canProvideFor(context: CompletionContext, node: ParserRuleContext): Boolean =
@@ -45,7 +46,8 @@ class QueryCallCompletionProvider(
          // `call <caret>` - still choosing the service or intent (no member reference typed yet).
          is TaxiParser.MutationContext -> node.memberReference() == null
          // `Svc::<caret>` - the LHS resolves to a service and the caret is still typing the member.
-         is TaxiParser.MemberReferenceContext ->
+         // `Svc::op<caret>(args)` - a complete call, with the caret on the operation's name.
+         is TaxiParser.MemberReferenceContext, is TaxiParser.OperationInvocationContext ->
             context.serviceForMemberReference(node) != null && context.caretIsTypingMemberReference(node)
 
          else -> false
@@ -54,7 +56,7 @@ class QueryCallCompletionProvider(
    override fun provide(context: CompletionContext, node: ParserRuleContext): List<CompletionItem> =
       when (node) {
          is TaxiParser.MutationContext -> serviceItems(context) + intentItems(context)
-         is TaxiParser.MemberReferenceContext ->
+         is TaxiParser.MemberReferenceContext, is TaxiParser.OperationInvocationContext ->
             context.serviceForMemberReference(node)?.let { memberItems(context, it) } ?: emptyList()
 
          else -> emptyList()

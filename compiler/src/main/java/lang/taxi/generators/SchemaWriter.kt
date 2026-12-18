@@ -269,9 +269,12 @@ $operations
       val typeDoc = operation.typeDoc.asTypeDocBlock()
       val annotations = generateAnnotations(operation)
       val scope = if (!operation.scope.isDefault) operation.scope.token + " " else ""
+      val typeArguments = if (operation.typeArguments.isNotEmpty()) {
+         operation.typeArguments.joinToString(", ", prefix = "<", postfix = "> ") { it.declaredName }
+      } else ""
       return """$typeDoc
 $annotations
-${scope}operation $signature$satisfies""".trimIndent()
+${scope}operation $typeArguments$signature$satisfies""".trimIndent()
          .trim()
          .trimEmptyLinesOutsideDocs()
    }
@@ -556,6 +559,7 @@ $enumValueDeclarations
       return when {
          type is ArrayType -> (if (type.type is ArrayType) nestedArray(type) else simpleArray(type)) + nullableString
          type is UnresolvedImportedType -> type.toQualifiedName().qualifiedRelativeTo(currentNamespace) + nullableString
+         type is TypeArgument -> type.declaredName + nullableString
 //         typeHasFormat -> {
 //            typeAsTaxi(
 //               type,

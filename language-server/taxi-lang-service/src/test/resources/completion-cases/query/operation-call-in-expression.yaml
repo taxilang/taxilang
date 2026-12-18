@@ -1,0 +1,15 @@
+# `FilmService::get<caret>()` in an expression - a complete call parses into an OperationInvocationContext,
+# which names the operation directly. The service's members are offered (the client filters by the typed `get`).
+source: |
+  model Film {
+     title : String
+  }
+  service FilmService {
+     operation getFilms() : Film[]
+  }
+  find {
+     films: FilmService::get<caret>()
+  }
+expect:
+  contains:
+    - "getFilms"

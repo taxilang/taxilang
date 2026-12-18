@@ -1,6 +1,7 @@
 package lang.taxi.services
 
 import lang.taxi.ImmutableEquality
+import lang.taxi.generics.TypeArgumentResolver
 import lang.taxi.ontology.Intent
 import lang.taxi.types.Annotatable
 import lang.taxi.types.Annotation
@@ -8,6 +9,7 @@ import lang.taxi.types.CompilationUnit
 import lang.taxi.types.Compiled
 import lang.taxi.types.Documented
 import lang.taxi.types.Type
+import lang.taxi.types.TypeArgument
 
 data class Operation(
    override val name: String,
@@ -27,7 +29,12 @@ data class Operation(
     * This is only what was declared.  Whether the operation actually satisfies an intent is decided by
     * [lang.taxi.ontology.Satisfaction.intentSatisfactionOf].
     */
-   val satisfiedIntents: List<Intent> = emptyList()
+   val satisfiedIntents: List<Intent> = emptyList(),
+   /**
+    * The type arguments of a generic operation, where the caller supplies the types.
+    * eg: `operation <T> sendToLlm(prompt: Prompt): T` holds T.
+    */
+   val typeArguments: List<TypeArgument> = emptyList()
 ) : ServiceMember, Annotatable, Compiled, Documented {
    private val equality = ImmutableEquality(
       this,
@@ -36,7 +43,8 @@ data class Operation(
       Operation::parameters,
       Operation::returnType,
       Operation::contract,
-      Operation::satisfiedIntentNames
+      Operation::satisfiedIntentNames,
+      Operation::typeArguments
    )
 
    // Compare by name, as a model does with the concepts it satisfies, so comparing operations doesn't compare whole intents
@@ -44,6 +52,22 @@ data class Operation(
 
    override fun equals(other: Any?) = equality.isEqualTo(other)
    override fun hashCode(): Int = equality.hash()
+
+   /**
+    * This operation, with its type arguments replaced by the types a caller supplied.
+    * eg: calling `sendToLlm<Stock[]>(...)` gives an operation that returns Stock[].
+    *
+    * The result keeps [typeArguments], so it is still known to be a call to a generic operation.
+    */
+   fun withTypeArguments(types: List<Type>): Operation {
+      require(types.size == typeArguments.size) { "Operation $name takes ${typeArguments.size} type arguments, but ${types.size} were provided" }
+      val resolved = typeArguments.zip(types).toMap()
+      return copy(
+         parameters = TypeArgumentResolver.replaceTypeArguments(parameters, resolved),
+         returnType = TypeArgumentResolver.replaceType(returnType, resolved),
+         contract = contract?.copy(returnType = TypeArgumentResolver.replaceType(contract.returnType, resolved))
+      )
+   }
 }
 
 enum class OperationScope(val token: String, val isDefault: Boolean = false) {

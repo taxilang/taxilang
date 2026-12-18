@@ -1647,12 +1647,13 @@ class TokenProcessor(
 
    private fun parseTypeOrVoid(
       namespace: Namespace,
-      returnType: OperationReturnTypeContext?
+      returnType: OperationReturnTypeContext?,
+      typeArgumentsInScope: List<TypeArgument> = emptyList()
    ): Either<List<CompilationError>, Type> {
       return if (returnType == null) {
          VoidType.VOID.right()
       } else {
-         parseType(namespace, returnType.typeReference())
+         parseType(namespace, returnType.typeReference(), typeArgumentsInScope)
       }
    }
 
@@ -2376,7 +2377,7 @@ class TokenProcessor(
     */
    fun resolveServiceAndOperation(
       serviceToken: TypeReferenceContext,
-      operationToken: TypeReferenceContext?,
+      operationName: String?,
       operationTokenRequired: Boolean,
       context: ParserRuleContext
    ): Either<List<CompilationError>, Pair<Service, ServiceMember?>> {
@@ -2391,12 +2392,12 @@ class TokenProcessor(
             }
 
             if (service !is Service) return@flatMap compilationError("Expected a reference to a service.  ${service.qualifiedName} is not a service")
-            if (operationToken == null && operationTokenRequired) {
+            if (operationName == null && operationTokenRequired) {
                return@flatMap compilationError("Mutations require a reference to services and operations in the form of ServiceName::operationName. No operation name was provided")
             }
-            val operation = if (operationToken != null) {
-               if (!service.containsMember(operationToken.text)) return@flatMap compilationError("Service ${service.qualifiedName} does not declare an operation ${operationToken.text}")
-               service.member(operationToken.text)
+            val operation = if (operationName != null) {
+               if (!service.containsMember(operationName)) return@flatMap compilationError("Service ${service.qualifiedName} does not declare an operation $operationName")
+               service.member(operationName)
             } else null
             (service to operation).right()
          }
@@ -2943,7 +2944,7 @@ class TokenProcessor(
       }
       val members = serviceToken.serviceBody().serviceBodyMember().map { serviceBodyMember ->
          when {
-            serviceBodyMember.serviceOperationDeclaration() != null -> compileOperation(serviceBodyMember.serviceOperationDeclaration())
+            serviceBodyMember.serviceOperationDeclaration() != null -> compileOperation(qualifiedName, serviceBodyMember.serviceOperationDeclaration())
             serviceBodyMember.queryOperationDeclaration() != null -> compileQueryOperation(serviceBodyMember.queryOperationDeclaration())
             serviceBodyMember.tableDeclaration() != null -> compileTable(serviceBodyMember.tableDeclaration())
             serviceBodyMember.streamDeclaration() != null -> compileStream(serviceBodyMember.streamDeclaration())
@@ -3094,15 +3095,20 @@ class TokenProcessor(
       }.invertEitherList()
    }
 
-   private fun compileOperation(operationDeclaration: ServiceOperationDeclarationContext): Either<List<CompilationError>, Operation> {
+   private fun compileOperation(
+      serviceName: String,
+      operationDeclaration: ServiceOperationDeclarationContext
+   ): Either<List<CompilationError>, Operation> {
       val signature = operationDeclaration.operationSignature()
       val namespace = namespaceOf(operationDeclaration)
-      return parseTypeOrVoid(namespace, signature.operationReturnType())
+      val typeArguments = (signature.typeArguments()?.typeReference() ?: emptyList())
+         .map { resolveGenericTypeArgument(serviceName + "$" + signature.identifier().text, it) }
+      return parseTypeOrVoid(namespace, signature.operationReturnType(), typeArguments)
          .flatMap { requireNotConcept(it, signature.operationReturnType() ?: signature, "an operation return type") }
          .flatMap { returnType ->
             val scope = operationDeclaration.operationScope()?.text
             val operationParameters = signature.parameters().mapIndexed { index, operationParameterContext ->
-               parseParameter(namespace, operationParameterContext, paramIndex = index, activeScopes = emptyList())
+               parseParameter(namespace, operationParameterContext, typeArguments, paramIndex = index, activeScopes = emptyList())
             }.reportAndRemoveErrorList(errors)
 
             parseOperationContract(signature, operationParameters, returnType).map { contract ->
@@ -3116,7 +3122,8 @@ class TokenProcessor(
                   contract = contract,
                   typeDoc = parseTypeDoc(operationDeclaration.typeDoc()),
                   satisfiedIntents = SatisfiesCompiler(this)
-                     .compileOperationSatisfies(signature.identifier().text, operationDeclaration.satisfiesClause())
+                     .compileOperationSatisfies(signature.identifier().text, operationDeclaration.satisfiesClause()),
+                  typeArguments = typeArguments
                )
             }
          }.map { operation ->

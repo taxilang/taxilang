@@ -168,10 +168,11 @@ expressionGroup:
  // TODO :This has literla and literalArray, but not value, which also includes objects.
  // Should we replace literal | literalArray with value?
 expressionAtom: functionCall
-               | typeExpression
-               // Must come after TypeExpression, or
-               // parsing of function calls fails
+               // Must come before typeExpression. Otherwise a call with type arguments,
+               // eg: Service::operation<Foo>(arg), is read as a chain of comparisons:
+               // (Service::operation < Foo) > (arg)
                | operationInvocation
+               | typeExpression
                | typeProjection
                | fieldReferenceSelector
                | objectValue
@@ -497,7 +498,9 @@ satisfiesClause
      ;
 
 operationSignature
-     :   annotation* identifier  '(' operationParameterList? ')' operationReturnType?
+     // Type arguments declare a generic operation, where the caller supplies the type.
+     // eg: operation <T> sendToLlm(prompt: Prompt): T
+     :   annotation* typeArguments? identifier  '(' operationParameterList? ')' operationReturnType?
      ;
 
 operationScope : K_Read | K_Write;
@@ -893,7 +896,15 @@ anonymousTypeDefinition: annotation* typeBody arrayMarker? accessor? parameterCo
 // The member reference is optional so that an intent can be called directly (call Purchase).
 mutation: K_Call (operationInvocation | (typeReference memberReference?)) typeProjection?;
 
-operationInvocation: typeReference memberReference LPAREN argumentList? RPAREN;
+// The operation is named by an identifier, not a type reference: person::Name.upperCase()
+// is a member reference followed by a method call, not a call to an operation.
+operationInvocation: typeReference '::' identifier invocationTypeArguments? LPAREN argumentList? RPAREN;
+
+// The types supplied when calling a generic operation.
+// Each is either a named type, or an anonymous type declared in place.
+// eg: LlmService::sendToLlm<{ ticker: Ticker, thesis: String }[]>("...")
+invocationTypeArguments: '<' invocationTypeArgument (',' invocationTypeArgument)* '>';
+invocationTypeArgument: typeReference | anonymousTypeDefinition;
 
 NOT_IN: 'not in';
 IN: 'in';

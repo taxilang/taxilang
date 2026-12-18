@@ -19,6 +19,7 @@ import lang.taxi.services.OperationScope
 import lang.taxi.services.Parameter
 import lang.taxi.toCompilationUnit
 import lang.taxi.types.Type
+import lang.taxi.utils.createCompilationError
 
 /**
  * Compiles an `intent` declaration, eg: `write intent Purchase(request: ProductRequest): PurchaseConfirmation`
@@ -34,6 +35,9 @@ class IntentCompiler(private val tokenProcessor: TokenProcessor) {
       ctx: IntentDeclarationContext
    ): Either<List<CompilationError>, Intent> {
       val signature = ctx.operationSignature()
+      if (signature.typeArguments() != null) {
+         return signature.typeArguments().createCompilationError("Intents do not support type arguments")
+      }
       val intentName = signature.identifier().text
 
       val parameters = signature.parameters().mapIndexed { index, parameterContext ->

@@ -111,7 +111,8 @@ internal class QueryCompiler(
       // or as a bare name (call Purchase), which calls an intent.
       val operationInvocation = mutationCtx.operationInvocation()
       val serviceReference = operationInvocation?.typeReference() ?: mutationCtx.typeReference()
-      val memberReference = operationInvocation?.memberReference() ?: mutationCtx.memberReference()
+      val memberReference: ParserRuleContext? = operationInvocation?.identifier() ?: mutationCtx.memberReference()
+      val operationName = operationInvocation?.identifier()?.text ?: mutationCtx.memberReference()?.typeReference()?.text
 
       val callTarget: Either<List<CompilationError>, Triple<Service, ServiceMember?, Intent?>> =
          if (memberReference == null) {
@@ -119,7 +120,7 @@ internal class QueryCompiler(
          } else {
             resolveServiceAndOperation(
                serviceReference,
-               memberReference.typeReference(),
+               operationName,
                operationTokenRequired = true,
                memberReference
             ).map { (service, operation) -> Triple(service, operation, null) }
@@ -132,6 +133,7 @@ internal class QueryCompiler(
             if (operation !is Operation) return@flatMap compilationError("Mutations are only supported on operations")
 
             if (operation.scope != OperationScope.MUTATION) return@flatMap compilationError("Call statements are only valid with write operations.  Operation ${service.qualifiedName}::${operation.name} is not a write operation")
+            if (operation.typeArguments.isNotEmpty()) return@flatMap compilationError("Operation ${service.qualifiedName}::${operation.name} takes type arguments, so can't be used in a call statement")
             if (operationInvocation != null) return@flatMap compilationError("Call statements do not accept arguments. Use call ${service.qualifiedName}::${operation.name}, and provide inputs in a given clause")
             Triple(service, operation, intent).right()
          }.flatMap { (service, operation, intent) ->
@@ -201,13 +203,13 @@ internal class QueryCompiler(
     */
    private fun resolveServiceAndOperation(
       serviceToken: TypeReferenceContext,
-      operationToken: TypeReferenceContext?,
+      operationName: String?,
       operationTokenRequired: Boolean,
       context: ParserRuleContext
    ): Either<List<CompilationError>, Pair<Service, ServiceMember?>> {
       return tokenProcessor.resolveServiceAndOperation(
          serviceToken,
-         operationToken,
+         operationName,
          operationTokenRequired,
          context
       )
@@ -564,7 +566,7 @@ internal class QueryCompiler(
          // This is a call in the form of Service::Operation
          resolveServiceAndOperation(
             serviceToken = serviceOrOperationContext.typeReference(),
-            operationToken = serviceOrOperationContext.memberReference().typeReference(),
+            operationName = serviceOrOperationContext.memberReference().typeReference().text,
             operationTokenRequired = true,
             context = serviceOrOperationContext
          )
@@ -572,7 +574,7 @@ internal class QueryCompiler(
          // This is just a service name
          resolveServiceAndOperation(
             serviceToken = serviceOrOperationContext.typeReference()!!,
-            operationToken = null,
+            operationName = null,
             operationTokenRequired = false,
             context = serviceOrOperationContext
          )

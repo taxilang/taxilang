@@ -5,6 +5,7 @@ import lang.taxi.lsp.completion.engine.CompletionContext
 import lang.taxi.searchUpForRule
 import lang.taxi.services.Service
 import org.antlr.v4.runtime.ParserRuleContext
+import org.antlr.v4.runtime.Token
 
 /**
  * Shared guards for the query-authoring completion providers. Several providers key off the same
@@ -42,11 +43,31 @@ fun CompletionContext.isAnnotationNameSlot(): Boolean {
  * its left-hand side is not a service (e.g. a `Type::property` reference). The various mid-typing
  * shapes put the LHS in different parents (a `mutation`, a `serviceOrMemberReference`, or - when the
  * parse falls back - a bare `expressionGroup`), all handled here.
+ *
+ * A complete call (`Svc::op(args)`) has no member reference: it names the operation directly, so its
+ * service is used while the caret is on the operation's name.
  */
 fun CompletionContext.serviceForMemberReference(node: ParserRuleContext): Service? {
-   val memberRef = node.searchUpForRule<TaxiParser.MemberReferenceContext>() ?: return null
-   val lhsName = memberReferenceLhsName(memberRef) ?: return null
+   val lhsName = operationInvocationNamedAtCaret(node)?.typeReference()?.text
+      ?: node.searchUpForRule<TaxiParser.MemberReferenceContext>()?.let { memberReferenceLhsName(it) }
+      ?: return null
    return queryDataSource.service(lhsName)
+}
+
+/** The call (`Svc::op(args)`) enclosing [node], when the caret is on the operation's name rather than in its arguments. */
+private fun CompletionContext.operationInvocationNamedAtCaret(node: ParserRuleContext): TaxiParser.OperationInvocationContext? {
+   val invocation = generateSequence(node) { it.parent as? ParserRuleContext }
+      .filterIsInstance<TaxiParser.OperationInvocationContext>()
+      .firstOrNull() ?: return null
+   val operationName = invocation.identifier()?.stop ?: return null
+   return invocation.takeIf { caretIsAtOrBeforeEndOf(operationName) }
+}
+
+/** True when the caret is at or before the end of [token], with no whitespace gap past it. */
+private fun CompletionContext.caretIsAtOrBeforeEndOf(token: Token): Boolean {
+   val lineZero = token.line - 1
+   val endCol = token.charPositionInLine + (token.text?.length ?: 0)
+   return position.line < lineZero || (position.line == lineZero && position.character <= endCol)
 }
 
 /** The raw left-hand text of a member reference across the shapes it parses into mid-typing. */
@@ -54,7 +75,6 @@ private fun memberReferenceLhsName(memberRef: TaxiParser.MemberReferenceContext)
    return when (val parent = memberRef.parent) {
       is TaxiParser.MutationContext -> parent.typeReference()?.text
       is TaxiParser.ServiceOrMemberReferenceContext -> parent.typeReference()?.text
-      is TaxiParser.OperationInvocationContext -> parent.typeReference()?.text
       // Parse fallback: `FilmService::` reparses as `expressionGroup memberReference` with the LHS
       // service sitting in the first child expressionGroup.
       is TaxiParser.ExpressionGroupContext -> parent.expressionGroup()?.firstOrNull()?.text
@@ -74,13 +94,11 @@ fun CompletionContext.isServiceMemberReferenceSlot(node: ParserRuleContext): Boo
  * trailing gap past it. Used to keep the member completion off the post-query-body keyword slot.
  */
 fun CompletionContext.caretIsTypingMemberReference(node: ParserRuleContext): Boolean {
+   if (operationInvocationNamedAtCaret(node) != null) return true
    val memberRef = node.searchUpForRule<TaxiParser.MemberReferenceContext>() ?: return false
    val stop = memberRef.stop ?: return false
-   val stopLineZero = stop.line - 1
-   val stopEndCol = stop.charPositionInLine + (stop.text?.length ?: 0)
    // At or before the end of the member reference (no whitespace gap) -> still being typed.
-   return position.line < stopLineZero ||
-      (position.line == stopLineZero && position.character <= stopEndCol)
+   return caretIsAtOrBeforeEndOf(stop)
 }
 
 // ---- service restrictions (`using { .. }` / `excluding { .. }`) ------------------------------------

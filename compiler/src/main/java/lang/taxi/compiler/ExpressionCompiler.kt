@@ -16,11 +16,14 @@ import lang.taxi.compiler.fields.FieldTypeSpec
 import lang.taxi.compiler.ontology.RelationshipTraversalCompiler
 import lang.taxi.expressions.RelationshipTraversal
 import lang.taxi.compiler.ontology.checkCriteriaOnConcept
+import lang.taxi.compiler.ontology.requireNotConcept
 import lang.taxi.expressions.*
 import lang.taxi.functions.Function
 import lang.taxi.ontology.Relationship
 import lang.taxi.query.ConstraintBuilder
 import lang.taxi.query.DiscoveryType
+import lang.taxi.services.Operation
+import lang.taxi.services.Service
 import lang.taxi.services.ServiceMember
 import lang.taxi.services.operations.constraints.Constraint
 import lang.taxi.services.operations.constraints.ExpressionConstraint
@@ -750,13 +753,14 @@ class ExpressionCompiler(
    ): Either<List<CompilationError>, OperationInvocationExpression> {
       return tokenProcessor.resolveServiceAndOperation(
          operationInvocation.typeReference(),
-         operationInvocation.memberReference()?.typeReference(),
+         operationInvocation.identifier().text,
          true,
          operationInvocation
-      ).flatMap { (service, member: ServiceMember?) ->
-         if (member == null) {
+      ).flatMap { (service, declaredMember: ServiceMember?) ->
+         if (declaredMember == null) {
             return operationInvocation.createCompilationError("An operation reference is require here")
          }
+         val member = bindTypeArguments(service, declaredMember, operationInvocation).getOrElse { return it.left() }
          if (assignmentType != null) {
             val typeError = typeChecker.assertIsAssignable(member.returnType, assignmentType, operationInvocation)
             if (typeError != null) {
@@ -783,6 +787,44 @@ class ExpressionCompiler(
       }
    }
 
+
+   /**
+    * Replaces the type arguments of a generic operation with the types supplied in the call.
+    * eg: LlmService::sendToLlm<{ ticker: Ticker }[]>("...") gives an operation returning { ticker: Ticker }[]
+    */
+   private fun bindTypeArguments(
+      service: Service,
+      member: ServiceMember,
+      operationInvocation: TaxiParser.OperationInvocationContext
+   ): Either<List<CompilationError>, ServiceMember> {
+      val operationName = "${service.qualifiedName}::${member.name}"
+      val suppliedContext = operationInvocation.invocationTypeArguments()
+      val supplied = suppliedContext?.invocationTypeArgument() ?: emptyList()
+      if (member !is Operation || member.typeArguments.isEmpty()) {
+         return if (suppliedContext == null) {
+            member.right()
+         } else {
+            suppliedContext.createCompilationError("$operationName does not take type arguments")
+         }
+      }
+      if (member.typeArguments.size != supplied.size) {
+         val declaredNames = member.typeArguments.joinToString(", ") { it.declaredName }
+         return (suppliedContext ?: operationInvocation).createCompilationError(
+            "$operationName declares type arguments <$declaredNames>, which must all be supplied. eg: $operationName<$declaredNames>(...)"
+         )
+      }
+      val namespace = tokenProcessor.namespaceOf(operationInvocation)
+      return supplied.map { typeArgument ->
+         val anonymousType = typeArgument.anonymousTypeDefinition()
+         if (anonymousType != null) {
+            tokenProcessor.parseAnonymousType(namespace, anonymousType)
+         } else {
+            tokenProcessor.parseType(namespace, typeArgument.typeReference())
+               .flatMap { requireNotConcept(it, typeArgument, "a type argument") }
+         }
+      }.invertEitherList().flattenErrors()
+         .map { types -> member.withTypeArguments(types) }
+   }
 
    /**
     * Sometimes, the grammar gets it wrong, and parses a TypeExpression
